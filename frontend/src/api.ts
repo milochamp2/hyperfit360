@@ -1,0 +1,55 @@
+import { storage } from "@/src/utils/storage";
+
+const BASE = `${process.env.EXPO_PUBLIC_BACKEND_URL}/api`;
+export const TOKEN_KEY = "hf_token";
+
+async function authHeaders(): Promise<Record<string, string>> {
+  const token = await storage.secureGet(TOKEN_KEY, "");
+  const h: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) h.Authorization = `Bearer ${token}`;
+  return h;
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function handle(res: Response) {
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : {};
+  if (!res.ok) {
+    throw new ApiError(res.status, data?.detail || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+export const api = {
+  async get(path: string) {
+    const res = await fetch(`${BASE}${path}`, { headers: await authHeaders() });
+    return handle(res);
+  },
+  async post(path: string, body?: any) {
+    const res = await fetch(`${BASE}${path}`, {
+      method: "POST",
+      headers: await authHeaders(),
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return handle(res);
+  },
+  async put(path: string, body?: any) {
+    const res = await fetch(`${BASE}${path}`, {
+      method: "PUT",
+      headers: await authHeaders(),
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return handle(res);
+  },
+  async del(path: string) {
+    const res = await fetch(`${BASE}${path}`, { method: "DELETE", headers: await authHeaders() });
+    return handle(res);
+  },
+};

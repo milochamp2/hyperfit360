@@ -1,0 +1,265 @@
+"""Idempotent rich demo seed for HyperFit Mitcham."""
+from datetime import datetime, timedelta, timezone
+
+from db import db, now_iso, compute_checkin_flags
+from security import hash_password
+
+SEED_VERSION = 4
+
+
+def iso_days_ago(d: int) -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=d)).isoformat()
+
+
+# ---- Static content -------------------------------------------------------
+PLANS = [
+    {"id": "plan_earlybird", "name": "EarlyBird", "price": 55, "cycle": "week", "currency": "AUD",
+     "locked_for_life": True, "trial": False, "coached": False, "order": 1,
+     "inclusions": ["24/7 gym access", "8-week Hyperfit program", "Self-tracked progression"],
+     "entitlements": ["strength_self", "checkins", "classes"], "active": True,
+     "note": "Foundation all-member rate. Locked for life on sign-up."},
+    {"id": "plan_trial", "name": "2-Week Trial", "price": 65, "cycle": "once", "currency": "AUD",
+     "locked_for_life": False, "trial": True, "trial_days": 14, "coached": False, "order": 2,
+     "inclusions": ["2 weeks full access", "Intro session"], "entitlements": ["strength_self", "checkins"],
+     "active": True, "note": "Converts to a paid pathway."},
+    {"id": "plan_allaccess", "name": "All-Access", "price": None, "cycle": "week", "currency": "AUD",
+     "locked_for_life": False, "trial": False, "coached": True, "order": 3,
+     "inclusions": ["Everything in EarlyBird", "Classes", "Recovery"], "entitlements": ["strength_self", "checkins", "classes", "nutrition"],
+     "active": True, "note": "Price TBC \u2014 configure before launch."},
+    {"id": "plan_pt", "name": "Personal Training / Tailored", "price": None, "cycle": "package", "currency": "AUD",
+     "locked_for_life": False, "trial": False, "coached": True, "order": 4,
+     "inclusions": ["12-week tailored program", "Coach allocation", "Week 1 / Week 12 testing", "Reviews"],
+     "entitlements": ["strength_pt", "checkins", "testing", "nutrition"], "active": True,
+     "note": "PT package price TBD \u2014 configure per client."},
+    {"id": "plan_youth", "name": "Youth Performance", "price": 55, "cycle": "week", "currency": "AUD",
+     "locked_for_life": False, "trial": False, "coached": True, "order": 5, "age_min": 16, "age_max": 20,
+     "inclusions": ["Tailored/coached pathway", "Weekly check-ins", "Week 1 / Week 12 testing"],
+     "entitlements": ["strength_pt", "checkins", "testing"], "active": True,
+     "note": "OPEN DECISION: does this clash with the EarlyBird $55 all-member rate? Left configurable."},
+    {"id": "plan_u21", "name": "Under-21 Self-Guided", "price": 45, "cycle": "week", "currency": "AUD",
+     "locked_for_life": False, "trial": False, "coached": False, "order": 6, "age_min": 16, "age_max": 20,
+     "inclusions": ["Gym access", "Hyperfit program access"], "entitlements": ["strength_self"],
+     "active": True, "note": "No individual coaching or weekly follow-up."},
+]
+
+LOWER_PODS = [
+    ("ex_backsquat", "Back Squat", 4, "5", "3-0-1", 180, 8, "Brace hard, full depth."),
+    ("ex_rdl", "Romanian Deadlift", 3, "8", "3-1-1", 120, 7, "Hinge, feel hamstrings."),
+    ("ex_split", "Bulgarian Split Squat", 3, "10", "2-0-1", 90, 8, "Each leg. Control the descent."),
+    ("ex_legpress", "Leg Press", 3, "12", "2-0-1", 90, 8, "Knees track over toes."),
+    ("ex_lunge", "Walking Lunge", 3, "12", "2-0-1", 75, 7, "12 per leg."),
+    ("ex_calf", "Standing Calf Raise", 4, "15", "2-1-1", 60, 8, "Full stretch, pause top."),
+]
+UPPER_PODS = [
+    ("ex_bench", "Bench Press", 4, "5", "3-0-1", 180, 8, "Retract scapula, controlled."),
+    ("ex_row", "Bent-over Row", 4, "8", "2-0-1", 120, 7, "Flat back, drive elbows."),
+    ("ex_ohp", "Overhead Press", 3, "8", "2-0-1", 120, 8, "Squeeze glutes, no arch."),
+    ("ex_pulldown", "Lat Pulldown", 3, "10", "2-1-1", 90, 8, "Chest tall, pull to collarbone."),
+    ("ex_incline", "DB Incline Press", 3, "10", "2-0-1", 90, 7, "30\u00b0 bench."),
+    ("ex_facepull", "Face Pull", 3, "15", "2-1-1", 60, 8, "High elbows, external rotation."),
+]
+
+TEST_BATTERIES = [
+    {"id": "bat_general", "name": "Tailored General", "for": "general", "active": True, "tests": [
+        {"key": "squat_1rm", "name": "Back Squat 1RM", "category": "strength", "unit": "kg", "direction": "up"},
+        {"key": "bench_1rm", "name": "Bench Press 1RM", "category": "strength", "unit": "kg", "direction": "up"},
+        {"key": "row_2k", "name": "2km Row", "category": "conditioning", "unit": "sec", "direction": "down"},
+        {"key": "wellbeing", "name": "Wellbeing Score", "category": "wellbeing", "unit": "/25", "direction": "up"},
+    ]},
+    {"id": "bat_footballer", "name": "Footballer", "for": "footballer", "active": True, "tests": [
+        {"key": "sprint_20m", "name": "20m Sprint", "category": "speed", "unit": "sec", "direction": "down"},
+        {"key": "cmj", "name": "Countermovement Jump", "category": "power", "unit": "cm", "direction": "up"},
+        {"key": "agility_505", "name": "505 Agility", "category": "sport", "unit": "sec", "direction": "down"},
+        {"key": "yoyo", "name": "Yo-Yo Test", "category": "conditioning", "unit": "level", "direction": "up"},
+    ]},
+]
+
+
+async def seed():
+    meta = await db.meta.find_one({"_id": "seed"})
+    if meta and meta.get("version") == SEED_VERSION:
+        return
+
+    # Wipe demo/content collections (keeps re-seed clean on version bump).
+    for c in ("users", "plans", "programs", "sessions", "exercises", "workout_logs",
+              "checkins", "assessments", "test_batteries", "audit_events", "announcements"):
+        await db[c].delete_many({})
+
+    # Plans
+    await db.plans.insert_many(PLANS)
+
+    # Exercises library
+    exercises = []
+    for pid, name, *_ in LOWER_PODS:
+        exercises.append({"id": pid, "name": name, "category": "lower", "cues": "See coaching notes.",
+                          "video": None, "alternatives": []})
+    for pid, name, *_ in UPPER_PODS:
+        exercises.append({"id": pid, "name": name, "category": "upper", "cues": "See coaching notes.",
+                          "video": None, "alternatives": []})
+    await db.exercises.insert_many(exercises)
+
+    # 8-week program + Tue Lower / Thu Upper six-pod sessions
+    program = {"id": "prog_8wk", "name": "Hyperfit Strength \u2013 Block A", "type": "self_guided",
+               "weeks": 8, "coach_id": "u_coach", "member_id": None, "active": True,
+               "schedule": [{"day": "tuesday", "session_id": "sess_lower"},
+                            {"day": "thursday", "session_id": "sess_upper"}]}
+    await db.programs.insert_one(program)
+
+    def build_pods(pods):
+        out = []
+        for i, (pid, name, sets, reps, tempo, rest, rpe, note) in enumerate(pods, 1):
+            out.append({"pod": i, "exercise_id": pid, "exercise_name": name, "sets": sets,
+                        "reps": reps, "tempo": tempo, "rest_sec": rest, "target_rpe": rpe, "notes": note})
+        return out
+
+    await db.sessions.insert_many([
+        {"id": "sess_lower", "program_id": "prog_8wk", "day": "tuesday", "title": "Lower Body",
+         "focus": "Squat \u2022 Hinge \u2022 Unilateral", "pods": build_pods(LOWER_PODS)},
+        {"id": "sess_upper", "program_id": "prog_8wk", "day": "thursday", "title": "Upper Body",
+         "focus": "Push \u2022 Pull \u2022 Press", "pods": build_pods(UPPER_PODS)},
+    ])
+
+    await db.test_batteries.insert_many(TEST_BATTERIES)
+
+    # Users
+    def mk(uid, email, name, role, **kw):
+        base = {"id": uid, "email": email, "name": name, "role": role,
+                "hashed_password": hash_password(kw.pop("pw", "Hyperfit#1")),
+                "mobile": kw.pop("mobile", "+61400000000"), "disabled": False,
+                "mfa_enabled": role in ("coach", "admin") and kw.pop("mfa", False),
+                "onboarded": kw.pop("onboarded", True), "created_at": iso_days_ago(kw.pop("age_days", 60)),
+                "avatar": kw.pop("avatar", None)}
+        base.update(kw)
+        return base
+
+    users = [
+        mk("u_admin", "admin@hyperfit.com.au", "Jarrod Bayliss", "admin", pw="Hyperfit#Admin1", mfa=False),
+        mk("u_coach", "coach@hyperfit.com.au", "Ella Bayliss", "coach", pw="Hyperfit#Coach1", mfa=False),
+        mk("u_member", "member@hyperfit.com.au", "Sam Carter", "member", pw="Hyperfit#Member1",
+           coach_id="u_coach", pathway="plan_earlybird", program_id="prog_8wk",
+           profile={"dob": "1994-03-11", "goals": ["strength", "consistency"], "injuries": "None",
+                    "preferred_days": ["Tuesday", "Thursday"], "emergency_contact": {"name": "Jess Carter", "phone": "+61400111222"}}),
+        mk("u_jordan", "jordan@example.com", "Jordan Blake", "member", coach_id="u_coach",
+           pathway="plan_earlybird", program_id="prog_8wk"),
+        mk("u_mia", "mia@example.com", "Mia Nguyen", "member", coach_id="u_coach",
+           pathway="plan_allaccess", program_id="prog_8wk"),
+        mk("u_liam", "liam@example.com", "Liam Foster", "member", coach_id="u_coach",
+           pathway="plan_earlybird", program_id="prog_8wk"),
+        mk("u_sophie", "sophie@example.com", "Sophie Reid", "member", coach_id="u_coach",
+           pathway="plan_earlybird", program_id="prog_8wk"),
+        mk("u_noah", "noah@example.com", "Noah Walker", "youth_athlete", coach_id="u_coach",
+           pathway="plan_youth", program_id="prog_8wk", guardian_id="u_guardian",
+           profile={"dob": "2008-07-02", "sport": "AFL", "position": "Midfield"}),
+        mk("u_guardian", "guardian@example.com", "Rebecca Walker", "guardian", youth_id="u_noah"),
+        mk("u_ava", "ava@example.com", "Ava Thompson", "member", coach_id="u_coach",
+           pathway="plan_pt", program_id="prog_pt_ava"),
+    ]
+    await db.users.insert_many(users)
+
+    # A tailored 12-week PT program for Ava
+    await db.programs.insert_one({"id": "prog_pt_ava", "name": "Ava \u2013 12-Week Tailored", "type": "pt",
+                                  "weeks": 12, "coach_id": "u_coach", "member_id": "u_ava", "active": True,
+                                  "start_date": iso_days_ago(21), "phase": "Phase 1 \u2013 Base",
+                                  "schedule": [{"day": "tuesday", "session_id": "sess_lower"},
+                                               {"day": "thursday", "session_id": "sess_upper"}]})
+
+    # Demo member workout logs across 4 weeks (progressive) for charts
+    base_loads = {"ex_backsquat": 80, "ex_rdl": 70, "ex_split": 20, "ex_legpress": 120, "ex_lunge": 16, "ex_calf": 40,
+                  "ex_bench": 60, "ex_row": 55, "ex_ohp": 35, "ex_pulldown": 50, "ex_incline": 22, "ex_facepull": 20}
+    logs = []
+    for wk in range(1, 5):
+        for day, sess, pods in (("tuesday", "sess_lower", LOWER_PODS), ("thursday", "sess_upper", UPPER_PODS)):
+            entries = []
+            for pid, name, sets, reps, *_ in pods:
+                load = base_loads[pid] + (wk - 1) * 2.5
+                rep_n = int(reps)
+                entries.append({"exercise_id": pid, "exercise_name": name,
+                                "sets": [{"load": load, "reps": rep_n, "rpe": 7 + (0 if s < sets - 1 else 1)} for s in range(sets)],
+                                "completed": True, "substitution": None, "pain_flag": False, "notes": None})
+            vol = sum(s["load"] * s["reps"] for e in entries for s in e["sets"])
+            days_ago = (4 - wk) * 7 + (5 if day == "tuesday" else 3)
+            logs.append({"id": f"log_{wk}_{day}", "member_id": "u_member", "session_id": sess,
+                         "session_title": "Lower Body" if day == "tuesday" else "Upper Body",
+                         "week": wk, "day": day, "date": iso_days_ago(days_ago), "entries": entries,
+                         "volume": round(vol), "session_rpe": 8, "created_at": iso_days_ago(days_ago)})
+    await db.workout_logs.insert_many(logs)
+
+    # Check-ins (drive the at-risk queue)
+    def checkin(uid, week, training, energy, sleep, stress, nutrition, win, barrier,
+                help_req=False, help_msg=None, soreness=None, days=2, replied=False):
+        c = {"id": f"ci_{uid}_{week}", "member_id": uid, "week": week, "training_pct": training,
+             "energy": energy, "sleep": sleep, "stress": stress, "nutrition": nutrition,
+             "soreness": soreness or {"area": None, "severity": 0}, "weekly_win": win,
+             "main_barrier": barrier, "help_requested": help_req, "help_message": help_msg,
+             "status": "submitted", "submitted_at": iso_days_ago(days),
+             "coach_reply": None, "action_item": None, "responded_at": None, "response_time_hours": None}
+        c["flags"] = compute_checkin_flags(c)
+        if replied:
+            c["coach_reply"] = "Great work this week \u2013 keep the momentum."
+            c["action_item"] = "Add 2.5kg to squat next Tuesday."
+            c["responded_at"] = iso_days_ago(days - 1)
+            c["response_time_hours"] = 20
+        return c
+
+    checkins = [
+        checkin("u_member", 4, 100, 4, 4, 3, 4, "Squat PB!", "Time on Thursdays", days=2, replied=True),
+        checkin("u_member", 3, 100, 4, 3, 3, 3, "Consistent week", "Late nights", days=9, replied=True),
+        checkin("u_jordan", 4, 40, 2, 2, 4, 3, "Made it to one session", "Work travel + poor sleep",
+                help_req=True, help_msg="Struggling to fit training in, can we talk?", days=1),
+        checkin("u_mia", 4, 80, 3, 3, 3, 3, "Hit all lifts", "Shoulder niggle on press",
+                soreness={"area": "Left shoulder", "severity": 3}, days=1),
+        checkin("u_liam", 4, 45, 3, 3, 3, 2, "Showed up", "Motivation dipping", days=2),
+        checkin("u_sophie", 4, 100, 5, 4, 2, 4, "Deadlift felt strong", "None really", days=3, replied=True),
+        checkin("u_noah", 4, 90, 4, 4, 2, 3, "Faster on 20m sprint", "School exams", days=2),
+    ]
+    for c in checkins:
+        await db.checkins.insert_one(c)
+
+    # Week 1 baseline assessment for PT client Ava
+    await db.assessments.insert_one({
+        "id": "assess_ava_w1", "member_id": "u_ava", "coach_id": "u_coach", "battery_id": "bat_general",
+        "week": 1, "phase": "Week 1", "date": iso_days_ago(21), "complete": True,
+        "results": [{"key": "squat_1rm", "name": "Back Squat 1RM", "unit": "kg", "value": 70},
+                    {"key": "bench_1rm", "name": "Bench Press 1RM", "unit": "kg", "value": 45},
+                    {"key": "row_2k", "name": "2km Row", "unit": "sec", "value": 512},
+                    {"key": "wellbeing", "name": "Wellbeing Score", "unit": "/25", "value": 17}],
+        "notes": "Solid base. Focus on squat depth and pressing volume.",
+    })
+
+    # Week 12 retest for Ava (drives the shareable Week 1 -> Week 12 report)
+    await db.assessments.insert_one({
+        "id": "assess_ava_w12", "member_id": "u_ava", "coach_id": "u_coach", "battery_id": "bat_general",
+        "week": 12, "phase": "Week 12", "date": iso_days_ago(1), "complete": True,
+        "results": [{"key": "squat_1rm", "name": "Back Squat 1RM", "unit": "kg", "value": 92.5},
+                    {"key": "bench_1rm", "name": "Bench Press 1RM", "unit": "kg", "value": 57.5},
+                    {"key": "row_2k", "name": "2km Row", "unit": "sec", "value": 478},
+                    {"key": "wellbeing", "name": "Wellbeing Score", "unit": "/25", "value": 21}],
+        "notes": "Outstanding block. Squat +32%, row PB. Ready for Phase 2.",
+    })
+
+    # Week 1 + Week 12 testing for demo member Sam so the member report demos fully
+    await db.assessments.insert_many([
+        {"id": "assess_sam_w1", "member_id": "u_member", "coach_id": "u_coach", "battery_id": "bat_general",
+         "week": 1, "phase": "Week 1", "date": iso_days_ago(28), "complete": True,
+         "results": [{"key": "squat_1rm", "name": "Back Squat 1RM", "unit": "kg", "value": 80},
+                     {"key": "bench_1rm", "name": "Bench Press 1RM", "unit": "kg", "value": 60},
+                     {"key": "row_2k", "name": "2km Row", "unit": "sec", "value": 505},
+                     {"key": "wellbeing", "name": "Wellbeing Score", "unit": "/25", "value": 16}],
+         "notes": "Baseline testing."},
+        {"id": "assess_sam_w12", "member_id": "u_member", "coach_id": "u_coach", "battery_id": "bat_general",
+         "week": 12, "phase": "Week 12", "date": iso_days_ago(1), "complete": True,
+         "results": [{"key": "squat_1rm", "name": "Back Squat 1RM", "unit": "kg", "value": 100},
+                     {"key": "bench_1rm", "name": "Bench Press 1RM", "unit": "kg", "value": 72.5},
+                     {"key": "row_2k", "name": "2km Row", "unit": "sec", "value": 468},
+                     {"key": "wellbeing", "name": "Wellbeing Score", "unit": "/25", "value": 22}],
+         "notes": "Retest. Big jumps across the board."},
+    ])
+
+    await db.announcements.insert_many([
+        {"id": "ann_1", "title": "New Block A starts Tuesday", "body": "Fresh 8-week Lower/Upper block. Log every set.",
+         "date": iso_days_ago(1), "audience": "all"},
+        {"id": "ann_2", "title": "Recovery hub open Saturdays", "body": "Book with Jarrod for mobility + recovery.",
+         "date": iso_days_ago(4), "audience": "all"},
+    ])
+
+    await db.meta.update_one({"_id": "seed"}, {"$set": {"version": SEED_VERSION, "at": now_iso()}}, upsert=True)

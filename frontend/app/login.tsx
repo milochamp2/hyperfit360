@@ -1,0 +1,85 @@
+import { useState } from "react";
+import { View, Image, Pressable, ImageBackground } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { useRouter } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
+import { useAuth } from "@/src/auth";
+import { AppText, Button, Field, Logo, Motto } from "@/src/ui";
+import { colors, space } from "@/src/theme";
+
+export default function Login() {
+  const { login } = useAuth();
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const onSubmit = async () => {
+    setError("");
+    setLoading(true);
+    try {
+      await login(email.trim(), password);
+      // AuthGate handles redirect.
+    } catch (e: any) {
+      setError(e?.message || "Login failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.surface }} testID="login-screen">
+      <ImageBackground
+        source={{ uri: "https://images.unsplash.com/photo-1758875570120-e156041a857a?crop=entropy&cs=srgb&fm=jpg&q=85&w=1080" }}
+        style={{ height: 300 }}
+      >
+        <LinearGradient
+          colors={["rgba(8,11,13,0.4)", "rgba(8,11,13,0.85)", colors.surface]}
+          style={{ flex: 1, justifyContent: "flex-end", padding: space.xl }}
+        >
+          <Logo size={44} />
+          <Motto style={{ marginTop: 6 }} />
+        </LinearGradient>
+      </ImageBackground>
+
+      <KeyboardAwareScrollView
+        contentContainerStyle={{ padding: space.xl, paddingBottom: 40 }}
+        bottomOffset={24}
+        keyboardShouldPersistTaps="handled"
+      >
+        <AppText variant="h1">Welcome back</AppText>
+        <AppText variant="body" style={{ marginBottom: space.xl }}>
+          Log in to train with purpose and stay accountable.
+        </AppText>
+
+        <Field
+          label="Email"
+          placeholder="you@email.com"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          keyboardType="email-address"
+          testID="login-email"
+        />
+        <Field
+          label="Password"
+          placeholder="••••••••"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+          testID="login-password"
+        />
+        {error ? <AppText variant="small" style={{ color: colors.error, marginBottom: space.sm }} testID="login-error">{error}</AppText> : null}
+
+        <Button title="Log In" onPress={onSubmit} loading={loading} testID="login-submit" style={{ marginTop: space.sm }} />
+
+        <Pressable onPress={() => router.push("/register")} style={{ marginTop: space.xl, alignItems: "center" }} testID="go-register">
+          <AppText variant="body">
+            New to HyperFit? <AppText variant="body" style={{ color: colors.brand }}>Create account</AppText>
+          </AppText>
+        </Pressable>
+      </KeyboardAwareScrollView>
+    </View>
+  );
+}

@@ -1,0 +1,163 @@
+{
+  "app_name": "HyperFit Mitcham",
+  "personality": "7 Dark-First Utility (fused with high-contrast performance/cyberpunk elements per user request)",
+  "personality_one_liner": "An athletic, high-contrast command center that prioritizes performance metrics, immediate action, and coach-member accountability.",
+  "color": {
+    "surface": "#080B0D",
+    "onSurface": "#FFFFFF",
+    "surfaceSecondary": "#10151A",
+    "onSurfaceSecondary": "#E5E7EB",
+    "surfaceTertiary": "#1A2129",
+    "onSurfaceTertiary": "#D1D5DB",
+    "surfaceInverse": "#FFFFFF",
+    "onSurfaceInverse": "#080B0D",
+    "brand": "#22E4E4",
+    "brandPrimary": "#22E4E4",
+    "onBrandPrimary": "#080B0D",
+    "brandSecondary": "#16A3A3",
+    "onBrandSecondary": "#FFFFFF",
+    "brandTertiary": "#0B4242",
+    "onBrandTertiary": "#22E4E4",
+    "success": "#34D399",
+    "onSuccess": "#064E3B",
+    "warning": "#FBBF24",
+    "onWarning": "#451A03",
+    "error": "#EF4444",
+    "onError": "#450A0A",
+    "info": "#60A5FA",
+    "onInfo": "#1E3A8A",
+    "border": "#1E293B",
+    "borderStrong": "#334155",
+    "divider": "#1E293B"
+  },
+  "typography": {
+    "displayFontFamily": "Barlow Condensed",
+    "textFontFamily": "DM Sans",
+    "scale": {
+      "sm": 12,
+      "base": 14,
+      "lg": 16,
+      "xl": 20,
+      "2xl": 24
+    }
+  },
+  "spacing": {
+    "rule": "Use tight spacing for operational surfaces. Generous padding around scrolling lists. Sticky primary CTAs at bottom.",
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "2xl": 32,
+    "3xl": 48
+  },
+  "radius_tokens": {
+    "sm": 4,
+    "md": 8,
+    "lg": 12,
+    "pill": 999
+  },
+  "shadow_tier": 0,
+  "navigation": "bottom_tabs",
+  "icon_set": "Phosphor",
+  "glassmorphism": {
+    "enabled": false,
+    "do's": [
+      "Use solid surfaceSecondary (#10151A) for elevated cards rather than blur, ensuring performance is prioritized."
+    ],
+    "dont's": [
+      "Avoid heavy blurs on dense data screens like logging or coach queue.",
+      "Never use glass effects on form fields or input areas."
+    ]
+  },
+  "platform_libraries": {
+    "glass": {
+      "ios": "expo-glass-effect",
+      "android": "expo-blur",
+      "low_end_android_fallback": "solid surfaceSecondary"
+    },
+    "image": "expo-image",
+    "blur": "expo-blur",
+    "bottom_sheet": "@gorhom/bottom-sheet",
+    "animation": "react-native-reanimated",
+    "gesture": "react-native-gesture-handler"
+  },
+  "screens": [
+    {
+      "name": "Member Home Dashboard",
+      "purpose": "A glanceable command center showing today's session, weekly target, and check-in status.",
+      "states": {
+        "loading": "Centered brand-colored activity indicator.",
+        "empty": "Illustration + prompt to join a program.",
+        "error": "Readable red text + Retry button."
+      },
+      "layout": "Top area: Bold 'HYPERFIT' logo with today's date/streak. Middle area: Bento-style grid with today's session card, weekly target progress rings, and a prominent call-to-action for the check-in if due. Bottom area: Thumb-friendly navigation."
+    },
+    {
+      "name": "Strength Logging (Six-Pod Session)",
+      "purpose": "Frictionless workout tracker allowing members to log load, reps, RPE, and see previous performance.",
+      "states": {
+        "loading": "Skeleton loaders for pods.",
+        "empty": "No session today message.",
+        "error": "Failed to load session + Retry button."
+      },
+      "layout": "Sticky top: Rest timer and session title. Middle: List of exercise pods. Each exercise card contains a compact table for sets. Previous performance shown faintly next to the active input field for quick reference. Large tap targets for increment/decrement buttons."
+    },
+    {
+      "name": "Weekly Check-in",
+      "purpose": "A reflective flow capturing member sentiment, recovery metrics, and help requests.",
+      "states": {
+        "loading": "Spinner on submit.",
+        "empty": "Check-in already completed state.",
+        "error": "Submission failed + Retry button."
+      },
+      "layout": "Multi-step card interface or long scrolling form. Sliders for energy/sleep/stress (1-5), distinct from standard text inputs. Sticky 'Submit' button safely placed above the home indicator."
+    },
+    {
+      "name": "Coach Portal - At-Risk Queue",
+      "purpose": "Prioritized list of members needing attention based on check-in flags.",
+      "states": {
+        "loading": "Skeleton rows.",
+        "empty": "Empty state with 'All clear' success icon.",
+        "error": "Network error + Retry."
+      },
+      "layout": "List layout. Each row shows member avatar, name, and flagged risk tags (e.g., 'Low Sleep', 'Pain'). High-contrast tags using warning/error surfaceTertiary tokens."
+    }
+  ],
+  "images": {
+    "home_hero": {
+      "url": "https://images.unsplash.com/photo-1758875570120-e156041a857a?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjh8MHwxfHNlYXJjaHwxfHxmdW5jdGlvbmFsJTIwdHJhaW5pbmclMjBneW18ZW58MHx8fHwxNzg2NjY4NDAyfDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Functional training gym session"
+    },
+    "logging_hero": {
+      "url": "https://images.unsplash.com/photo-1632077804406-188472f1a810?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxOTB8MHwxfHNlYXJjaHwxfHxrZXR0bGViZWxsJTIwZGFya3xlbnwwfHx8fDE3ODY2Njg0MDJ8MA&ixlib=rb-4.1.0&q=85",
+      "alt": "Dark kettlebell row"
+    },
+    "coach_dashboard": {
+      "url": "https://images.unsplash.com/photo-1745872708309-98f3f13bb842?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzB8MHwxfHNlYXJjaHwxfHxwZXJzb25hbCUyMHRyYWluZXIlMjBpcGFkfGVufDB8fHx8MTc4NjY2ODQwMnww&ixlib=rb-4.1.0&q=85",
+      "alt": "Coach viewing metrics on tablet"
+    },
+    "brand_logo": {
+      "url": "initials",
+      "alt": "HYPERFIT (Query: HyperFit gym logo white) - Use initials 'HF' or typography 'HYPER(solid) FIT(hollow)' if raw image not available."
+    }
+  },
+  "haptics": {
+    "primary_button": "impactLight",
+    "tab_press": "selection",
+    "log_set": "impactMedium",
+    "slider_move": "selection",
+    "success_submit": "notificationSuccess",
+    "error": "notificationError"
+  },
+  "instructions_to_main_agent": [
+    "Strictly adhere to the dark theme: near-black base (#080B0D) and cyan neon accent (#22E4E4).",
+    "The motto 'SELF. CARE. CLUB.' should be rendered in a serif font (e.g., Cormorant Garamond or Playfair Display) as a stylistic contrast to the otherwise condensed UI.",
+    "The logo must be typographic: 'HYPER' solid bold italic + 'FIT' outlined/hollow, both white. Do not rely on an external graphic for the logo unless found later.",
+    "Implement the 'Sticky primary CTA over scrolling content' rule for workout logging and check-ins. Keep buttons pinned at the bottom.",
+    "Design the logging view with extreme focus on glanceability: previous performance must sit beside current input subtly. Minimize taps needed to increment/decrement load and reps.",
+    "Do NOT use glassmorphism effects unless absolutely necessary; keep the UI flat and performant using #10151A for cards/panels as per the Dark-First Utility instructions.",
+    "Text overlays on images must use a vertical gradient scrim (transparent to at least 70% surfaceInverse) to guarantee WCAG AA readability.",
+    "Do not use emojis anywhere in the system UI. Use the Phosphor icon set exclusively."
+  ]
+}
