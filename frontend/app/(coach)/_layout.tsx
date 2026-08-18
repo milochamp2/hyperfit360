@@ -22,6 +22,7 @@ export default function CoachLayout() {
     >
       <Tabs.Screen name="index" options={{ title: "Queue", tabBarIcon: ({ color, size }) => <Ionicons name="alert-circle" size={size} color={color} /> }} />
       <Tabs.Screen name="members" options={{ title: "Members", tabBarIcon: ({ color, size }) => <Ionicons name="people" size={size} color={color} /> }} />
+      <Tabs.Screen name="chat" options={{ title: "Chat", tabBarIcon: ({ color, size }) => <Ionicons name="chatbubbles" size={size} color={color} /> }} />
       <Tabs.Screen name="tests" options={{ title: "Tests", tabBarIcon: ({ color, size }) => <Ionicons name="speedometer" size={size} color={color} /> }} />
       <Tabs.Screen name="admin" options={{ title: "Reports", tabBarIcon: ({ color, size }) => <Ionicons name="stats-chart" size={size} color={color} /> }} />
     </Tabs>

@@ -12,6 +12,10 @@ from security import (
     require_roles, public_user,
 )
 from seed import seed
+from content import (
+    HYROX_STATIONS, hyrox_target_seconds, fmt_mmss,
+    NUTRITION_SECTIONS, DAILY_HABITS, NUTRITION_DISCLAIMER,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("hyperfit")
@@ -38,7 +42,7 @@ class LoginIn(BaseModel):
 class OnboardingIn(BaseModel):
     dob: str
     emergency_contact: dict
-    pathway: str
+    pathway: str | None = None
     goals: list[str] = []
     training_history: str | None = None
     injuries: str | None = None
@@ -156,7 +160,7 @@ async def register(body: RegisterIn):
         "id": uid, "email": body.email.lower(), "mobile": body.mobile, "name": body.name,
         "hashed_password": hash_password(body.password), "role": "member", "disabled": False,
         "mfa_enabled": False, "onboarded": False, "created_at": now_iso(), "coach_id": "u_coach",
-        "program_id": "prog_8wk", "profile": {},
+        "program_id": "prog_8wk", "profile": {}, "app_unlocked": False, "unlocked_programs": [],
     }
     await db.users.insert_one(doc)
     await audit(uid, "member", "register", uid)
@@ -182,9 +186,6 @@ async def me(u: dict = Depends(current_user)):
 
 @api.post("/onboarding")
 async def onboarding(body: OnboardingIn, u: dict = Depends(current_user)):
-    plan = await db.plans.find_one({"id": body.pathway}, NO_ID)
-    if not plan:
-        raise HTTPException(400, "Unknown pathway")
     profile = {
         "dob": body.dob, "emergency_contact": body.emergency_contact, "goals": body.goals,
         "training_history": body.training_history, "injuries": body.injuries,
@@ -201,7 +202,7 @@ async def onboarding(body: OnboardingIn, u: dict = Depends(current_user)):
     except Exception:
         pass
     update = {
-        "onboarded": True, "pathway": body.pathway, "profile": profile,
+        "onboarded": True, "profile": profile,
         "waiver": {"accepted": body.waiver_accepted, "at": now_iso()},
         "privacy": {"accepted": body.privacy_accepted, "at": now_iso()},
         "sharing": body.sharing,
@@ -212,11 +213,9 @@ async def onboarding(body: OnboardingIn, u: dict = Depends(current_user)):
         update["role"] = "youth_athlete"
         update["guardian_info"] = body.guardian
         update["guardian_consent"] = {"granted": True, "at": now_iso()}
-    if plan.get("coached"):
-        update["program_id"] = u.get("program_id") or "prog_8wk"
     await db.users.update_one({"id": u["id"]}, {"$set": update})
     await audit(u["id"], update.get("role", u["role"]), "onboarding_complete", u["id"],
-                {"pathway": body.pathway, "minor": is_minor, "consent": update.get("guardian_consent") is not None})
+                {"minor": is_minor, "consent": update.get("guardian_consent") is not None})
     fresh = await db.users.find_one({"id": u["id"]}, NO_ID)
     return public_user(fresh)
 
@@ -412,11 +411,11 @@ async def _member_summary(m: dict):
     last_activity = logs[0]["date"] if logs else None
     latest_ci = await db.checkins.find({"member_id": m["id"]}, NO_ID).sort("week", -1).to_list(1)
     latest_ci = latest_ci[0] if latest_ci else None
-    plan = await db.plans.find_one({"id": m.get("pathway")}, NO_ID)
+    program = await db.programs.find_one({"id": m.get("program_id", "prog_8wk")}, NO_ID)
     weeks_logged = {l["week"] for l in logs}
     return {
         "id": m["id"], "name": m.get("name"), "role": m["role"], "avatar": m.get("avatar"),
-        "pathway": plan["name"] if plan else m.get("pathway"),
+        "pathway": program["name"] if program else "Hyperfit Program",
         "last_activity": last_activity, "sessions_logged": len(logs),
         "checkin": None if not latest_ci else {
             "week": latest_ci["week"], "flags": latest_ci.get("flags", []),
@@ -573,7 +572,6 @@ async def _report_data(member_id: str):
     m = await db.users.find_one({"id": member_id}, NO_ID)
     if not m:
         raise HTTPException(404, "Member not found")
-    plan = await db.plans.find_one({"id": m.get("pathway")}, NO_ID)
     program = await db.programs.find_one({"id": m.get("program_id", "prog_8wk")}, NO_ID)
     logs = await db.workout_logs.find({"member_id": member_id}, NO_ID).sort("week", 1).to_list(1000)
     comp = await _assessment_compare(member_id)
@@ -593,7 +591,7 @@ async def _report_data(member_id: str):
     name = m.get("name") or "Member"
     return {
         "member": {"id": member_id, "name": name, "first_name": name.split(" ")[0],
-                   "pathway": plan["name"] if plan else m.get("pathway")},
+                   "pathway": program["name"] if program else "Hyperfit Program"},
         "program": program["name"] if program else None,
         "period": {"start": comp.get("week1_date") or (logs[0]["date"] if logs else None),
                    "end": comp.get("week12_date") or (logs[-1]["date"] if logs else None)},
@@ -865,25 +863,18 @@ async def upsert_exercise(body: ExerciseIn, u: dict = Depends(require_roles("adm
 async def retention(u: dict = Depends(require_roles("admin", "coach"))):
     members = await db.users.find({"role": {"$in": ["member", "youth_athlete"]}}, NO_ID).to_list(1000)
     total = len(members)
-    trials = [m for m in members if m.get("pathway") == "plan_trial"]
-    coached = [m for m in members if m.get("pathway") in ("plan_pt", "plan_youth", "plan_allaccess")]
     # check-in completion this-ish period
     all_ci = await db.checkins.find({}, NO_ID).to_list(2000)
-    answered = [c for c in all_ci if c.get("coach_reply")]
     resp_times = [c["response_time_hours"] for c in all_ci if c.get("response_time_hours") is not None]
     avg_resp = round(sum(resp_times) / len(resp_times), 1) if resp_times else None
     # at-risk
     queue = await coach_queue(u)
     metrics = [
         {"key": "active_members", "label": "Active members", "value": total,
-         "definition": "Current paying/entitled accounts (paused/complimentary shown separately).",
+         "definition": "Current members with an active account.",
          "members": [m["id"] for m in members]},
         {"key": "new_starts", "label": "New starts (60d)", "value": total,
-         "definition": "Memberships activated in the selected period.", "members": [m["id"] for m in members]},
-        {"key": "trial_conversion", "label": "Trial conversion", "value": "0 / {}".format(len(trials)),
-         "definition": "Trials that became paid, as count and %.", "members": [m["id"] for m in trials]},
-        {"key": "cancellations", "label": "Cancellations", "value": 0,
-         "definition": "Cancellation count with effective date + reason.", "members": []},
+         "definition": "Members activated in the selected period.", "members": [m["id"] for m in members]},
         {"key": "retention_rate", "label": "Retention rate", "value": "100%",
          "definition": "Cohort: all members, 60-day window, formula = (retained / start base). No exclusions.",
          "members": [m["id"] for m in members]},
@@ -894,11 +885,15 @@ async def retention(u: dict = Depends(require_roles("admin", "coach"))):
         {"key": "at_risk", "label": "At-risk members", "value": queue["count"],
          "definition": "Rule-based: help requested, pain flag, low wellbeing/training, or overdue check-in.",
          "members": [i["member"]["id"] for i in queue["items"]]},
-        {"key": "coached_clients", "label": "Coached / PT clients", "value": len(coached),
-         "definition": "Members on a coached pathway (PT, Youth, All-Access).", "members": [m["id"] for m in coached]},
     ]
     return {"metrics": metrics, "generated_at": now_iso(),
             "note": "Every metric drills to member records, role-permitting. Filters and exclusions stay visible."}
+
+
+@api.get("/admin/programs")
+async def admin_programs(u: dict = Depends(require_roles("admin"))):
+    progs = await db.programs.find({"active": True}, NO_ID).to_list(100)
+    return [{"id": p["id"], "name": p["name"], "type": p.get("type")} for p in progs]
 
 
 @api.get("/admin/users")
@@ -910,6 +905,285 @@ async def admin_users(u: dict = Depends(require_roles("admin"))):
 @api.get("/admin/audit")
 async def admin_audit(u: dict = Depends(require_roles("admin"))):
     return await db.audit_events.find({}, NO_ID).sort("timestamp", -1).to_list(200)
+
+
+# ============================ Access codes (admin-generated) ============================
+class AccessCodeIn(BaseModel):
+    type: str  # "app" | "program"
+    program_id: str | None = None
+    label: str | None = None
+    reusable: bool = True
+    member_id: str | None = None
+
+
+class RedeemIn(BaseModel):
+    code: str
+
+
+def _gen_code(prefix: str) -> str:
+    import random, string
+    return prefix + "-" + "".join(random.choices(string.ascii_uppercase + string.digits, k=5))
+
+
+@api.get("/admin/access-codes")
+async def list_access_codes(u: dict = Depends(require_roles("admin"))):
+    codes = await db.access_codes.find({}, NO_ID).sort("created_at", -1).to_list(200)
+    progs = {p["id"]: p["name"] for p in await db.programs.find({}, NO_ID).to_list(100)}
+    members = {m["id"]: m.get("name") for m in await db.users.find({}, NO_ID).to_list(1000)}
+    for c in codes:
+        c["program_name"] = progs.get(c.get("program_id"))
+        c["member_name"] = members.get(c.get("member_id"))
+        c["use_count"] = len(c.get("used_by", []))
+    return codes
+
+
+@api.post("/admin/access-codes")
+async def create_access_code(body: AccessCodeIn, u: dict = Depends(require_roles("admin"))):
+    import uuid
+    if body.type not in ("app", "program"):
+        raise HTTPException(400, "type must be 'app' or 'program'")
+    if body.type == "program" and not body.program_id:
+        raise HTTPException(400, "program_id required for a program code")
+    prefix = "HYPER" if body.type == "app" else "PROG"
+    code = _gen_code(prefix)
+    while await db.access_codes.find_one({"code": code}):
+        code = _gen_code(prefix)
+    doc = {"id": "code_" + uuid.uuid4().hex[:10], "code": code, "type": body.type,
+           "program_id": body.program_id, "label": body.label, "reusable": body.reusable,
+           "member_id": body.member_id, "active": True, "used_by": [],
+           "created_by": u["id"], "created_at": now_iso()}
+    await db.access_codes.insert_one(doc)
+    await audit(u["id"], u["role"], "access_code_created", doc["id"], {"type": body.type})
+    doc.pop("_id", None)
+    return doc
+
+
+@api.delete("/admin/access-codes/{code_id}")
+async def deactivate_access_code(code_id: str, u: dict = Depends(require_roles("admin"))):
+    await db.access_codes.update_one({"id": code_id}, {"$set": {"active": False}})
+    await audit(u["id"], u["role"], "access_code_deactivated", code_id)
+    return {"ok": True}
+
+
+@api.post("/access/redeem")
+async def redeem_code(body: RedeemIn, u: dict = Depends(current_user)):
+    code = (body.code or "").strip().upper()
+    c = await db.access_codes.find_one({"code": code, "active": True}, NO_ID)
+    if not c:
+        raise HTTPException(404, "Invalid or inactive code")
+    if c.get("member_id") and c["member_id"] != u["id"]:
+        raise HTTPException(403, "This code is assigned to another member")
+    if not c.get("reusable") and c.get("used_by"):
+        raise HTTPException(409, "This code has already been used")
+    if u["id"] not in c.get("used_by", []):
+        await db.access_codes.update_one({"id": c["id"]}, {"$push": {"used_by": u["id"]}})
+    if c["type"] == "app":
+        await db.users.update_one({"id": u["id"]}, {"$set": {"app_unlocked": True}})
+    else:
+        await db.users.update_one({"id": u["id"]}, {"$addToSet": {"unlocked_programs": c["program_id"]}})
+    await audit(u["id"], u["role"], "access_code_redeemed", c["id"], {"type": c["type"]})
+    fresh = await db.users.find_one({"id": u["id"]}, NO_ID)
+    prog = await db.programs.find_one({"id": c.get("program_id")}, NO_ID) if c.get("program_id") else None
+    return {"ok": True, "type": c["type"], "program_id": c.get("program_id"),
+            "program_name": prog["name"] if prog else None, "user": public_user(fresh)}
+
+
+# ============================ HYROX program ============================
+class HyroxEntry(BaseModel):
+    n: int
+    value: float
+
+
+class HyroxLogIn(BaseModel):
+    week: int
+    entries: list[HyroxEntry]
+
+
+@api.get("/member/hyrox")
+async def hyrox_overview(week: int = 0, u: dict = Depends(current_user)):
+    prog = await db.programs.find_one({"id": "prog_hyrox"}, NO_ID)
+    logs = await db.hyrox_logs.find({"member_id": u["id"]}, NO_ID).to_list(100)
+    weeks_logged = sorted({l["week"] for l in logs})
+    current_week = min(12, (max(weeks_logged) + 1) if weeks_logged else 1)
+    if week == 0:
+        week = current_week
+    existing = next((l for l in logs if l["week"] == week), None)
+    prev = next((l for l in sorted(logs, key=lambda x: x["week"], reverse=True) if l["week"] < week), None)
+    prev_by_n = {e["n"]: e for e in (prev["entries"] if prev else [])}
+    target_sec = hyrox_target_seconds(week)
+    stations = []
+    for s in HYROX_STATIONS:
+        ex = next((e for e in existing["entries"] if e["n"] == s["n"]), None) if existing else None
+        stations.append({**s, "value": ex["value"] if ex else None,
+                         "previous": prev_by_n.get(s["n"], {}).get("value")})
+    return {"program": prog["name"] if prog else "HYROX Simulation", "description": prog.get("description") if prog else "",
+            "week": week, "current_week": current_week, "total_weeks": 12,
+            "target_sec": target_sec, "target": fmt_mmss(target_sec),
+            "stations": stations, "logged_weeks": weeks_logged, "has_log": existing is not None}
+
+
+@api.post("/member/hyrox/log")
+async def hyrox_log(body: HyroxLogIn, u: dict = Depends(current_user)):
+    stmap = {s["n"]: s for s in HYROX_STATIONS}
+    entries = [{"n": e.n, "name": stmap[e.n]["name"], "type": stmap[e.n]["type"],
+                "unit": stmap[e.n]["unit"], "value": e.value} for e in body.entries if e.n in stmap]
+    doc = {"id": f"hyrox_{u['id']}_{body.week}", "member_id": u["id"], "program_id": "prog_hyrox",
+           "week": body.week, "entries": entries, "date": now_iso(), "created_at": now_iso()}
+    await db.hyrox_logs.replace_one({"id": doc["id"]}, doc, upsert=True)
+    return {"ok": True, "week": body.week, "stations_logged": len(entries)}
+
+
+@api.get("/member/hyrox/progress")
+async def hyrox_progress(u: dict = Depends(current_user)):
+    logs = await db.hyrox_logs.find({"member_id": u["id"]}, NO_ID).sort("week", 1).to_list(100)
+    series = []
+    for s in HYROX_STATIONS:
+        pts = []
+        for l in logs:
+            e = next((x for x in l["entries"] if x["n"] == s["n"]), None)
+            if e and e.get("value") is not None:
+                pts.append({"week": l["week"], "value": e["value"]})
+        if pts:
+            first, last = pts[0]["value"], pts[-1]["value"]
+            change = round((last - first) / first * 100, 1) if first else None
+            series.append({"n": s["n"], "name": s["name"], "unit": s["unit"], "type": s["type"],
+                           "series": pts, "start": first, "latest": last, "change_pct": change})
+    return {"weeks_logged": sorted({l["week"] for l in logs}), "stations": series}
+
+
+# ============================ Nutrition & habits ============================
+class HabitIn(BaseModel):
+    habit_key: str
+    done: bool
+    date: str | None = None
+
+
+def _today_str() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+@api.get("/member/nutrition")
+async def nutrition(u: dict = Depends(current_user)):
+    from datetime import date, timedelta as td
+    today = _today_str()
+    doc = await db.habit_logs.find_one({"member_id": u["id"], "date": today}, NO_ID)
+    done_map = (doc.get("habits") if doc else {}) or {}
+    all_logs = await db.habit_logs.find({"member_id": u["id"]}, NO_ID).to_list(400)
+    done_dates = {l["date"] for l in all_logs if any((l.get("habits") or {}).values())}
+    streak = 0
+    d = date.today()
+    if d.strftime("%Y-%m-%d") not in done_dates:
+        d = d - td(days=1)
+    while d.strftime("%Y-%m-%d") in done_dates:
+        streak += 1
+        d -= td(days=1)
+    habits = [{**h, "done": bool(done_map.get(h["key"]))} for h in DAILY_HABITS]
+    return {"sections": NUTRITION_SECTIONS, "disclaimer": NUTRITION_DISCLAIMER,
+            "habits": habits, "date": today, "completed": sum(1 for h in habits if h["done"]),
+            "total": len(DAILY_HABITS), "streak": streak}
+
+
+@api.post("/member/nutrition/habit")
+async def toggle_habit(body: HabitIn, u: dict = Depends(current_user)):
+    day = body.date or _today_str()
+    doc = await db.habit_logs.find_one({"member_id": u["id"], "date": day}, NO_ID)
+    habits = (doc.get("habits") if doc else {}) or {}
+    habits[body.habit_key] = body.done
+    await db.habit_logs.replace_one({"member_id": u["id"], "date": day},
+                                    {"member_id": u["id"], "date": day, "habits": habits,
+                                     "updated_at": now_iso()}, upsert=True)
+    return {"ok": True, "completed": sum(1 for v in habits.values() if v)}
+
+
+# ============================ Coach <-> member chat ============================
+class MessageIn(BaseModel):
+    text: str
+
+
+async def _thread(member_id: str, coach_id: str):
+    return await db.messages.find({"member_id": member_id, "coach_id": coach_id}, NO_ID).sort("created_at", 1).to_list(500)
+
+
+@api.get("/member/chat")
+async def member_chat(u: dict = Depends(current_user)):
+    coach_id = u.get("coach_id") or "u_coach"
+    coach = await db.users.find_one({"id": coach_id}, NO_ID)
+    msgs = await _thread(u["id"], coach_id)
+    await db.messages.update_many(
+        {"member_id": u["id"], "coach_id": coach_id, "sender_role": "coach", "read": False},
+        {"$set": {"read": True}})
+    return {"coach": {"id": coach_id, "name": coach.get("name") if coach else "Your coach",
+                      "avatar": coach.get("avatar") if coach else None},
+            "messages": msgs, "me": u["id"]}
+
+
+@api.post("/member/chat")
+async def member_send(body: MessageIn, u: dict = Depends(current_user)):
+    import uuid
+    if not (body.text or "").strip():
+        raise HTTPException(400, "Message cannot be empty")
+    coach_id = u.get("coach_id") or "u_coach"
+    doc = {"id": "msg_" + uuid.uuid4().hex[:12], "member_id": u["id"], "coach_id": coach_id,
+           "sender_id": u["id"], "sender_role": "member", "text": body.text.strip(),
+           "read": False, "created_at": now_iso()}
+    await db.messages.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.get("/coach/chat/threads")
+async def coach_threads(u: dict = Depends(require_roles("coach", "admin"))):
+    q = {"role": {"$in": ["member", "youth_athlete"]}}
+    if u["role"] == "coach":
+        q["coach_id"] = u["id"]
+    members = await db.users.find(q, NO_ID).to_list(500)
+    threads = []
+    for m in members:
+        coach_id = u["id"] if u["role"] == "coach" else (m.get("coach_id") or "u_coach")
+        last = await db.messages.find({"member_id": m["id"], "coach_id": coach_id}, NO_ID).sort("created_at", -1).to_list(1)
+        last = last[0] if last else None
+        unread = await db.messages.count_documents(
+            {"member_id": m["id"], "coach_id": coach_id, "sender_role": "member", "read": False})
+        threads.append({"member": {"id": m["id"], "name": m.get("name"), "avatar": m.get("avatar")},
+                        "last": ({"text": last["text"], "created_at": last["created_at"], "from": last["sender_role"]} if last else None),
+                        "unread": unread})
+    threads.sort(key=lambda t: (t["last"]["created_at"] if t["last"] else ""), reverse=True)
+    return {"threads": threads}
+
+
+@api.get("/coach/chat/{member_id}")
+async def coach_thread(member_id: str, u: dict = Depends(require_roles("coach", "admin"))):
+    m = await db.users.find_one({"id": member_id}, NO_ID)
+    if not m:
+        raise HTTPException(404, "Member not found")
+    if u["role"] == "coach" and m.get("coach_id") != u["id"]:
+        raise HTTPException(403, "Not your athlete")
+    coach_id = u["id"] if u["role"] == "coach" else (m.get("coach_id") or "u_coach")
+    msgs = await _thread(member_id, coach_id)
+    await db.messages.update_many(
+        {"member_id": member_id, "coach_id": coach_id, "sender_role": "member", "read": False},
+        {"$set": {"read": True}})
+    return {"member": {"id": m["id"], "name": m.get("name"), "avatar": m.get("avatar")},
+            "messages": msgs, "me": u["id"]}
+
+
+@api.post("/coach/chat/{member_id}")
+async def coach_send(member_id: str, body: MessageIn, u: dict = Depends(require_roles("coach", "admin"))):
+    import uuid
+    if not (body.text or "").strip():
+        raise HTTPException(400, "Message cannot be empty")
+    m = await db.users.find_one({"id": member_id}, NO_ID)
+    if not m:
+        raise HTTPException(404, "Member not found")
+    if u["role"] == "coach" and m.get("coach_id") != u["id"]:
+        raise HTTPException(403, "Not your athlete")
+    coach_id = u["id"] if u["role"] == "coach" else (m.get("coach_id") or "u_coach")
+    doc = {"id": "msg_" + uuid.uuid4().hex[:12], "member_id": member_id, "coach_id": coach_id,
+           "sender_id": u["id"], "sender_role": "coach", "text": body.text.strip(),
+           "read": False, "created_at": now_iso()}
+    await db.messages.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
 
 
 # ============================ App wiring ============================

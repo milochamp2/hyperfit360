@@ -80,5 +80,7 @@ def public_user(u: dict) -> dict:
         "name": u.get("name"), "onboarded": bool(u.get("onboarded", False)),
         "pathway": u.get("pathway"), "mfa_enabled": bool(u.get("mfa_enabled", False)),
         "coach_id": u.get("coach_id"), "avatar": u.get("avatar"),
+        "app_unlocked": bool(u.get("app_unlocked", False)),
+        "unlocked_programs": u.get("unlocked_programs", []),
         "profile": u.get("profile", {}),
     }

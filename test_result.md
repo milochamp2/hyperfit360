@@ -101,6 +101,30 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
+## Feature Pivot (June 2026): Progress-first refocus — membership removed, access codes, HYROX, nutrition, chat
+
+### Backend (server.py, content.py, seed.py v6)
+- REMOVED membership dependency: onboarding.pathway now optional; _member_summary/_report_data use program name (not plan); retention dropped trial_conversion & coached_clients metrics. (Legacy /admin/plans endpoints left dormant, not surfaced.)
+- Access codes (admin-only): POST/GET/DELETE /api/admin/access-codes; POST /api/access/redeem {code}. Types: "app" (sets user.app_unlocked) and "program" (adds to user.unlocked_programs). New registrations start app_unlocked=false. public_user now returns app_unlocked + unlocked_programs. Demo codes: HYPER-2026 (app), HYROX-GO (program). GET /api/admin/programs lists programs for code generation.
+- HYROX: GET /api/member/hyrox?week=N (15 stations, target time = 180+(week-1)*10s → Wk1 3:00, Wk12 4:50, prev-week values), POST /api/member/hyrox/log {week, entries:[{n,value}]}, GET /api/member/hyrox/progress (per-station start→latest + %). Program prog_hyrox open to all. Seed adds Sam HYROX logs wk1-3.
+- Nutrition: GET /api/member/nutrition (accordion sections + daily habit checklist + streak), POST /api/member/nutrition/habit {habit_key, done, date?}.
+- Chat (coach↔member direct): GET/POST /api/member/chat; GET /api/coach/chat/threads; GET/POST /api/coach/chat/{member_id}. Polling-based. Seed adds Ella↔Sam thread.
+
+### Frontend
+- AuthGate (_layout.tsx): members with !app_unlocked → /unlock (gate on top of login). New stack routes: unlock, hyrox, coach-chat/[id].
+- /unlock: QR scan (expo-camera, permission-handled) OR manual entry; web falls back to manual.
+- Member tabs: Home · Train · Progress · Nutrition · Chat (checkin+profile hidden via href:null; profile via Home avatar).
+- New screens: (member)/nutrition.tsx, (member)/chat.tsx, hyrox.tsx (log + progress tabs), (coach)/chat.tsx (thread list), coach-chat/[id].tsx. Shared src/chat.tsx ChatThread (polling, optimistic send).
+- Train: HYROX card → /hyrox. Onboarding: pathway step removed (4 steps). Profile: membership card removed. Admin (Reports): plans replaced with Access Codes (generate app/program, QR display via react-native-qrcode-svg, copy, deactivate).
+
+### Verified by main agent (curl + screenshots)
+- Access code redeem flow (register→locked→redeem app→unlocked→redeem program), HYROX API (target times, progress), nutrition API, chat API, admin programs/codes endpoints.
+- Screenshots: login, member home (new tabs + avatar), nutrition (habits+accordion), HYROX (station tracking boxes, Week 4 target 3:30).
+
+### NEEDS TESTING (testing agent)
+- Backend: all new endpoints + RBAC (coach only own athletes in chat; admin-only code gen; member gate).
+- Frontend flows: unlock (manual entry — camera N/A on web), HYROX log+save+progress, nutrition habit toggle+streak, member chat send, coach chat thread→send, admin generate code+QR.
+
 ## Feature: Shareable Week 1 → Week 12 Progress Report (added June 2026)
 - Backend (server.py):
   - GET /api/member/report — member's own report (tests comparison, key lift start→best, stats, share_token)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { View, Pressable, ScrollView } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { Feather } from "@expo/vector-icons";
@@ -65,7 +65,6 @@ function MultiChips({ options, value, onToggle, testIDPrefix }: any) {
 export default function Onboarding() {
   const { refresh, logout } = useAuth();
   const [step, setStep] = useState(0);
-  const [plans, setPlans] = useState<any[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -75,15 +74,10 @@ export default function Onboarding() {
   const [injuries, setInjuries] = useState("");
   const [days, setDays] = useState<string[]>([]);
   const [ec, setEc] = useState({ name: "", phone: "", relationship: "" });
-  const [pathway, setPathway] = useState("");
   const [guardian, setGuardian] = useState({ name: "", phone: "", email: "" });
   const [guardianConsent, setGuardianConsent] = useState(false);
   const [waiver, setWaiver] = useState(false);
   const [privacy, setPrivacy] = useState(false);
-
-  useEffect(() => {
-    api.get("/admin/plans").then(setPlans).catch(() => {});
-  }, []);
 
   const age = (() => {
     const d = new Date(dob);
@@ -92,13 +86,12 @@ export default function Onboarding() {
   })();
   const isMinor = age !== null && age < 18;
 
-  const steps = ["Profile", "Screening", "Emergency", "Pathway", "Consent"];
+  const steps = ["Profile", "Screening", "Emergency", "Consent"];
 
   const validStep = () => {
     if (step === 0) return /^\d{4}-\d{2}-\d{2}$/.test(dob) && goals.length > 0;
     if (step === 2) return ec.name && ec.phone;
-    if (step === 3) return !!pathway;
-    if (step === 4) return waiver && privacy && (!isMinor || (guardian.name && guardian.phone && guardianConsent));
+    if (step === 3) return waiver && privacy && (!isMinor || (guardian.name && guardian.phone && guardianConsent));
     return true;
   };
 
@@ -109,7 +102,6 @@ export default function Onboarding() {
       await api.post("/onboarding", {
         dob,
         emergency_contact: ec,
-        pathway,
         goals,
         injuries,
         preferred_days: days,
@@ -179,25 +171,6 @@ export default function Onboarding() {
         )}
 
         {step === 3 && (
-          <View>
-            <AppText variant="h2" style={{ marginBottom: space.md }}>Choose your pathway</AppText>
-            {plans.filter((p) => p.active).map((p) => {
-              const active = pathway === p.id;
-              return (
-                <Card key={p.id} testID={`ob-plan-${p.id}`} onPress={() => setPathway(p.id)} style={{ marginBottom: space.sm, borderColor: active ? colors.brand : colors.border }}>
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                    <AppText variant="h3">{p.name}</AppText>
-                    <AppText variant="h3" style={{ color: colors.brand }}>{p.price != null ? `$${p.price}` : "TBC"}<AppText variant="small">{p.price != null ? `/${p.cycle}` : ""}</AppText></AppText>
-                  </View>
-                  <AppText variant="body" style={{ marginTop: 4 }}>{p.inclusions?.slice(0, 3).join(" · ")}</AppText>
-                  {active ? <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: space.sm }}><Feather name="check-circle" size={14} color={colors.brand} /><AppText variant="small" style={{ color: colors.brand }}>Selected</AppText></View> : null}
-                </Card>
-              );
-            })}
-          </View>
-        )}
-
-        {step === 4 && (
           <View>
             {isMinor && (
               <Card style={{ marginBottom: space.lg, borderColor: colors.warning }}>

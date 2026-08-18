@@ -3,8 +3,9 @@ from datetime import datetime, timedelta, timezone
 
 from db import db, now_iso, compute_checkin_flags
 from security import hash_password
+from content import HYROX_STATIONS
 
-SEED_VERSION = 4
+SEED_VERSION = 6
 
 
 def iso_days_ago(d: int) -> str:
@@ -82,7 +83,8 @@ async def seed():
 
     # Wipe demo/content collections (keeps re-seed clean on version bump).
     for c in ("users", "plans", "programs", "sessions", "exercises", "workout_logs",
-              "checkins", "assessments", "test_batteries", "audit_events", "announcements"):
+              "checkins", "assessments", "test_batteries", "audit_events", "announcements",
+              "access_codes", "hyrox_logs", "habit_logs", "messages"):
         await db[c].delete_many({})
 
     # Plans
@@ -128,7 +130,9 @@ async def seed():
                 "mobile": kw.pop("mobile", "+61400000000"), "disabled": False,
                 "mfa_enabled": role in ("coach", "admin") and kw.pop("mfa", False),
                 "onboarded": kw.pop("onboarded", True), "created_at": iso_days_ago(kw.pop("age_days", 60)),
-                "avatar": kw.pop("avatar", None)}
+                "avatar": kw.pop("avatar", None),
+                "app_unlocked": kw.pop("app_unlocked", True),
+                "unlocked_programs": kw.pop("unlocked_programs", [])}
         base.update(kw)
         return base
 
@@ -260,6 +264,49 @@ async def seed():
          "date": iso_days_ago(1), "audience": "all"},
         {"id": "ann_2", "title": "Recovery hub open Saturdays", "body": "Book with Jarrod for mobility + recovery.",
          "date": iso_days_ago(4), "audience": "all"},
+    ])
+
+    # HYROX 12-week simulation program (open to all members)
+    await db.programs.insert_one({
+        "id": "prog_hyrox", "name": "HYROX Simulation", "type": "hyrox", "weeks": 12,
+        "coach_id": "u_coach", "member_id": None, "active": True, "open_to_all": True,
+        "description": "15-station HYROX simulation. Week 1 = 3:00 at every station, +10s each week, Week 12 = 4:50.",
+        "stations": HYROX_STATIONS,
+    })
+
+    # Demo HYROX logs for Sam (weeks 1-3) so the progress view demos fully
+    def hyrox_val(station, wk):
+        base = {"run": 620, "distance": 210, "reps": 42}[station["type"]]
+        # runs & ergs improve with distance; reps improve; scaled by week
+        return round(base + (wk - 1) * (18 if station["type"] == "run" else 10 if station["type"] == "distance" else 3))
+
+    hlogs = []
+    for wk in range(1, 4):
+        entries = [{"n": s["n"], "name": s["name"], "type": s["type"], "unit": s["unit"],
+                    "value": hyrox_val(s, wk)} for s in HYROX_STATIONS]
+        hlogs.append({"id": f"hyrox_u_member_{wk}", "member_id": "u_member", "program_id": "prog_hyrox",
+                      "week": wk, "entries": entries, "date": iso_days_ago((3 - wk) * 7 + 2),
+                      "created_at": iso_days_ago((3 - wk) * 7 + 2)})
+    await db.hyrox_logs.insert_many(hlogs)
+
+    # Demo access codes (admin-generated). App-unlock + a HYROX program unlock.
+    await db.access_codes.insert_many([
+        {"id": "code_app_demo", "code": "HYPER-2026", "type": "app", "program_id": None,
+         "label": "Member welcome code", "reusable": True, "member_id": None,
+         "active": True, "used_by": [], "created_by": "u_admin", "created_at": now_iso()},
+        {"id": "code_prog_hyrox", "code": "HYROX-GO", "type": "program", "program_id": "prog_hyrox",
+         "label": "HYROX simulation unlock", "reusable": True, "member_id": None,
+         "active": True, "used_by": [], "created_by": "u_admin", "created_at": now_iso()},
+    ])
+
+    # Demo coach<->member chat thread (Ella <-> Sam)
+    await db.messages.insert_many([
+        {"id": "msg_1", "member_id": "u_member", "coach_id": "u_coach", "sender_id": "u_coach",
+         "sender_role": "coach", "text": "Great squat PB this week Sam \U0001F4AA keep it up!",
+         "read": True, "created_at": iso_days_ago(2)},
+        {"id": "msg_2", "member_id": "u_member", "coach_id": "u_coach", "sender_id": "u_member",
+         "sender_role": "member", "text": "Thanks Ella! Feeling strong. Ready for the HYROX block.",
+         "read": True, "created_at": iso_days_ago(2)},
     ])
 
     await db.meta.update_one({"_id": "seed"}, {"$set": {"version": SEED_VERSION, "at": now_iso()}}, upsert=True)

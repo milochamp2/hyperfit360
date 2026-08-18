@@ -25,21 +25,28 @@ function AuthGate() {
     const root = segments[0] as string | undefined;
     const inAuth = root === "login" || root === "register";
     const inOnboarding = root === "onboarding";
+    const inUnlock = root === "unlock";
     const atRoot = !root || root === "index";
 
     if (!user) {
       if (!inAuth) router.replace("/login");
       return;
     }
-    const needsOnboarding = !user.onboarded && (user.role === "member" || user.role === "youth_athlete");
+    const isMember = user.role === "member" || user.role === "youth_athlete";
+    // Exclusive access gate: members must redeem a code before using the app.
+    if (isMember && !user.app_unlocked) {
+      if (!inUnlock) router.replace("/unlock");
+      return;
+    }
+    const needsOnboarding = !user.onboarded && isMember;
     if (needsOnboarding) {
       if (!inOnboarding) router.replace("/onboarding");
       return;
     }
     const staff = user.role === "coach" || user.role === "admin";
-    // Only bounce from auth/onboarding/root or from the wrong tab group.
-    // Shared stack routes (session, coach-member) are left untouched.
-    if (inAuth || inOnboarding || atRoot) {
+    // Only bounce from auth/onboarding/unlock/root or from the wrong tab group.
+    // Shared stack routes (session, coach-member, hyrox, chat) are left untouched.
+    if (inAuth || inOnboarding || inUnlock || atRoot) {
       router.replace(staff ? "/(coach)" : "/(member)");
       return;
     }
@@ -52,11 +59,14 @@ function AuthGate() {
       <Stack.Screen name="index" />
       <Stack.Screen name="login" />
       <Stack.Screen name="register" />
+      <Stack.Screen name="unlock" />
       <Stack.Screen name="onboarding" />
       <Stack.Screen name="(member)" />
       <Stack.Screen name="(coach)" />
       <Stack.Screen name="session/[id]" options={{ presentation: "card" }} />
       <Stack.Screen name="coach-member/[id]" options={{ presentation: "card" }} />
+      <Stack.Screen name="coach-chat/[id]" options={{ presentation: "card" }} />
+      <Stack.Screen name="hyrox" options={{ presentation: "card" }} />
       <Stack.Screen name="report" options={{ presentation: "card" }} />
     </Stack>
   );

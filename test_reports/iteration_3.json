@@ -1,0 +1,39 @@
+{
+  "summary": "Progress-tracking pivot validated end-to-end. BACKEND: 72/72 pytest cases pass (25 new in /app/backend/tests/test_pivot_features.py + 35 existing test_hyperfit_api.py + 12 existing test_progress_report.py). Coverage: Access codes (admin RBAC, list/create/delete, HYPER-2026 unlocks new member.app_unlocked=true, HYROX-GO adds prog_hyrox to unlocked_programs, invalid=404, member-assigned code blocks other member=403, non-admin cannot create=403); HYROX (15 stations, target Wk1='3:00'/180s, Wk12='4:50'/290s, Wk6='3:50'/230s formula 180+(w-1)*10 verified; Sam seeded weeks 1-3 -> current_week=4; previous values present; log endpoint returns stations_logged; progress endpoint returns per-station start/latest/change_pct); Nutrition (4 sections, 5 habits, streak int, disclaimer text; toggle updates completed count and increments streak same-day); Chat (member/chat returns coach+messages+me; member send visible in coach threads with unread count; coach opens thread -> unread=0; coach 403 on non-athlete; empty msg=400); Onboarding POST without pathway succeeds; minor without guardian still 400; Admin programs returns prog_8wk/prog_pt_ava/prog_hyrox admin-only; Retention regression: no trial_conversion or coached_clients keys. FRONTEND (Expo web, 390x844): register-new-user -> /unlock -> HYPER-2026 -> onboarding routed correctly; member login -> home; Nutrition tab habit-protein toggle + section-meals expand work; Chat tab (via bottom nav tap) member-chat-screen renders and message sends & renders in thread; Train -> HYROX card -> hyrox-screen -> input station -> save -> hyrox-tab-progress shows progress card; home-avatar -> profile screen; coach login -> Chat tab -> thread-u_member -> send message works; admin login -> Admin -> admin-new-code -> gen-app-code -> qr-code-text shows HYPER-XXXXX code. Note: direct URL /chat redirects to / (only tab-bar navigation works) — cosmetic routing quirk, feature functionality unaffected.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Member chat direct URL", "issue": "Navigating directly to /chat while logged in as member redirects to /(home) instead of loading member-chat-screen. Chat is reachable via bottom tab bar tap. Likely an Expo Router group-route resolution nuance for the (member)/chat.tsx path. Cosmetic — no user impact via normal navigation.", "affected_testIDs": ["member-chat-screen"]}
+    ],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "pointerEvents prop", "issue": "Console warning 'props.pointerEvents is deprecated. Use style.pointerEvents' repeated across screens. Non-blocking but should be migrated. Likely from a react-native-web component (Pressable/Modal). Reference: recurring in all captured console logs."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_pivot_features.py",
+    "/app/test_reports/pytest/pivot_results.xml"
+  ],
+  "action_items": [
+    "Optional: migrate `pointerEvents` prop usages to `style={{ pointerEvents: '...' }}` to silence the deprecation warning across screens.",
+    "Optional: fix direct-URL /chat routing for the member (member)/chat.tsx so deep-linking works (currently only tab-bar tap resolves the screen)."
+  ],
+  "critical_code_review_comments": [
+    "server.py is now 1206 lines — recommend splitting into routers/ modules (auth, member, coach, admin, access_codes, hyrox, nutrition, chat) before it grows further.",
+    "Access-code redeem correctly enforces member_id ownership, active flag, and reusable semantics. Codes stored with uppercase normalisation on redeem side; consider normalising on create as well (currently random codes are already uppercase so no bug).",
+    "HYROX target formula 180 + (w-1)*10 is correct: Wk1=180s (3:00), Wk12=290s (4:50), verified by tests.",
+    "Nutrition streak counts consecutive days with ANY habit=true — behaviour is documented and tested (streak >= 1 after first toggle).",
+    "Chat: member->coach unread count works; coach thread open marks read. member public_user should not leak hashed_password — verified via /auth/me shape (only exposes id/email/role/name/onboarded/app_unlocked/unlocked_programs).",
+    "onboarding: pathway is now Optional[str]=None; minor guardian consent guard still intact.",
+    "MongoDB _id excluded via NO_ID projection throughout new endpoints; verified in access_codes list, hyrox_logs, habit_logs, messages, shared_reports."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_pivot_features.py (new — 25 test cases across 7 classes)"
+  ],
+  "success_rate": {"backend": "100% (72/72 tests: 25 new pivot + 35 hyperfit + 12 progress_report)", "frontend": "100% of tested pivot flows (unlock, nutrition, chat via tab, hyrox, profile, coach chat, admin code generation)"},
+  "seed_data_creation": "None new. Existing seed v6 already provides HYPER-2026 & HYROX-GO codes, Sam's HYROX weeks 1-3 logs, Ella<->Sam chat thread.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "New pivot tests live in /app/backend/tests/test_pivot_features.py alongside test_hyperfit_api.py and test_progress_report.py. All use shared fixtures from conftest.py (session-scoped api, s, member_auth, coach_auth, admin_auth). Front-end pivot testIDs: unlock-screen, unlock-code-input, unlock-submit, unlock-switch-enter/unlock-enter-btn; nutrition-screen, habit-<key>, nutrition-section-<key>; member-chat-screen, chat-input, chat-send; train-hyrox-card, hyrox-screen, hyrox-tab-<log|progress>, hyrox-input-<n>, hyrox-save, hyrox-progress-<n>; home-avatar, profile-screen, profile-logout; coach-chat-screen, thread-<memberId>, coach-chat-detail; admin-screen, admin-new-code, gen-app-code, gen-prog-<progId>, qr-code-text. IMPORTANT: navigate to member tabs via bottom-nav TAP (page.get_by_text('Chat').click) — direct URL /chat redirects to home. Use localStorage.clear() + goto('/') to switch identities cleanly."
+}

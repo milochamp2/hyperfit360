@@ -1,24 +1,22 @@
 import { useCallback, useState } from "react";
 import { View, ScrollView } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useAuth } from "@/src/auth";
 import { api } from "@/src/api";
 import { AppText, Header, Card, Button, Avatar, Tag, Loading } from "@/src/ui";
-import { colors, space, font } from "@/src/theme";
+import { colors, space } from "@/src/theme";
 
 export default function Profile() {
   const { user, logout } = useAuth();
-  const [plan, setPlan] = useState<any>(null);
+  const router = useRouter();
   const [assess, setAssess] = useState<any>(null);
 
   const load = useCallback(async () => {
     try {
-      const plans = await api.get("/admin/plans");
-      setPlan(plans.find((p: any) => p.id === user?.pathway));
       setAssess(await api.get("/member/assessments"));
     } catch {}
-  }, [user?.pathway]);
+  }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   if (!user) return <Loading />;
@@ -26,7 +24,7 @@ export default function Profile() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="profile-screen">
-      <Header title="Profile" />
+      <Header title="Profile" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}>
         <Card>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
@@ -36,24 +34,9 @@ export default function Profile() {
               <AppText variant="small">{user.email}</AppText>
               <View style={{ flexDirection: "row", gap: 6, marginTop: 6 }}>
                 <Tag label={user.role === "youth_athlete" ? "Youth Athlete" : "Member"} severity="low" />
-                {plan ? <Tag label={plan.name} severity="low" /> : null}
               </View>
             </View>
           </View>
-        </Card>
-
-        <Card>
-          <AppText variant="label" style={{ marginBottom: space.sm }}>Membership</AppText>
-          {plan ? (
-            <>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <AppText variant="h3">{plan.name}</AppText>
-                <AppText variant="h3" style={{ color: colors.brand }}>{plan.price != null ? `$${plan.price}/${plan.cycle}` : "TBC"}</AppText>
-              </View>
-              {plan.locked_for_life ? <Tag label="Locked for life" severity="low" style={{ alignSelf: "flex-start", marginTop: 8 }} /> : null}
-              <AppText variant="body" style={{ marginTop: space.sm }}>{plan.inclusions?.join(" · ")}</AppText>
-            </>
-          ) : <AppText variant="body">No pathway selected.</AppText>}
         </Card>
 
         {p.goals?.length ? (

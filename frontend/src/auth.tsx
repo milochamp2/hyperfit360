@@ -12,6 +12,8 @@ export type User = {
   pathway?: string;
   coach_id?: string;
   avatar?: string;
+  app_unlocked?: boolean;
+  unlocked_programs?: string[];
   profile?: any;
 };
 

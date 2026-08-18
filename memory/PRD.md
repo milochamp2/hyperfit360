@@ -54,3 +54,13 @@ Partner consent module, PT program builder UI, notifications, nutrition/class li
 - Public page GET /api/share/report/{token} — no login, dark HyperFit-branded HTML, privacy-trimmed: first name + performance only (wellbeing-category tests excluded).
 - Seed v4 adds Week 12 retests for Sam (demo member) and Ava so reports demo fully.
 - Verified: 12/12 new pytest + full E2E by testing agent (iteration_2.json), regression clean.
+
+## MAJOR PIVOT — Progress-first refocus (June 2026)
+User direction: "main purpose is tracking program progress." Membership removed; added access-code gate, HYROX program, nutrition, coach↔member chat.
+- **Membership removed everywhere (UI):** onboarding pathway step gone (pathway now optional in backend); Admin plans management replaced by Access Codes; Profile membership card removed; retention trimmed of plan-only metrics. (Legacy /admin/plans endpoints left dormant.)
+- **Exclusive access-code gate (admin-only codes):** members log in normally, then must scan a QR (expo-camera) OR enter a code on /unlock to unlock. Code types: "app" (unlocks whole app) + "program" (unlocks a specific program). New registrations start locked; seeded members pre-unlocked. Admin console generates/lists codes with QR + copy + deactivate. Demo codes HYPER-2026 / HYROX-GO.
+- **HYROX Simulation program (open to all members):** 15 stations exactly per brief (runs=watch distance, ergs/sled/sandbag/farmers=metres, burpees/wall balls=reps; fixed weights sled 100kg, sandbag 20kg, farmers 24/16kg, wall balls 6/4kg). Per-station weekly tracking box; target time = 3:00 Wk1 → +10s/wk → 4:50 Wk12. Log + per-station progress views.
+- **Nutrition page:** accordion guidance (meals/portions/hydration/habits) + daily habit checklist with streak. Includes general-vs-clinical disclaimer.
+- **Coach ↔ member chat:** direct 1:1 threads, polling-based. Member tab + coach thread-list/detail.
+- Member tabs now: Home · Train · Progress · Nutrition · Chat (profile via Home avatar). Coach tabs: Queue · Members · Chat · Tests · Reports.
+- New deps: expo-camera, react-native-qrcode-svg, expo-clipboard. Seed bumped to v6.

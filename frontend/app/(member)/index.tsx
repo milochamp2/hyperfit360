@@ -6,7 +6,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Feather, Ionicons } from "@expo/vector-icons";
 import { useAuth } from "@/src/auth";
 import { api } from "@/src/api";
-import { AppText, Card, Button, Ring, Stat, Loading, Logo } from "@/src/ui";
+import { AppText, Card, Button, Ring, Stat, Loading, Logo, Avatar } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
 export default function Home() {
@@ -48,9 +48,14 @@ export default function Home() {
           <LinearGradient colors={["rgba(8,11,13,0.65)", "rgba(8,11,13,0.9)", colors.surface]} style={{ padding: space.xl, paddingBottom: space.xl }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
               <Logo size={24} />
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: colors.brandDim, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill }}>
-                <Ionicons name="flame" size={14} color={colors.brand} />
-                <AppText style={{ color: colors.brand, fontFamily: font.displaySemi }}>{data.streak} wk streak</AppText>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: colors.brandDim, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill }}>
+                  <Ionicons name="flame" size={14} color={colors.brand} />
+                  <AppText style={{ color: colors.brand, fontFamily: font.displaySemi }}>{data.streak} wk streak</AppText>
+                </View>
+                <Pressable onPress={() => router.push("/(member)/profile")} testID="home-avatar" hitSlop={8}>
+                  <Avatar name={user?.name} size={38} />
+                </Pressable>
               </View>
             </View>
             <AppText variant="h1" style={{ marginTop: space.lg }}>{`Let's go, ${first}.`}</AppText>
