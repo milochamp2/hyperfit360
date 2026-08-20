@@ -162,6 +162,7 @@ async def register(body: RegisterIn):
         "hashed_password": hash_password(body.password), "role": "member", "disabled": False,
         "mfa_enabled": False, "onboarded": False, "created_at": now_iso(), "coach_id": "u_coach",
         "program_id": "prog_8wk", "profile": {}, "app_unlocked": False, "unlocked_programs": [],
+        "twelve_week_enrolled": False,
     }
     await db.users.insert_one(doc)
     await audit(uid, "member", "register", uid)
@@ -501,7 +502,8 @@ async def coach_members(u: dict = Depends(require_roles("coach", "admin"))):
 
 @api.get("/coach/queue")
 async def coach_queue(u: dict = Depends(require_roles("coach", "admin"))):
-    q = {"role": {"$in": ["member", "youth_athlete"]}}
+    # Weekly check-in accountability applies only to 12-Week Program members.
+    q = {"role": {"$in": ["member", "youth_athlete"]}, "twelve_week_enrolled": True}
     if u["role"] == "coach":
         q["coach_id"] = u["id"]
     members = await db.users.find(q, NO_ID).to_list(500)
@@ -1169,58 +1171,237 @@ async def toggle_habit(body: HabitIn, u: dict = Depends(current_user)):
     return {"ok": True, "completed": sum(1 for v in habits.values() if v)}
 
 
-# ============================ Recovery tracking ============================
+# ============================ Recovery tracking (1 session / week) ============================
 class RecoveryIn(BaseModel):
     entries: dict  # {modality_key: minutes}
-    date: str | None = None
+    notes: str | None = None
+    week: str | None = None  # ISO year-week key e.g. "2026-W34"
+
+
+def _iso_week(d=None) -> str:
+    from datetime import date
+    d = d or date.today()
+    y, w, _ = d.isocalendar()
+    return f"{y}-W{w:02d}"
 
 
 @api.get("/member/recovery")
 async def recovery(u: dict = Depends(current_user)):
-    from datetime import date, timedelta as td
-    today = _today_str()
-    doc = await db.recovery_logs.find_one({"member_id": u["id"], "date": today}, NO_ID)
+    week = _iso_week()
+    doc = await db.recovery_logs.find_one({"member_id": u["id"], "week": week}, NO_ID)
     mins = (doc.get("modalities") if doc else {}) or {}
     all_logs = await db.recovery_logs.find({"member_id": u["id"]}, NO_ID).to_list(400)
-    week_start = (date.today() - td(days=6)).strftime("%Y-%m-%d")
-    week_totals = {m["key"]: 0 for m in RECOVERY_MODALITIES}
-    week_total = 0
-    for l in all_logs:
-        if l["date"] >= week_start:
-            for k, v in (l.get("modalities") or {}).items():
-                week_totals[k] = week_totals.get(k, 0) + (v or 0)
-                week_total += (v or 0)
-    done_dates = {l["date"] for l in all_logs if any((l.get("modalities") or {}).values())}
+    done_weeks = sorted({l["week"] for l in all_logs if any((l.get("modalities") or {}).values())}, reverse=True)
+    # weekly streak: consecutive ISO weeks with a session ending this/last week
+    from datetime import date, timedelta as td
     streak = 0
-    d = date.today()
-    if d.strftime("%Y-%m-%d") not in done_dates:
-        d = d - td(days=1)
-    while d.strftime("%Y-%m-%d") in done_dates:
+    cur = date.today()
+    if _iso_week(cur) not in done_weeks:
+        cur = cur - td(days=7)
+    while _iso_week(cur) in done_weeks:
         streak += 1
-        d -= td(days=1)
+        cur -= td(days=7)
     modalities = [{**m, "minutes": mins.get(m["key"], 0)} for m in RECOVERY_MODALITIES]
+    this_done = any(mins.values())
     recent = sorted([l for l in all_logs if any((l.get("modalities") or {}).values())],
-                    key=lambda x: x["date"], reverse=True)[:7]
-    recent = [{"date": r["date"], "total": sum((r.get("modalities") or {}).values()),
-               "modalities": r.get("modalities", {})} for r in recent]
-    return {"modalities": modalities, "date": today, "today_total": sum(mins.values()),
-            "week_totals": week_totals, "week_total": week_total, "streak": streak, "recent": recent}
+                    key=lambda x: x["week"], reverse=True)[:8]
+    recent = [{"week": r["week"], "total": sum((r.get("modalities") or {}).values()),
+               "notes": r.get("notes"), "modalities": r.get("modalities", {})} for r in recent]
+    return {"modalities": modalities, "week": week, "this_week_done": this_done,
+            "this_week_total": sum(mins.values()), "notes": doc.get("notes") if doc else "",
+            "weeks_completed": len(done_weeks), "streak": streak, "recent": recent,
+            "target_per_week": 1}
 
 
 @api.post("/member/recovery/log")
 async def recovery_log(body: RecoveryIn, u: dict = Depends(current_user)):
-    day = body.date or _today_str()
+    week = body.week or _iso_week()
     clean = {m["key"]: max(0, int(body.entries.get(m["key"], 0) or 0)) for m in RECOVERY_MODALITIES}
-    await db.recovery_logs.replace_one({"member_id": u["id"], "date": day},
-                                       {"member_id": u["id"], "date": day, "modalities": clean,
-                                        "updated_at": now_iso()}, upsert=True)
-    return {"ok": True, "total": sum(clean.values())}
+    await db.recovery_logs.replace_one({"member_id": u["id"], "week": week},
+                                       {"member_id": u["id"], "week": week, "modalities": clean,
+                                        "notes": (body.notes or "").strip(), "updated_at": now_iso()}, upsert=True)
+    return {"ok": True, "total": sum(clean.values()), "week": week}
 
 
 # ============================ Partners drop box ============================
 @api.get("/member/partners")
 async def partners(u: dict = Depends(current_user)):
     return {"partners": PARTNERS}
+
+
+# ============================ 12-Week Program journey ============================
+@api.get("/member/twelve-week")
+async def twelve_week(u: dict = Depends(current_user)):
+    enrolled = bool(u.get("twelve_week_enrolled"))
+    program = await db.programs.find_one({"id": u.get("program_id", "prog_8wk")}, NO_ID)
+    logs = await db.workout_logs.find({"member_id": u["id"]}, NO_ID).to_list(500)
+    weeks_logged = sorted({l["week"] for l in logs})
+    current_week = min(12, max(weeks_logged) if weeks_logged else 0)
+    assess = await db.assessments.find({"member_id": u["id"]}, NO_ID).to_list(50)
+    has_w1 = any(a.get("week") == 1 or a.get("phase") == "week1" for a in assess)
+    has_w12 = any(a.get("week") == 12 or a.get("phase") == "week12" for a in assess)
+
+    def stage(key, title, icon, status, detail, cta=None, route=None):
+        return {"key": key, "title": title, "icon": icon, "status": status, "detail": detail, "cta": cta, "route": route}
+
+    if not enrolled:
+        stages = []
+    else:
+        stages = [
+            stage("consult", "Consult", "chatbubbles-outline", "complete",
+                  "Goals, history and screening captured with your coach."),
+            stage("program_design", "Program Design", "construct-outline",
+                  "complete" if program else "active",
+                  f"Your plan: {program['name']}." if program else "Your coach is building your plan."),
+            stage("testing", "Testing (Week 1)", "speedometer-outline",
+                  "complete" if has_w1 else "active",
+                  "Baseline test recorded." if has_w1 else "Book your Week 1 baseline test with your coach."),
+            stage("progression", "12-Week Progression", "trending-up-outline",
+                  "complete" if current_week >= 12 else ("active" if has_w1 else "locked"),
+                  f"Week {current_week} of 12 logged." if current_week else "Start logging your weekly training.",
+                  cta="Log training", route="/(member)/train"),
+            stage("final_test", "Final Test", "trophy-outline",
+                  "complete" if has_w12 else ("active" if current_week >= 12 else "locked"),
+                  "Final test done — view your report!" if has_w12 else "Complete week 12, then retest.",
+                  cta="View report" if has_w12 else None, route="/report" if has_w12 else None),
+        ]
+    done = sum(1 for s in stages if s["status"] == "complete")
+    return {"enrolled": enrolled, "current_week": current_week, "total_weeks": 12,
+            "stages": stages, "stages_done": done, "stages_total": len(stages),
+            "program": program["name"] if program else None}
+
+
+@api.post("/member/twelve-week/enroll")
+async def twelve_week_enroll(u: dict = Depends(current_user)):
+    await db.users.update_one({"id": u["id"]}, {"$set": {"twelve_week_enrolled": True}})
+    await audit(u["id"], u["role"], "twelve_week_enrolled", u["id"])
+    return {"ok": True}
+
+
+# ============================ AI assistant ============================
+class AssistantIn(BaseModel):
+    text: str
+
+
+async def _member_context(u: dict) -> str:
+    parts = [f"You are speaking with {(u.get('name') or 'there').split(' ')[0]}."]
+    parts.append("They ARE enrolled in the 12-Week Program." if u.get("twelve_week_enrolled")
+                 else "They are NOT enrolled in the 12-Week Program.")
+    logs = await db.workout_logs.find({"member_id": u["id"]}, NO_ID).to_list(300)
+    if logs:
+        parts.append(f"They're around week {max(l['week'] for l in logs)} of training.")
+    ci = await db.checkins.find({"member_id": u["id"]}, NO_ID).sort("week", -1).to_list(1)
+    if ci:
+        c = ci[0]
+        parts.append(f"Latest check-in (week {c['week']}): training {c.get('training_pct')}%, "
+                     f"energy {c.get('energy')}/5, sleep {c.get('sleep')}/5, stress {c.get('stress')}/5.")
+    return " ".join(parts)
+
+
+async def _assistant_reply(system: str, history: list, user_text: str) -> str:
+    import os
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+    import uuid
+    transcript = "\n".join(f"{'MEMBER' if m['role'] == 'user' else 'ASSISTANT'}: {m['text']}" for m in history)
+    prompt = (f"Conversation so far:\n{transcript}\n\nMEMBER: {user_text}" if transcript else user_text)
+    chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=f"assistant-{uuid.uuid4().hex[:8]}",
+                   system_message=system).with_model("anthropic", "claude-sonnet-4-6")
+    return await chat.send_message(UserMessage(text=prompt))
+
+
+@api.get("/member/assistant")
+async def assistant_history(u: dict = Depends(current_user)):
+    msgs = await db.ai_messages.find({"member_id": u["id"]}, NO_ID).sort("created_at", 1).to_list(300)
+    return {"messages": msgs}
+
+
+@api.post("/member/assistant")
+async def assistant_send(body: AssistantIn, u: dict = Depends(current_user)):
+    import uuid
+    text = (body.text or "").strip()
+    if not text:
+        raise HTTPException(400, "Message cannot be empty")
+    umsg = {"id": "ai_" + uuid.uuid4().hex[:10], "member_id": u["id"], "role": "user",
+            "text": text, "created_at": now_iso()}
+    await db.ai_messages.insert_one(dict(umsg))
+    history = await db.ai_messages.find({"member_id": u["id"]}, NO_ID).sort("created_at", 1).to_list(300)
+    ctx = await _member_context(u)
+    system = (
+        "You are the HYPERFIT360 AI assistant — a warm, motivating strength & performance coach's helper. "
+        f"{ctx} "
+        "You help members: (1) understand and move through the 12-Week Program journey — Consult, Program Design, "
+        "Testing (Week 1), 12-Week weekly progression, and the Final Test; (2) complete their weekly check-in by "
+        "asking about training %, energy, sleep, stress, soreness, a win and a barrier; (3) answer general training, "
+        "HYROX, recovery and nutrition questions. Be concise (2-5 sentences), specific and encouraging, never shaming. "
+        "Give general guidance only — never medical, injury or clinical-nutrition diagnosis; for those, or for anything "
+        "serious, tell them to message their human coach or an appropriate practitioner. Use their first name occasionally."
+    )
+    try:
+        reply = await _assistant_reply(system, history[-13:-1], text)
+    except Exception as e:
+        logger.error(f"Assistant error: {e}")
+        reply = "Sorry, I'm having trouble responding right now. Please try again shortly, or message your coach directly."
+    amsg = {"id": "ai_" + uuid.uuid4().hex[:10], "member_id": u["id"], "role": "assistant",
+            "text": reply, "created_at": now_iso()}
+    await db.ai_messages.insert_one(dict(amsg))
+    return {"reply": amsg}
+
+
+# ============================ Parent / guardian email (on request) ============================
+class ParentEmailIn(BaseModel):
+    email: EmailStr | None = None
+
+
+@api.post("/member/parent-email")
+async def parent_email(body: ParentEmailIn, u: dict = Depends(current_user)):
+    from email_service import send_email, EMAIL_FROM_NAME
+    prof = u.get("profile") or {}
+    to = None
+    if body and body.email:
+        to = str(body.email)
+    if not to:
+        to = ((u.get("guardian_info") or {}).get("email")
+              or (prof.get("guardian") or {}).get("email")
+              or (prof.get("emergency_contact") or {}).get("email"))
+    if not to and u.get("guardian_id"):
+        g = await db.users.find_one({"id": u["guardian_id"]}, NO_ID)
+        to = g.get("email") if g else None
+    if not to:
+        raise HTTPException(400, "No parent/guardian email on file. Enter one to send.")
+    logs = await db.workout_logs.find({"member_id": u["id"]}, NO_ID).to_list(300)
+    week = max((l["week"] for l in logs), default=0)
+    ci = await db.checkins.find({"member_id": u["id"]}, NO_ID).sort("week", -1).to_list(1)
+    program = await db.programs.find_one({"id": u.get("program_id", "prog_8wk")}, NO_ID)
+    name = u.get("name") or "Your athlete"
+    from html import escape
+    ci_line = ""
+    if ci:
+        c = ci[0]
+        ci_line = (f'<p style="margin:0 0 8px;color:#9AA5B1;font-size:14px">Latest weekly check-in: '
+                   f'training {escape(str(c.get("training_pct", "-")))}%, energy {escape(str(c.get("energy", "-")))}/5, '
+                   f'sleep {escape(str(c.get("sleep", "-")))}/5.</p>')
+    html = (
+        f'<table role="presentation" width="100%" style="background:#080B0D"><tr><td align="center" style="padding:28px 16px">'
+        f'<table role="presentation" width="100%" style="max-width:460px;background:#10151A;border:1px solid #1E293B;border-radius:14px">'
+        f'<tr><td style="padding:28px;font-family:Arial,sans-serif;color:#E5E7EB">'
+        f'<div style="font-weight:bold;font-size:22px;font-style:italic;color:#fff">HYPERFIT<span style="color:#22E4E4">360</span></div>'
+        f'<div style="color:#22E4E4;letter-spacing:3px;font-size:11px;margin-top:2px">SELF. CARE. CLUB.</div>'
+        f'<h1 style="font-size:19px;color:#fff;margin:22px 0 10px">{escape(name)}&rsquo;s progress update</h1>'
+        f'<p style="margin:0 0 8px;color:#9AA5B1;font-size:14px">Program: {escape(program["name"] if program else "HYPERFIT360")}</p>'
+        f'<p style="margin:0 0 8px;color:#9AA5B1;font-size:14px">Weeks of training logged: {week} of 12</p>'
+        f'{ci_line}'
+        f'<p style="margin:16px 0 0;color:#5B6672;font-size:12px">Shared at {escape(name.split(" ")[0])}&rsquo;s request via the {escape(EMAIL_FROM_NAME)} app. '
+        f'{escape(EMAIL_FROM_NAME)} will never ask you for passwords or payment by email.</p>'
+        f'</td></tr></table></td></tr></table>'
+    )
+    try:
+        await send_email(to=to, subject=f"{name}'s HYPERFIT360 progress update", html=html)
+    except Exception as e:
+        logger.error(f"Parent email failed: {e}")
+        raise HTTPException(502, "Couldn't send the email right now. Please try again in a moment.")
+    await audit(u["id"], u["role"], "parent_email_sent", u["id"])
+    masked = to[:2] + "***" + to[to.find("@"):] if "@" in to else "***"
+    return {"ok": True, "sent_to": masked}
 
 
 # ============================ Coach <-> member chat ============================

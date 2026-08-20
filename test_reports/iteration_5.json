@@ -1,0 +1,50 @@
+{
+  "summary": "HYPERFIT360 iteration 5 (Programs restructure + AI assistant + weekly Recovery + parent-email + coach queue scoping) validated end-to-end. BACKEND: 10/10 NEW tests in /app/backend/tests/test_hyperfit360_restructure.py PASS. (1) GET /member/twelve-week for member@hyperfit.com.au returns enrolled=true, current_week=4-5 (matches ~week 4 per PS), total_weeks=12, exactly 5 stages [consult, program_design, testing, progression, final_test] each with a valid status, stages_total=5. A brand-new registered user starts enrolled=false; POST /member/twelve-week/enroll flips it to true and GET confirms persistence. (2) POST /member/assistant returns reply.text (Claude Sonnet 4.6 via emergentintegrations, real calls ~2s), grounded in member context — direct probe 'What week am I in?' returned '**Week 4.**' matching backend state; sending 2 messages produces user/assistant/user/assistant appended to history and GET /member/assistant reflects all messages; empty text -> 400. (3) GET /member/recovery returns target_per_week=1, ISO-week keyed .week=YYYY-Wxx, this_week_done, weeks_completed, streak (weekly). POST /member/recovery/log {entries:{cold_bath:9,sauna:15}} returns ok+total=24 and GET reflects this_week_done=true, this_week_total>=24. (4) POST /member/parent-email {email:'delivered@resend.dev'} -> 200 {ok:true, sent_to:'de***@resend.dev'}; POST {} for a fresh user with no guardian -> 400. (5) GET /coach/queue (coach@hyperfit.com.au) contains ONLY 12-week-enrolled members — Liam/Sophie/Noah/Ava never appear. FRONTEND (Expo web 390x844): login OK; tab bar labels = Home · Programs · Progress · Assistant · Coach (rebrand HYPERFIT360 confirmed). Programs hub renders all 7 cards (twelve, pt, class, hyrox, recovery, nutrition, partners) with Week 5/12 badge on the featured 12-Week card. 12 Week screen renders progress bar, all 5 stages (consult/program_design/testing/progression/final_test), and 'Email my progress to a parent' button — parent modal opens, delivered@resend.dev entered, Send -> parent-sent toast 'Progress update sent to de***@resend.dev' displayed. Assistant screen: input+send work, real Claude reply returned with grounded context ('**Week 5**', references Consult→Testing→Weeks 2-5 complete, references latest check-in stats energy 2/5 sleep 2/5 stress 4/5). Recovery screen renders 'Recovery · 1 session per week' subtitle (WEEKLY), +/- steppers on all 4 modalities work, Save -> 'Session logged · 1 wk streak · 1 weeks total' updates in place. Class Progression / PT / Nutrition / Partners / HYROX all load with back navigation. Deprecated packages detected: none new; the react-native-web 'props.pointerEvents' console warning persists (already flagged in iterations 3+4).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/member/parent-email", "issue": "If the downstream Emergent email provider transiently returns 500 (observed once during UI test), the exception in email_service.send_email bubbles up as a 502 to the caller instead of a graceful 500/queued response. Not reproducible on retry; consider try/except around send_email to return {ok:true, queued:true} or explicit 502."},
+      {"endpoint": "backend/tests/test_hyperfit360.py::TestRecovery (iter-4 legacy)", "issue": "Two stale iter-4 assertions expect old daily-recovery keys 'week_total' / 'today_total' — the API now returns 'this_week_total' per this iteration's WEEKLY pivot. Update or drop the two assertions."},
+      {"endpoint": "backend/tests/test_pivot_features.py::TestHyrox::test_overview_default_current_week", "issue": "Pre-existing (iter-3) seed-drift assertion — Sam's HYROX current_week is 5 in seed but assertion says 4. Unrelated to this iteration."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "react-native-web pointerEvents prop", "issue": "Recurring console warning 'props.pointerEvents is deprecated. Use style.pointerEvents' on every screen. Non-blocking; already flagged in iterations 3 and 4."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_hyperfit360_restructure.py",
+    "/app/test_reports/pytest/iter5_results.xml"
+  ],
+  "action_items": [
+    "Optional hardening: wrap send_email() in try/except inside /api/member/parent-email so a downstream email provider 500 does not surface as a 502 to the app. Return 200 {ok:true, queued:true} or explicit 502.",
+    "Housekeeping: update /app/backend/tests/test_hyperfit360.py::TestRecovery to the new WEEKLY shape (this_week_total instead of week_total/today_total) — two assertions are stale after this iteration's pivot.",
+    "Housekeeping (repeat): update test_pivot_features.py::TestHyrox::test_overview_default_current_week to reflect Sam's current seed HYROX week=5.",
+    "Optional (repeat): migrate 'pointerEvents' prop usages to style.pointerEvents to silence the recurring react-native-web deprecation warning."
+  ],
+  "critical_code_review_comments": [
+    "server.py now 1511 lines — recommend splitting into routers (twelve_week, assistant, recovery, parent_email, coach) soon.",
+    "Coach queue scoping is correctly enforced at the query level (twelve_week_enrolled: True) — non-enrolled members can never leak into the coach queue regardless of check-in flags. Verified via pytest against Liam/Sophie/Noah/Ava.",
+    "AI assistant properly persists both user and assistant messages to db.ai_messages with sortable created_at; system prompt includes _member_context (12-week flag, latest week, latest check-in) which enables the grounded 'Week 5' reply we observed.",
+    "AI assistant uses claude-sonnet-4-6 via emergentintegrations LlmChat + EMERGENT_LLM_KEY (correct per env). Failure path returns a friendly fallback string and still persists the assistant message — good UX.",
+    "Recovery is correctly ISO-week keyed: db.recovery_logs upserted on {member_id, week=YYYY-Wxx}, target_per_week=1, this_week_done derived from any modality > 0, streak walked backward one ISO week at a time. Clean.",
+    "12-week endpoint derives current_week from workout_logs and stage statuses from assessments + program; not-enrolled path correctly returns stages=[] and enrolled=false. Enroll endpoint just flips the flag and audits.",
+    "/api/member/parent-email correctly falls back through body.email -> user.guardian_info.email -> profile.guardian.email -> profile.emergency_contact.email -> guardian user record; raises 400 with clear message if none found. Response masks the recipient.",
+    "public_user projection continues to exclude hashed_password and _id. NO_ID projection used across all new endpoints."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_hyperfit360_restructure.py (new — 10 tests covering 12-week, assistant, recovery-weekly, parent-email, coach-queue scoping)"
+  ],
+  "success_rate": {
+    "backend": "100% on iteration-5 scope (10/10). Full suite 78/80 with 2 stale iter-4 recovery assertions and 1 iter-3 hyrox seed-drift assertion — all documented above.",
+    "frontend": "100% of iteration-5 flows validated (tab bar restructure, Programs hub with 7 cards, 12-Week stage journey + progress bar + parent-email modal + delivered@resend.dev send success toast, Assistant real Claude reply with grounded context, Recovery weekly stepper + save + summary, Class Progression / PT / Nutrition / Partners / HYROX navigations)."
+  },
+  "seed_data_creation": "None permanent. Tests register ephemeral users (twwtest_* and pe_*) via /auth/register with mobile field — these remain in db.users but are harmless. Member Sam's recovery log for the current ISO week and 2 AI messages appended during the run.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Iteration-5 restructure tests live in /app/backend/tests/test_hyperfit360_restructure.py alongside test_hyperfit360.py, test_hyperfit_api.py, test_pivot_features.py, test_progress_report.py. Registration payload REQUIRES mobile: RegisterIn{email, mobile, password>=6, name}. Registered users get their access_token immediately (no email verification) even though they're app_unlocked=false — server-side endpoints accept the token; frontend enforces the access-code gate. Coach queue scoping is now enforced at the DB query level: q['twelve_week_enrolled']=True; the enrolled seeded members are Sam/Jordan/Mia and none of Liam/Sophie/Noah/Ava. Recovery is WEEKLY (ISO-week YYYY-Wxx) with target_per_week=1 and this_week_done/this_week_total keys — the old daily keys (today_total, week_total) are gone; two legacy assertions in test_hyperfit360.py::TestRecovery still reference them and will fail — safe to update. AI assistant uses Claude Sonnet 4.6 via emergentintegrations, real calls, allow up to ~15s. FRONTEND testIDs: assistant-screen, assistant-input, assistant-send, suggest-*; twelveweek-screen, twelveweek-progress, twelveweek-enroll, twelveweek-parent-email, stage-<key>, stage-cta-<key>, parent-email-input, parent-send, parent-sent; recovery-screen, recovery-summary, recovery-<key>, recovery-plus-<key>, recovery-minus-<key>, recovery-save, recovery-notes, recovery-recent-<week>; programs-screen, program-twelve|pt|class|hyrox|recovery|nutrition|partners; pt-screen, pt-message-coach, pt-ask-ai. Tab bar labels are Home · Programs · Progress · Assistant · Coach — Nutrition/Recovery/Partners are all inside the Programs hub and no longer top-level tabs. Restored: member@hyperfit.com.au password unchanged."
+}

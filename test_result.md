@@ -101,6 +101,20 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
+## Feature: Programs hub restructure + 12-Week journey + AI Assistant + weekly Recovery + Parent email (Aug 2026)
+Seed bumped to v7. Sam (u_member), Jordan, Mia = twelve_week_enrolled=True.
+### Backend (server.py)
+- public_user + register now include twelve_week_enrolled. coach_queue now filters to twelve_week_enrolled members ONLY (check-ins scoped to 12-Week Program).
+- 12-Week Program: GET /api/member/twelve-week (derives 5 stages Consult/Program Design/Testing(Wk1)/12-Week Progression/Final Test from enrolled+program+assessments+workout weeks; returns current_week, stages_done); POST /api/member/twelve-week/enroll.
+- AI Assistant (Claude Sonnet 4.6 via emergentintegrations + EMERGENT_LLM_KEY): GET /api/member/assistant (history from db.ai_messages), POST /api/member/assistant {text} (grounds on _member_context: name, enrolment, current week, latest check-in; keeps last ~12 msgs; graceful fallback on LLM error). NOTE: _assistant_reply needs `import os` locally (fixed).
+- Recovery changed DAILY→WEEKLY (1 session/week): recovery_logs keyed by ISO week (e.g. 2026-W34). GET returns this_week_done, this_week_total, weeks_completed, weekly streak, recent[8], target_per_week=1. POST /api/member/recovery/log {entries:{key:minutes}, notes, week?}.
+- Parent email (on request): POST /api/member/parent-email {email?} — uses provided email or guardian/emergency/guardian_id on file; 400 if none; sends HYPERFIT360-branded progress summary via Emergent email. Verified send to delivered@resend.dev.
+### Frontend
+- Member tabs restructured → Home · Programs · Progress · Assistant · Coach (chat). train/health/nutrition/recovery/partners/twelve-week/pt/checkin/profile are href:null routes.
+- New: (member)/programs.tsx (hub: 12 Week, PT, Class Progression, HYROX, Recovery, Nutrition, Partners), (member)/twelve-week.tsx (enrol CTA + stage stepper + progress bar + parent-email modal), (member)/assistant.tsx (AI chat w/ suggestions + thinking indicator), (member)/pt.tsx (PT info + CTAs). recovery.tsx rewritten weekly. train.tsx = "Class Progression" (back button, HYROX card removed). health.tsx now unused (href:null).
+- Verified by main agent (curl + screenshots): 12-week stages, recovery weekly log, AI assistant personalized reply, parent email send, coach queue count=2 (12wk-only). Screenshots: 12-week journey + AI assistant reply render correctly.
+### NEEDS testing agent: all above endpoints + RBAC + frontend flows + regression (login/unlock/HYROX/report/coach/admin).
+
 ## Feature: Health hub — Recovery tracking + Partners drop box (Aug 2026)
 - Member "Nutrition" tab replaced by a "Health" hub tab (app/(member)/health.tsx) with 3 cards → Nutrition, Recovery, Partners. nutrition/recovery/partners are href:null tab screens (routable, not in tab bar). Member tabs now: Home · Train · Progress · Health · Chat.
 - Recovery (content.py RECOVERY_MODALITIES: cold_bath, hot_bath, sauna, recovery_boots): GET /api/member/recovery (modalities+minutes, today_total, week_totals, week_total, streak, recent[7]); POST /api/member/recovery/log {entries:{key:minutes}, date?} upserts per date. Frontend recovery.tsx: per-modality +/- stepper (step 3 min), week total + streak, recent sessions, Save.

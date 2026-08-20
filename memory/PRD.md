@@ -64,3 +64,13 @@ User direction: "main purpose is tracking program progress." Membership removed;
 - **Coach ↔ member chat:** direct 1:1 threads, polling-based. Member tab + coach thread-list/detail.
 - Member tabs now: Home · Train · Progress · Nutrition · Chat (profile via Home avatar). Coach tabs: Queue · Members · Chat · Tests · Reports.
 - New deps: expo-camera, react-native-qrcode-svg, expo-clipboard. Seed bumped to v6.
+
+## MAJOR RESTRUCTURE — Programs hub + 12-Week journey + AI Assistant (Aug 2026)
+- Member app reorganised around a Programs hub (tab): 12 Week Program, Personal Trainer Program, Class Progression, HYROX Progression, Recovery, Nutrition, Partners. Member tabs: Home, Programs, Progress, Assistant, Coach.
+- 12 Week Program = guided stage journey (Consult -> Program Design -> Testing/Week 1 -> 12-Week Progression -> Final Test) derived from real data; enrol CTA; progress bar; parent-email button.
+- AI Assistant (Claude Sonnet 4.6 via Emergent key), IN ADDITION to human coach chat; grounded in the member's live context; helps with 12-week program, weekly check-ins and Q&A.
+- Recovery changed to 1 session/week (ISO-week keyed) with weekly streak.
+- Weekly coach check-ins scoped to 12-Week Program members only.
+- Parent/guardian email on request (HYPERFIT360-branded summary via Emergent email; resilient to transient errors).
+- Also earlier this batch: Forgot/Reset password (6-digit code via Emergent email), HYPERFIT360 rebrand + HF logo (app icon/splash/in-app), Health hub (now folded into Programs).
+- Verified: 10/10 new backend tests + all frontend flows (testing agent iter 5). Seed v7.

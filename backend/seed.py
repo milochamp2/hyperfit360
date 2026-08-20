@@ -5,7 +5,7 @@ from db import db, now_iso, compute_checkin_flags
 from security import hash_password
 from content import HYROX_STATIONS
 
-SEED_VERSION = 6
+SEED_VERSION = 7
 
 
 def iso_days_ago(d: int) -> str:
@@ -84,7 +84,7 @@ async def seed():
     # Wipe demo/content collections (keeps re-seed clean on version bump).
     for c in ("users", "plans", "programs", "sessions", "exercises", "workout_logs",
               "checkins", "assessments", "test_batteries", "audit_events", "announcements",
-              "access_codes", "hyrox_logs", "habit_logs", "messages"):
+              "access_codes", "hyrox_logs", "habit_logs", "messages", "recovery_logs", "ai_messages"):
         await db[c].delete_many({})
 
     # Plans
@@ -132,7 +132,8 @@ async def seed():
                 "onboarded": kw.pop("onboarded", True), "created_at": iso_days_ago(kw.pop("age_days", 60)),
                 "avatar": kw.pop("avatar", None),
                 "app_unlocked": kw.pop("app_unlocked", True),
-                "unlocked_programs": kw.pop("unlocked_programs", [])}
+                "unlocked_programs": kw.pop("unlocked_programs", []),
+                "twelve_week_enrolled": kw.pop("twelve_week_enrolled", False)}
         base.update(kw)
         return base
 
@@ -140,13 +141,13 @@ async def seed():
         mk("u_admin", "admin@hyperfit.com.au", "Jarrod Bayliss", "admin", pw="Hyperfit#Admin1", mfa=False),
         mk("u_coach", "coach@hyperfit.com.au", "Ella Bayliss", "coach", pw="Hyperfit#Coach1", mfa=False),
         mk("u_member", "member@hyperfit.com.au", "Sam Carter", "member", pw="Hyperfit#Member1",
-           coach_id="u_coach", pathway="plan_earlybird", program_id="prog_8wk",
+           coach_id="u_coach", pathway="plan_earlybird", program_id="prog_8wk", twelve_week_enrolled=True,
            profile={"dob": "1994-03-11", "goals": ["strength", "consistency"], "injuries": "None",
                     "preferred_days": ["Tuesday", "Thursday"], "emergency_contact": {"name": "Jess Carter", "phone": "+61400111222"}}),
         mk("u_jordan", "jordan@example.com", "Jordan Blake", "member", coach_id="u_coach",
-           pathway="plan_earlybird", program_id="prog_8wk"),
+           pathway="plan_earlybird", program_id="prog_8wk", twelve_week_enrolled=True),
         mk("u_mia", "mia@example.com", "Mia Nguyen", "member", coach_id="u_coach",
-           pathway="plan_allaccess", program_id="prog_8wk"),
+           pathway="plan_allaccess", program_id="prog_8wk", twelve_week_enrolled=True),
         mk("u_liam", "liam@example.com", "Liam Foster", "member", coach_id="u_coach",
            pathway="plan_earlybird", program_id="prog_8wk"),
         mk("u_sophie", "sophie@example.com", "Sophie Reid", "member", coach_id="u_coach",

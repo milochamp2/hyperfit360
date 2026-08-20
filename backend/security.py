@@ -82,5 +82,6 @@ def public_user(u: dict) -> dict:
         "coach_id": u.get("coach_id"), "avatar": u.get("avatar"),
         "app_unlocked": bool(u.get("app_unlocked", False)),
         "unlocked_programs": u.get("unlocked_programs", []),
+        "twelve_week_enrolled": bool(u.get("twelve_week_enrolled", False)),
         "profile": u.get("profile", {}),
     }
