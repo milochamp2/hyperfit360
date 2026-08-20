@@ -101,6 +101,13 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
+## Feature: Nutrition Plans (goal → style → calories, AI-generated meals) (Aug 2026)
+- content.py: NUTRITION_GOALS (4 goals × 3 styles = 12 plans, macro split + diet + points), CALORIE_LEVELS [1500..3000], macro_targets(), find_nutrition_plan(), NUTRITION_PLAN_DISCLAIMER (APD review).
+- Backend: GET /api/member/nutrition-plans (catalog+active+levels+disclaimer); GET /api/member/nutrition-plan?plan=&calorie= (computes macros; AI-generates meals/subs/shopping via Claude Sonnet 4.6, CACHED in db.nutrition_plan_cache by plan:calorie; is_active + status draft_pending_review); POST /api/member/nutrition-plan/select {goal_key,plan_key,calorie} → saves user.nutrition_plan.
+- Frontend (href:null under Programs → Nutrition): nutrition-plans.tsx (goal accordion → plan → calorie chips), nutrition-plan.tsx (macros grid + meals + subs + shopping list + disclaimer + Set as my plan). nutrition.tsx shows active-plan / choose-plan card.
+- Verified by main agent (curl+screenshot): catalog, macros (1900 fat-loss=190P/166C/53F), AI gen (AU meals, 16 shop items, 4 subs), dietary respect (plant_muscle=vegan), select persists, detail screen renders.
+
+
 ## Feature: Programs hub restructure + 12-Week journey + AI Assistant + weekly Recovery + Parent email (Aug 2026)
 Seed bumped to v7. Sam (u_member), Jordan, Mia = twelve_week_enrolled=True.
 ### Backend (server.py)

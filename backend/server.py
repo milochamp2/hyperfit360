@@ -16,6 +16,7 @@ from content import (
     HYROX_STATIONS, hyrox_target_seconds, fmt_mmss,
     NUTRITION_SECTIONS, DAILY_HABITS, NUTRITION_DISCLAIMER,
     RECOVERY_MODALITIES, PARTNERS,
+    CALORIE_LEVELS, NUTRITION_GOALS, macro_targets, find_nutrition_plan, NUTRITION_PLAN_DISCLAIMER,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -1169,6 +1170,79 @@ async def toggle_habit(body: HabitIn, u: dict = Depends(current_user)):
                                     {"member_id": u["id"], "date": day, "habits": habits,
                                      "updated_at": now_iso()}, upsert=True)
     return {"ok": True, "completed": sum(1 for v in habits.values() if v)}
+
+
+# ============================ Nutrition plans (goal → style → calories) ============================
+class NutritionSelectIn(BaseModel):
+    goal_key: str
+    plan_key: str
+    calorie: int
+
+
+async def _gen_nutrition(p: dict, macros: dict):
+    import os, json, re, uuid
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+    prompt = (
+        f"Create a one-day sample meal plan for the '{p['name']}' style ({p['note']}). "
+        f"Dietary style: {p['diet']} (respect strictly). "
+        f"Daily targets: {macros['calories']} kcal, {macros['protein_g']}g protein, "
+        f"{macros['carbs_g']}g carbs, {macros['fat_g']}g fat. "
+        "Return ONLY valid minified JSON (no markdown, no commentary) with EXACTLY this shape: "
+        '{"breakfast":[{"name":"","kcal":0}],"lunch":[{"name":"","kcal":0}],'
+        '"dinner":[{"name":"","kcal":0}],"snacks":[{"name":"","kcal":0}],'
+        '"substitutions":[{"from":"","to":""}],"shopping_list":[""]}. '
+        "Provide 3 options each for breakfast, lunch, dinner and snacks; 4 substitutions; "
+        "and ~16 shopping-list items. Keep meal names short and Australian-friendly."
+    )
+    try:
+        chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=f"nutri-{uuid.uuid4().hex[:8]}",
+                       system_message="You are an Accredited Practising Dietitian's assistant creating draft sample meal plans. Output strict JSON only.").with_model("anthropic", "claude-sonnet-4-6")
+        raw = await chat.send_message(UserMessage(text=prompt))
+        m = re.search(r"\{.*\}", raw, re.S)
+        return json.loads(m.group(0)) if m else None
+    except Exception as e:
+        logger.error(f"Nutrition generation error: {e}")
+        return None
+
+
+@api.get("/member/nutrition-plans")
+async def nutrition_plans(u: dict = Depends(current_user)):
+    return {"goals": NUTRITION_GOALS, "calorie_levels": CALORIE_LEVELS,
+            "active": u.get("nutrition_plan"), "disclaimer": NUTRITION_PLAN_DISCLAIMER}
+
+
+@api.get("/member/nutrition-plan")
+async def nutrition_plan(plan: str, calorie: int, u: dict = Depends(current_user)):
+    g, p = find_nutrition_plan(plan)
+    if not p:
+        raise HTTPException(404, "Unknown plan")
+    if calorie not in CALORIE_LEVELS:
+        raise HTTPException(400, "Unsupported calorie level")
+    macros = macro_targets(calorie, p["split"])
+    cache_key = f"{plan}:{calorie}"
+    cached = await db.nutrition_plan_cache.find_one({"key": cache_key}, NO_ID)
+    meals = cached["data"] if cached else await _gen_nutrition(p, macros)
+    if not cached and meals:
+        await db.nutrition_plan_cache.insert_one({"key": cache_key, "data": meals, "created_at": now_iso()})
+    active = u.get("nutrition_plan") or {}
+    return {"goal": g["name"], "goal_key": g["key"], "plan": p, "macros": macros, "meals": meals,
+            "disclaimer": NUTRITION_PLAN_DISCLAIMER, "status": "draft_pending_review",
+            "is_active": active.get("plan_key") == plan and active.get("calorie") == calorie}
+
+
+@api.post("/member/nutrition-plan/select")
+async def select_nutrition_plan(body: NutritionSelectIn, u: dict = Depends(current_user)):
+    g, p = find_nutrition_plan(body.plan_key)
+    if not p:
+        raise HTTPException(404, "Unknown plan")
+    if body.calorie not in CALORIE_LEVELS:
+        raise HTTPException(400, "Unsupported calorie level")
+    macros = macro_targets(body.calorie, p["split"])
+    plan = {"goal_key": g["key"], "goal": g["name"], "plan_key": p["key"], "plan_name": p["name"],
+            "calorie": body.calorie, "macros": macros, "selected_at": now_iso()}
+    await db.users.update_one({"id": u["id"]}, {"$set": {"nutrition_plan": plan}})
+    await audit(u["id"], u["role"], "nutrition_plan_selected", u["id"], {"plan": p["key"], "calorie": body.calorie})
+    return {"ok": True, "active": plan}
 
 
 # ============================ Recovery tracking (1 session / week) ============================

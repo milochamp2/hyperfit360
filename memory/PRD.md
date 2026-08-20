@@ -74,3 +74,10 @@ User direction: "main purpose is tracking program progress." Membership removed;
 - Parent/guardian email on request (HYPERFIT360-branded summary via Emergent email; resilient to transient errors).
 - Also earlier this batch: Forgot/Reset password (6-digit code via Emergent email), HYPERFIT360 rebrand + HF logo (app icon/splash/in-app), Health hub (now folded into Programs).
 - Verified: 10/10 new backend tests + all frontend flows (testing agent iter 5). Seed v7.
+
+## Feature: Nutrition Plans (Aug 2026)
+- Members pick a GOAL (Fat Loss, Muscle Gain, HYROX Performance, General Health) → a STYLE (12 total) → a CALORIE level (1500–3000).
+- Each plan shows computed daily macro targets (kcal/protein/carbs/fat) + AI-generated (Claude Sonnet 4.6, cached) breakfast/lunch/dinner/snack options, meal substitutions and a shopping list. Respects dietary style (vegan/vegetarian/low-carb).
+- Selecting a plan saves it as the member's active nutrition plan (switchable), surfaced on the Nutrition screen.
+- All plans shown as drafts pending Accredited Practising Dietitian (APD) review (disclaimer).
+- Verified: 13/13 backend tests + all frontend flows (testing agent iter 6).

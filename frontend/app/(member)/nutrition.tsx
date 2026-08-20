@@ -14,11 +14,15 @@ if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental
 export default function Nutrition() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
+  const [plan, setPlan] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [open, setOpen] = useState<string | null>("meals");
 
   const load = useCallback(async () => {
-    try { setData(await api.get("/member/nutrition")); } catch {}
+    try {
+      const [n, pl] = await Promise.all([api.get("/member/nutrition"), api.get("/member/nutrition-plans")]);
+      setData(n); setPlan(pl.active);
+    } catch {}
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -46,6 +50,39 @@ export default function Nutrition() {
         contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.brand} />}
       >
+        {/* Nutrition plan */}
+        {plan ? (
+          <Card testID="active-plan" onPress={() => router.push(`/(member)/nutrition-plan?plan=${plan.plan_key}&goal=${plan.goal_key}&cal=${plan.calorie}`)} style={{ borderColor: colors.brand }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <View style={{ width: 46, height: 46, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
+                <Ionicons name="clipboard" size={22} color={colors.brand} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <AppText variant="label">Your plan · {plan.goal}</AppText>
+                <AppText variant="h3" style={{ fontSize: 16 }}>{plan.plan_name}</AppText>
+                <AppText variant="small">{plan.calorie.toLocaleString()} kcal · {plan.macros.protein_g}P / {plan.macros.carbs_g}C / {plan.macros.fat_g}F</AppText>
+              </View>
+              <Feather name="chevron-right" size={20} color={colors.faint} />
+            </View>
+            <Pressable onPress={() => router.push("/(member)/nutrition-plans")} testID="change-plan" style={{ marginTop: space.sm, alignSelf: "flex-start" }}>
+              <AppText variant="small" style={{ color: colors.brand }}>Change plan</AppText>
+            </Pressable>
+          </Card>
+        ) : (
+          <Card testID="choose-plan" onPress={() => router.push("/(member)/nutrition-plans")} style={{ borderColor: colors.brand }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <View style={{ width: 46, height: 46, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
+                <Ionicons name="clipboard" size={22} color={colors.brand} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <AppText variant="h3" style={{ fontSize: 16 }}>Choose your nutrition plan</AppText>
+                <AppText variant="small">Fat loss, muscle, HYROX or everyday — with a calorie level to suit you</AppText>
+              </View>
+              <Feather name="chevron-right" size={20} color={colors.faint} />
+            </View>
+          </Card>
+        )}
+
         {/* Habit tracker */}
         <Card testID="nutrition-habits">
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: space.md }}>

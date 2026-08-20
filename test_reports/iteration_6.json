@@ -1,0 +1,48 @@
+{
+  "summary": "HYPERFIT360 iteration 6 (Nutrition Plans: goal → style → calorie, with Claude Sonnet 4.6 meal generation + APD-review draft status) validated end-to-end. BACKEND: 13/13 NEW tests in /app/backend/tests/test_nutrition_plans.py PASS. (1) GET /api/member/nutrition-plans returns exactly 4 goals × 3 plans = 12 plans total, calorie_levels==[1500,1700,1900,2100,2300,2500,2700,3000] (8 levels), APD disclaimer present, and 'active' key present (null or object). (2) GET /api/member/nutrition-plan?plan=balanced_fat_loss&calorie=1900 returns macros exactly {calories:1900, protein_g:190, carbs_g:166, fat_g:53} (matches PS), status='draft_pending_review', goal_key='fat_loss', full meals payload with breakfast/lunch/dinner/snacks arrays of items with name+kcal, ≥1 substitutions, and shopping_list (~16 items). Second call for the SAME plan+calorie returned in <5s (cache hit via db.nutrition_plan_cache) — validated. (3) plan=plant_muscle&calorie=3000 returned diet='plant-based (vegan)' and passed a word-boundary scan against meat/fish/dairy tokens (peanut butter, soy/oat/almond milk, coconut cream, cashew yoghurt, eggplant whitelisted via VEGAN_COMPOUND_PREFIXES). Invalid plan -> 404, calorie=1234 -> 400. (4) POST /api/member/nutrition-plan/select {goal_key:'muscle_gain', plan_key:'lean_muscle', calorie:2300} -> 200 {ok:true, active:{...}} with computed macros {calories:2300, protein_g:201, carbs_g:230, fat_g:64}; subsequent GET /api/member/nutrition-plans reflects it as active. Invalid plan/calorie return 404/400. (5) Light regression: /member/twelve-week, /member/recovery (weekly, target_per_week=1), /member/assistant, /coach/queue all still 200. FRONTEND (Expo web 390x844, member@hyperfit.com.au): Login OK. Programs tab → Nutrition → top card shows active plan 'Your plan · Muscle Gain / Lean Muscle Gain / 2,300 kcal · 201P / 230C / 64F' with 'Change plan' link (matches selected plan from backend test). Tapping the card / 'Change plan' opens Nutrition Plans with all 4 goal cards. Expanded Muscle Gain → shows 3 plans → expanded Lean Muscle Gain → 8 calorie chips 1,500..3,000. Tapped 2,300 → nutrition-plan detail loaded instantly (cache warm from backend test): header 'Lean Muscle Gain · Muscle Gain · 2,300 kcal', 4 macro tiles (2300 kcal / 201 g protein / 230 g carbs / 64 g fat), Breakfast (Scrambled eggs on wholegrain toast with smoked salmon 480 kcal + 2 more), Lunch (Tuna and brown rice salad 520 kcal + 2 more), Dinner (Baked barramundi... 550 kcal + 2 more), Snacks section, plan-subs, plan-shopping, disclaimer, and 'Set as my plan' button that renders 'This is your plan ✓' in the already-selected state. testIDs verified: nutrition-plans-screen, goal-<key>, plan-<key>, cal-<plan>-<cal>, nutrition-plan-screen, plan-macros, meal-Breakfast/Lunch/Dinner/Snacks, plan-subs, plan-shopping, plan-select, active-plan, choose-plan, change-plan. No deprecated packages detected in this iteration.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/member/nutrition-plan", "issue": "If Claude returns an unparseable payload, _gen_nutrition() returns None and the endpoint responds 200 with meals=null. The client (nutrition-plan.tsx) handles it via the 'Couldn't build the meals' retry state, but a 502 with a clearer 'ai_generation_failed' code would help debugging. Not reproduced during this run — every generation returned valid JSON."},
+      {"endpoint": "GET /api/member/nutrition-plan", "issue": "No server-side sanity check that generated meals actually match the requested diet (e.g. plant_muscle should be vegan). The catalog note relies on the prompt; a fallback validator (like the test's token scan) or a regeneration retry would make the guarantee stronger."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "nutrition-plan.tsx", "issues": ["Macro tile 'value' font is 22px on a narrow 390px screen with 4 tiles side-by-side — '2300' fits but a larger locale-formatted 3,000 kcal renders comfortably; visually fine but worth checking on 320px devices."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_nutrition_plans.py",
+    "/app/test_reports/pytest/iter6_results.xml"
+  ],
+  "action_items": [
+    "Optional: return a distinct 502 (or 200 with error:'ai_generation_failed') from /api/member/nutrition-plan when Claude parsing fails, instead of 200 + meals:null — makes the client retry UX explicit.",
+    "Optional: add a server-side vegan/vegetarian validator on generated meals for plant_muscle and vegetarian_health plans (word-boundary scan against meat/fish/dairy tokens, with a single regeneration retry) so the plant-based guarantee doesn't depend solely on prompt compliance.",
+    "Housekeeping (repeat from iter5): server.py is now 1589 lines — split into routers (nutrition, twelve_week, assistant, recovery, coach) soon.",
+    "Housekeeping (repeat from iter5): update /app/backend/tests/test_hyperfit360.py::TestRecovery to the new WEEKLY shape and test_pivot_features.py::TestHyrox::test_overview_default_current_week to Sam's seed week=5 — pre-existing, unrelated to this iteration."
+  ],
+  "critical_code_review_comments": [
+    "content.py NUTRITION_GOALS is well-structured — 4 goals × 3 plans × 8 calorie levels = 96 plan+calorie combinations, each cached separately in db.nutrition_plan_cache keyed by '{plan}:{calorie}'. macro_targets() is deterministic and validated: 1900*0.40/4=190, 1900*0.35/4=166.25→166, 1900*0.25/9=52.78→53 — matches the PS 'protein_g=190, carbs_g=166, fat_g=53' expectation.",
+    "select_nutrition_plan correctly writes user.nutrition_plan with {goal_key, goal, plan_key, plan_name, calorie, macros, selected_at} — this is what the Nutrition screen reads to render the active card, and what the detail screen uses for is_active bookkeeping. Audit event 'nutrition_plan_selected' recorded.",
+    "nutrition-plan.tsx uses URL param 'cal' locally but converts to 'calorie' when calling backend — verified. Detail screen also renders the retry state cleanly when meals is null (Feather cloud-off + Retry button testID='plan-retry').",
+    "nutrition.tsx correctly shows either <Card testID='active-plan'> with a chevron+Change plan pressable, or <Card testID='choose-plan'> when user.nutrition_plan is unset. Both are branded with colors.brand border for prominence.",
+    "nutrition-plans.tsx accordion (goal → plan → calorie chips) uses LayoutAnimation on iOS/Android and is stable on web. testIDs are consistent and machine-readable: goal-<key>, plan-<key>, cal-<plan_key>-<calorie>.",
+    "APD-review disclaimer surfaces on both the plans list and the detail screen — legal-safety copy is consistent.",
+    "Claude call uses claude-sonnet-4-6 via emergentintegrations with a strict-JSON system_message and a regex fallback (re.search(r'\\{.*\\}', raw, re.S)) — defensive; noted the endpoint still returns 200 on failure (see minor issues)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_nutrition_plans.py (new — 13 tests: catalog shape, macros/meals/detail, cache latency, plant-based vegan check with word-boundary token scan, 404/400 validation, select+persist, and 4 regression touches on twelve-week/recovery/assistant/coach queue)"
+  ],
+  "success_rate": {
+    "backend": "100% on iteration-6 scope (13/13 tests in test_nutrition_plans.py PASS).",
+    "frontend": "100% of iteration-6 flows validated (login → Programs → Nutrition → active plan card → Change plan → Nutrition Plans → 4 goals → expand Muscle Gain → expand Lean Muscle Gain → 8 calorie chips → tap 2300 → detail with 4 macro tiles matching backend / 4 meal sections / substitutions / shopping list / disclaimer / 'This is your plan ✓' button in already-selected state)."
+  },
+  "seed_data_creation": "Sam's user.nutrition_plan is now set to {muscle_gain / lean_muscle / calorie:2300} — this is intentional per PS ('this is Sam's own data — restore/any state is fine'). db.nutrition_plan_cache also holds two generated meal plans: 'balanced_fat_loss:1900' and 'plant_muscle:3000' and 'lean_muscle:2300' — these speed up subsequent retests.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Iteration-6 nutrition-plan tests live in /app/backend/tests/test_nutrition_plans.py. Fixtures come from conftest.py (member_auth / coach_auth / admin_auth). Sam already has an active nutrition_plan (muscle_gain/lean_muscle/2300) — if a test needs a clean 'no plan' state, register a fresh ephemeral member or unset user.nutrition_plan directly in mongo. Cache is warm for balanced_fat_loss:1900, plant_muscle:3000 and lean_muscle:2300 in db.nutrition_plan_cache. FRONTEND testIDs (in addition to iter5): nutrition-plans-screen, nutrition-plans-loading, nutrition-plan-screen, nutrition-plan-loading, plan-macros, plan-subs, plan-shopping, plan-retry, plan-select, meal-Breakfast|Lunch|Dinner|Snacks, goal-<key>, plan-<key>, cal-<plan_key>-<calorie>, active-plan, choose-plan, change-plan. Login button text is 'Log In' (not 'Sign in'). The double go_back() in the frontend script overshot into web history — prefer explicit tab-nav (page.get_by_text('Programs').last.click()) instead of go_back() for regression after the detail screen."
+}

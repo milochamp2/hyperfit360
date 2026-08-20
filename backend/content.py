@@ -72,6 +72,67 @@ NUTRITION_DISCLAIMER = (
 )
 
 
+# ---- Nutrition plan catalog (goal -> style -> calorie level) -------------
+CALORIE_LEVELS = [1500, 1700, 1900, 2100, 2300, 2500, 2700, 3000]
+
+# split = [protein%, carb%, fat%] of total calories
+NUTRITION_GOALS = [
+    {"key": "fat_loss", "name": "Fat Loss", "icon": "flame-outline", "blurb": "Lose body fat while keeping strength.", "plans": [
+        {"key": "balanced_fat_loss", "name": "Balanced Fat Loss", "split": [0.40, 0.35, 0.25], "diet": "omnivore", "note": "controlled calorie deficit",
+         "points": ["High-protein, balanced meals", "Moderate carbohydrates", "Controlled calorie deficit"]},
+        {"key": "low_carb_fat_loss", "name": "Low-Carb Fat Loss", "split": [0.40, 0.20, 0.40], "diet": "low-carb omnivore", "note": "reduced carbohydrate",
+         "points": ["High protein", "Reduced carbohydrates", "Higher healthy fats"]},
+        {"key": "performance_fat_loss", "name": "Performance Fat Loss", "split": [0.35, 0.40, 0.25], "diet": "omnivore", "note": "deficit with carbs around workouts",
+         "points": ["Calorie deficit while supporting training", "More carbohydrates around workouts", "High protein for muscle retention"]},
+    ]},
+    {"key": "muscle_gain", "name": "Muscle Gain", "icon": "barbell-outline", "blurb": "Build lean muscle in a surplus.", "plans": [
+        {"key": "lean_muscle", "name": "Lean Muscle Gain", "split": [0.35, 0.40, 0.25], "diet": "omnivore", "note": "small calorie surplus",
+         "points": ["Small calorie surplus", "High protein", "Controlled weight gain"]},
+        {"key": "max_muscle", "name": "Maximum Muscle Gain", "split": [0.30, 0.50, 0.20], "diet": "omnivore", "note": "larger calorie surplus",
+         "points": ["Larger calorie surplus", "High carbohydrates", "Designed for hard trainers"]},
+        {"key": "plant_muscle", "name": "Plant-Based Muscle Gain", "split": [0.25, 0.50, 0.25], "diet": "plant-based (vegan)", "note": "higher-calorie, fully plant-based",
+         "points": ["Plant-based protein sources", "Higher-calorie meals", "Balanced carbohydrates and fats"]},
+    ]},
+    {"key": "hyrox", "name": "HYROX Performance", "icon": "stopwatch-outline", "blurb": "Fuel HYROX training and racing.", "plans": [
+        {"key": "hyrox_training", "name": "HYROX Training Plan", "split": [0.30, 0.50, 0.20], "diet": "omnivore", "note": "high carb, pre/post-workout meals",
+         "points": ["High carbohydrates for training", "High protein for recovery", "Pre-workout and post-workout meals"]},
+        {"key": "hyrox_fat_loss", "name": "HYROX Fat Loss Plan", "split": [0.35, 0.40, 0.25], "diet": "omnivore", "note": "deficit, carbs timed around training",
+         "points": ["Supports HYROX performance while reducing body fat", "Carbohydrates timed around training", "High protein"]},
+        {"key": "hyrox_race", "name": "HYROX Race Preparation Plan", "split": [0.25, 0.55, 0.20], "diet": "omnivore", "note": "carb-loading + race-day fuelling & electrolytes",
+         "points": ["Higher carbohydrates before race day", "Hydration and electrolyte guidance", "Race-day meal and fuelling strategy"]},
+    ]},
+    {"key": "general", "name": "General Health & Energy", "icon": "leaf-outline", "blurb": "Sustainable everyday eating.", "plans": [
+        {"key": "balanced_everyday", "name": "Balanced Everyday Nutrition", "split": [0.30, 0.40, 0.30], "diet": "omnivore", "note": "balanced maintenance",
+         "points": ["Balanced protein, carbohydrates and fats", "Simple meals", "Sustainable everyday eating"]},
+        {"key": "high_energy", "name": "High-Energy Lifestyle Plan", "split": [0.25, 0.50, 0.25], "diet": "omnivore", "note": "active lifestyle, frequent meals",
+         "points": ["Designed for active members", "Regular meals and snacks", "Supports energy and recovery"]},
+        {"key": "vegetarian_health", "name": "Vegetarian Health Plan", "split": [0.25, 0.50, 0.25], "diet": "vegetarian", "note": "vegetarian, high fibre",
+         "points": ["Vegetarian protein sources", "Balanced meals", "Focus on fibre and whole foods"]},
+    ]},
+]
+
+
+def macro_targets(calories: int, split):
+    p, c, f = split
+    return {"calories": calories, "protein_g": round(calories * p / 4),
+            "carbs_g": round(calories * c / 4), "fat_g": round(calories * f / 9)}
+
+
+def find_nutrition_plan(plan_key: str):
+    for g in NUTRITION_GOALS:
+        for p in g["plans"]:
+            if p["key"] == plan_key:
+                return g, p
+    return None, None
+
+
+NUTRITION_PLAN_DISCLAIMER = (
+    "Draft plan — general guidance only. All HYPERFIT360 nutrition plans are pending review by an "
+    "Accredited Practising Dietitian (APD) before release, and are not a substitute for personalised "
+    "medical or dietetic advice. Check ingredients for any allergies."
+)
+
+
 # ---- Recovery tracking --------------------------------------------------
 # Members log time spent (minutes) on each modality. Cold/Hot bath run a 3x rotation.
 RECOVERY_MODALITIES = [

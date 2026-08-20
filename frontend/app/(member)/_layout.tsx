@@ -30,6 +30,8 @@ export default function MemberLayout() {
       <Tabs.Screen name="twelve-week" options={{ href: null }} />
       <Tabs.Screen name="pt" options={{ href: null }} />
       <Tabs.Screen name="nutrition" options={{ href: null }} />
+      <Tabs.Screen name="nutrition-plans" options={{ href: null }} />
+      <Tabs.Screen name="nutrition-plan" options={{ href: null }} />
       <Tabs.Screen name="recovery" options={{ href: null }} />
       <Tabs.Screen name="partners" options={{ href: null }} />
       <Tabs.Screen name="checkin" options={{ href: null }} />
