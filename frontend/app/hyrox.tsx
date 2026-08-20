@@ -74,15 +74,20 @@ export default function Hyrox() {
 
       {tab === "log" ? (
         <>
-          {/* Week chips */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ maxHeight: 52, marginTop: space.md }} contentContainerStyle={{ gap: 8, paddingHorizontal: space.lg }}>
+          {/* Week chips with target time */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ maxHeight: 64, marginTop: space.md }} contentContainerStyle={{ gap: 8, paddingHorizontal: space.lg }}>
             {weeks.map((w) => {
               const active = w === week;
               const done = data.logged_weeks.includes(w);
+              const secs = 180 + (w - 1) * 10;
+              const t = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
               return (
-                <Pressable key={w} testID={`hyrox-week-${w}`} onPress={() => load(w)} style={{ height: 36, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, flexDirection: "row", alignItems: "center", gap: 5, borderColor: active ? colors.brand : colors.borderStrong, backgroundColor: active ? colors.brand : colors.panel }}>
-                  <AppText style={{ fontFamily: font.displayMed, fontSize: 13, color: active ? colors.onBrand : colors.muted }}>Wk {w}</AppText>
-                  {done ? <Feather name="check" size={12} color={active ? colors.onBrand : colors.success} /> : null}
+                <Pressable key={w} testID={`hyrox-week-${w}`} onPress={() => load(w)} style={{ minWidth: 58, paddingVertical: 7, paddingHorizontal: 12, borderRadius: radius.lg, borderWidth: 1, alignItems: "center", justifyContent: "center", borderColor: active ? colors.brand : colors.borderStrong, backgroundColor: active ? colors.brand : colors.panel }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                    <AppText style={{ fontFamily: font.displayMed, fontSize: 13, color: active ? colors.onBrand : colors.muted }}>Wk {w}</AppText>
+                    {done ? <Feather name="check" size={11} color={active ? colors.onBrand : colors.success} /> : null}
+                  </View>
+                  <AppText style={{ fontFamily: font.displaySemi, fontSize: 12, color: active ? colors.onBrand : colors.brand }}>{t}</AppText>
                 </Pressable>
               );
             })}
