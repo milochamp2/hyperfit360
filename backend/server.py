@@ -819,6 +819,16 @@ async def public_report(token: str):
     return HTMLResponse(_share_html(doc["snapshot"]))
 
 
+@api.get("/download/checklist")
+async def download_checklist():
+    from fastapi.responses import FileResponse
+    import os
+    path = os.path.join(os.path.dirname(__file__), "HYPERFIT360_Checklist.pdf")
+    if not os.path.exists(path):
+        raise HTTPException(404, "Checklist not found")
+    return FileResponse(path, media_type="application/pdf", filename="HYPERFIT360_Checklist.pdf")
+
+
 # ---- Coach AI assist ----
 class SuggestIn(BaseModel):
     checkin_id: str
