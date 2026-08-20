@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { View, ScrollView, RefreshControl, Pressable, Platform, LayoutAnimation, UIManager } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { api } from "@/src/api";
@@ -12,6 +12,7 @@ if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental
 }
 
 export default function Nutrition() {
+  const router = useRouter();
   const [data, setData] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [open, setOpen] = useState<string | null>("meals");
@@ -40,7 +41,7 @@ export default function Nutrition() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="nutrition-screen">
-      <Header title="Nutrition" subtitle="Fuel your training" />
+      <Header title="Nutrition" subtitle="Fuel your training" onBack={() => router.back()} />
       <ScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.brand} />}

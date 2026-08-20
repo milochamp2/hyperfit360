@@ -1,0 +1,46 @@
+{
+  "summary": "HYPERFIT360 iteration 4 validated end-to-end. BACKEND (pytest 84/85 passing, 1 pre-existing stale HYROX seed assertion unrelated): 13/13 NEW tests in /app/backend/tests/test_hyperfit360.py all pass — Password reset (generic success for known+unknown emails = no enumeration; 422 on invalid email; db.password_resets doc created with code_hash+expires_at+attempts=0; 400 on no-request; wrong code increments attempts; 429 after 5 attempts; 400 on expired; happy-path reset with seeded bcrypt code_hash logs in with new pw and password restored to Hyperfit#Member1). Recovery (GET returns 4 modalities cold_bath/hot_bath/sauna/recovery_boots, week_totals+week_total+streak+recent shape; POST {cold_bath:9,hot_bath:9,sauna:15,recovery_boots:20} -> total:53 and GET reflects today_total=53 with streak>=1; requires auth). Partners (3 partners: osteo, nutrition_warehouse, health_fitness with all display fields). FRONTEND (Expo web 390x844): rebrand HYPERFIT360 present on login; Forgot Password link -> /forgot-password renders forgot-screen, Send Reset Code advances to reset step with 6-digit code+new pw+confirm fields; validation errors correctly show for mismatched passwords ('Passwords do not match.') and short password ('Password must be at least 6 characters.'); tab bar shows Home·Train·Progress·Health·Chat (no Nutrition tab); Health hub renders 3 cards (nutrition/recovery/partners) with live habit + week-min stats; Recovery screen: +3-min steppers on all 4 modalities work, Save Recovery persists and week total updated to '62 min · 1 day streak'; Partners screen renders all 3 partner cards; Nutrition via Health hub loads and Protein habit toggle works ('1/5 done'). Deprecated packages detected: none this iteration. React-native-web warning persists: 'props.pointerEvents is deprecated. Use style.pointerEvents' — non-blocking (already flagged in iteration_3).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/member/hyrox (regression)", "issue": "Pre-existing assertion in tests/test_pivot_features.py::TestHyrox::test_overview_default_current_week expects current_week==4 but is now 5 due to seed drift (Sam now has weeks 1-4 logged). Unrelated to this iteration's work; update the assertion or the seed if desired."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "pointerEvents prop (react-native-web)", "issue": "Console warning 'props.pointerEvents is deprecated. Use style.pointerEvents' emitted on multiple screens. Non-blocking, previously reported in iteration_3."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_hyperfit360.py",
+    "/app/test_reports/pytest/hyperfit360_results.xml",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Optional: update tests/test_pivot_features.py::TestHyrox::test_overview_default_current_week to accept the current seed value (or reset Sam's HYROX logs in seed to weeks 1-3).",
+    "Optional (repeat from iter-3): migrate `pointerEvents` prop usages to `style={{ pointerEvents: '...' }}` to silence the recurring deprecation warning."
+  ],
+  "critical_code_review_comments": [
+    "server.py grew to 1324 lines with reset + recovery + partners endpoints — recommend splitting into routers/ modules soon (auth_reset, recovery, partners can each be small routers).",
+    "Password reset correctly avoids account enumeration by always returning the same 200 message and only writing db.password_resets when the user exists+not disabled. Attempts counter, expiry, and 5-strike lockout all enforced.",
+    "Reset flow depends on emergentintegrations email service (send_email); a send failure is swallowed with a log.error and the API still returns success — this is correct behaviour for enumeration prevention but could hide email-delivery outages. Consider a lightweight admin metric.",
+    "Recovery modalities are hardcoded in content.RECOVERY_MODALITIES; add validation to POST /api/member/recovery/log to reject unknown modality keys silently (currently silently dropped via dict comprehension — behaviour is safe but not explicit).",
+    "Partners endpoint returns static PARTNERS list — auth-gated via current_user (correct for a member-facing directory).",
+    "MongoDB _id excluded via NO_ID projection throughout new endpoints (recovery_logs, password_resets not returned to client).",
+    "public_user shape confirmed clean (no hashed_password leak) on /auth/login and /auth/me."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_hyperfit360.py (new — 13 test cases across 4 classes covering password reset, recovery, partners)"
+  ],
+  "success_rate": {
+    "backend": "100% on iteration-4 scope (13/13 new tests); regression suite 84/85 with 1 pre-existing seed-drift failure unrelated to this iteration",
+    "frontend": "100% of tested flows (rebrand, forgot-password UI + validation, Health hub, Recovery steppers + save + week total, Partners cards, Nutrition via hub + habit toggle)"
+  },
+  "seed_data_creation": "None new. Tests seed and clean db.password_resets docs directly for the reset happy-path; original member password (Hyperfit#Member1) is restored via a second reset before the test class exits.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "New iteration-4 tests live in /app/backend/tests/test_hyperfit360.py alongside test_hyperfit_api.py, test_pivot_features.py, test_progress_report.py. Uses shared conftest fixtures (api, s, member_auth). Reset happy-path pattern: pre-write db.password_resets with a known bcrypt code_hash via security.hash_password, POST /api/auth/reset-password, and ALWAYS restore original password before returning. Front-end testIDs added this iteration: forgot-screen, forgot-back, forgot-email, forgot-send, forgot-code, forgot-pw, forgot-pw2, forgot-reset, forgot-resend, forgot-done, forgot-to-login, forgot-error; health-screen, health-nutrition, health-recovery, health-partners; recovery-screen, recovery-summary, recovery-<key>, recovery-plus-<key>, recovery-minus-<key>, recovery-save, recovery-recent-<date>, recovery-loading; partners-screen, partner-<id>, partners-loading. Tab bar labels: Home·Train·Progress·Health·Chat (Nutrition is now inside Health hub, not a top-level tab). Reminder: for reset happy-path testing, always restore member@hyperfit.com.au password to Hyperfit#Member1."
+}

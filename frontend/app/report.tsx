@@ -51,13 +51,13 @@ export default function ReportScreen() {
     try {
       const r = await api.post("/report/share", memberId ? { member_id: memberId } : {});
       const url = `${process.env.EXPO_PUBLIC_BACKEND_URL}/api/share/report/${r.token}`;
-      const message = `${data.member.first_name} smashed a 12-week block at HyperFit Mitcham 💪 See the results: ${url}`;
+      const message = `${data.member.first_name} smashed a 12-week block at HYPERFIT360 💪 See the results: ${url}`;
       if (Platform.OS === "web") {
         setShareUrl(url);
         const nav: any = typeof navigator !== "undefined" ? navigator : null;
         try {
           if (nav?.share) {
-            await nav.share({ title: "HyperFit Progress Report", text: message, url });
+            await nav.share({ title: "HYPERFIT360 Progress Report", text: message, url });
           } else if (nav?.clipboard) {
             await nav.clipboard.writeText(url);
             setCopied(true);

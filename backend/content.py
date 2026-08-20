@@ -70,3 +70,29 @@ NUTRITION_DISCLAIMER = (
     "General healthy-eating guidance only — not clinical nutrition advice. "
     "For medical conditions, allergies or tailored plans, speak with an appropriately qualified practitioner."
 )
+
+
+# ---- Recovery tracking --------------------------------------------------
+# Members log time spent (minutes) on each modality. Cold/Hot bath run a 3x rotation.
+RECOVERY_MODALITIES = [
+    {"key": "cold_bath", "name": "Cold Bath", "icon": "snow-outline", "hint": "3× rotation", "accent": "#38BDF8"},
+    {"key": "hot_bath", "name": "Hot Bath", "icon": "flame-outline", "hint": "3× rotation", "accent": "#FB923C"},
+    {"key": "sauna", "name": "Sauna", "icon": "bonfire-outline", "hint": "Time in sauna", "accent": "#F87171"},
+    {"key": "recovery_boots", "name": "Recovery Boots", "icon": "walk-outline", "hint": "Compression", "accent": "#22E4E4"},
+]
+
+
+# ---- Partners drop box --------------------------------------------------
+# Directory of HYPERFIT360 partners. Detailed info/links to be provided later.
+PARTNERS = [
+    {"id": "osteo", "name": "Osteo", "category": "Osteopathy & Bodywork",
+     "blurb": "Hands-on assessment and treatment to keep you moving well and training pain-free.",
+     "icon": "body-outline", "accent": "#22E4E4", "action": "Details coming soon", "link": None},
+    {"id": "nutrition_warehouse", "name": "Nutrition Warehouse", "category": "Supplements & Nutrition",
+     "blurb": "Member offers on supplements, protein and everyday nutrition to support your goals.",
+     "icon": "cart-outline", "accent": "#A3E635", "action": "Details coming soon", "link": None},
+    {"id": "health_fitness", "name": "Health & Fitness", "category": "Partner Services",
+     "blurb": "More HYPERFIT360 partner services and member benefits — added soon.",
+     "icon": "fitness-outline", "accent": "#F472B6", "action": "Details coming soon", "link": None},
+]
+

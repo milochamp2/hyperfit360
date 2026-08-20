@@ -74,9 +74,13 @@ export default function Login() {
 
         <Button title="Log In" onPress={onSubmit} loading={loading} testID="login-submit" style={{ marginTop: space.sm }} />
 
-        <Pressable onPress={() => router.push("/register")} style={{ marginTop: space.xl, alignItems: "center" }} testID="go-register">
+        <Pressable onPress={() => router.push("/forgot-password")} style={{ marginTop: space.md, alignItems: "center" }} testID="go-forgot">
+          <AppText variant="small" style={{ color: colors.brand }}>Forgot your password?</AppText>
+        </Pressable>
+
+        <Pressable onPress={() => router.push("/register")} style={{ marginTop: space.lg, alignItems: "center" }} testID="go-register">
           <AppText variant="body">
-            New to HyperFit? <AppText variant="body" style={{ color: colors.brand }}>Create account</AppText>
+            New to HYPERFIT360? <AppText variant="body" style={{ color: colors.brand }}>Create account</AppText>
           </AppText>
         </Pressable>
       </KeyboardAwareScrollView>

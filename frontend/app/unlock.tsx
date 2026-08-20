@@ -27,7 +27,7 @@ export default function Unlock() {
       const res = await api.post("/access/redeem", { code: value });
       if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       if (res.type === "app") {
-        setSuccess("Access granted. Welcome to HyperFit.");
+        setSuccess("Access granted. Welcome to HYPERFIT360.");
         setTimeout(() => refresh(), 900);
       } else {
         setSuccess(`${res.program_name || "Program"} unlocked!`);
@@ -126,7 +126,7 @@ export default function Unlock() {
         ) : null}
 
         <AppText variant="small" style={{ textAlign: "center", marginTop: space.xxl, color: colors.faint }}>
-          Don&apos;t have a code? Ask your coach or the front desk at HyperFit Mitcham.
+          Don&apos;t have a code? Ask your coach or the front desk at HYPERFIT360.
         </AppText>
       </ScrollView>
     </View>

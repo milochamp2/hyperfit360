@@ -23,7 +23,7 @@ function AuthGate() {
   useEffect(() => {
     if (loading) return;
     const root = segments[0] as string | undefined;
-    const inAuth = root === "login" || root === "register";
+    const inAuth = root === "login" || root === "register" || root === "forgot-password";
     const inOnboarding = root === "onboarding";
     const inUnlock = root === "unlock";
     const atRoot = !root || root === "index";
@@ -59,6 +59,7 @@ function AuthGate() {
       <Stack.Screen name="index" />
       <Stack.Screen name="login" />
       <Stack.Screen name="register" />
+      <Stack.Screen name="forgot-password" />
       <Stack.Screen name="unlock" />
       <Stack.Screen name="onboarding" />
       <Stack.Screen name="(member)" />

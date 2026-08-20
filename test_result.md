@@ -101,7 +101,24 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
-## Feature Pivot (June 2026): Progress-first refocus — membership removed, access codes, HYROX, nutrition, chat
+## Feature: Health hub — Recovery tracking + Partners drop box (Aug 2026)
+- Member "Nutrition" tab replaced by a "Health" hub tab (app/(member)/health.tsx) with 3 cards → Nutrition, Recovery, Partners. nutrition/recovery/partners are href:null tab screens (routable, not in tab bar). Member tabs now: Home · Train · Progress · Health · Chat.
+- Recovery (content.py RECOVERY_MODALITIES: cold_bath, hot_bath, sauna, recovery_boots): GET /api/member/recovery (modalities+minutes, today_total, week_totals, week_total, streak, recent[7]); POST /api/member/recovery/log {entries:{key:minutes}, date?} upserts per date. Frontend recovery.tsx: per-modality +/- stepper (step 3 min), week total + streak, recent sessions, Save.
+- Partners (content.py PARTNERS: osteo, nutrition_warehouse, health_fitness placeholder): GET /api/member/partners. Frontend partners.tsx directory cards (name/category/blurb/"Details coming soon"). Full partner details to be provided by user later.
+- Verified by main agent: recovery GET/LOG curl (today_total 53, streak 1), partners GET (3 partners), recovery screen screenshot renders correctly.
+
+## Feature: Forgot / Reset Password (6-digit code via Emergent email) + HYPERFIT360 rebrand (Aug 2026)
+- Email: Emergent-managed Resend proxy. New /app/backend/email_service.py (playbook gate _assert_safe_email + send_email + reset_code_email template). Env added: EMERGENT_EMAIL_KEY, EMAIL_FROM_NAME=HYPERFIT360. requirements: httpx>=0.27.0.
+- Backend endpoints:
+  - POST /api/auth/forgot-password {email} — always returns generic message (no email enumeration); if user exists, generates 6-digit code, stores bcrypt-hashed in db.password_resets with 15-min expiry + attempts=0, emails code.
+  - POST /api/auth/reset-password {email, code, new_password(min6)} — validates expiry, max 5 attempts (429), verify_password on code; on success updates user hashed_password, deletes reset doc, audits.
+- Frontend:
+  - /forgot-password screen (app/forgot-password.tsx): step 1 email -> step 2 code + new pw + confirm -> done. Resend code link.
+  - Login: "Forgot your password?" link (testID go-forgot). AuthGate treats forgot-password as an auth route.
+- Rebrand HyperFit Mitcham -> HYPERFIT360: Logo component (HYPER + FIT outline + 360 in cyan), app.json name, login/register/unlock/report copy, public report HTML brand+title+footer, AI coach system prompt.
+- Verified by main agent (curl): email proxy send OK (id returned), forgot generic response, reset wrong-code 400+attempts, happy path updates password + login works, password restored for demo. Frontend screenshot: forgot flow reaches code step, HYPERFIT360 logo renders.
+
+ — membership removed, access codes, HYROX, nutrition, chat
 
 ### Backend (server.py, content.py, seed.py v6)
 - REMOVED membership dependency: onboarding.pathway now optional; _member_summary/_report_data use program name (not plan); retention dropped trial_conversion & coached_clients metrics. (Legacy /admin/plans endpoints left dormant, not surfaced.)

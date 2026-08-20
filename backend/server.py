@@ -15,6 +15,7 @@ from seed import seed
 from content import (
     HYROX_STATIONS, hyrox_target_seconds, fmt_mmss,
     NUTRITION_SECTIONS, DAILY_HABITS, NUTRITION_DISCLAIMER,
+    RECOVERY_MODALITIES, PARTNERS,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -182,6 +183,69 @@ async def login(body: LoginIn):
 @api.get("/auth/me")
 async def me(u: dict = Depends(current_user)):
     return public_user(u)
+
+
+class ForgotPasswordIn(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordIn(BaseModel):
+    email: EmailStr
+    code: str
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+@api.post("/auth/forgot-password")
+async def forgot_password(body: ForgotPasswordIn):
+    import random
+    from datetime import timedelta
+    from email_service import send_email, reset_code_email
+    email = body.email.lower()
+    u = await db.users.find_one({"email": email})
+    # Always return generic success — never leak whether an email is registered.
+    if u and not u.get("disabled"):
+        code = f"{random.randint(0, 999999):06d}"
+        expires = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
+        await db.password_resets.replace_one({"email": email}, {
+            "email": email, "code_hash": hash_password(code), "expires_at": expires,
+            "attempts": 0, "created_at": now_iso(),
+        }, upsert=True)
+        first = (u.get("name") or "there").split(" ")[0]
+        try:
+            await send_email(to=email, subject="Reset your HYPERFIT360 password",
+                             html=reset_code_email(first, code))
+        except HTTPException:
+            logger.error("Password reset email failed to send")
+        await audit(u["id"], u["role"], "password_reset_requested", u["id"])
+    return {"ok": True, "message": "If that email is registered, a reset code has been sent."}
+
+
+@api.post("/auth/reset-password")
+async def reset_password(body: ResetPasswordIn):
+    email = body.email.lower()
+    rec = await db.password_resets.find_one({"email": email})
+    if not rec:
+        raise HTTPException(400, "No reset request found. Request a new code.")
+    try:
+        expired = datetime.fromisoformat(rec["expires_at"]) < datetime.now(timezone.utc)
+    except Exception:
+        expired = True
+    if expired:
+        await db.password_resets.delete_one({"email": email})
+        raise HTTPException(400, "This code has expired. Request a new one.")
+    if rec.get("attempts", 0) >= 5:
+        await db.password_resets.delete_one({"email": email})
+        raise HTTPException(429, "Too many attempts. Request a new code.")
+    if not verify_password(body.code.strip(), rec["code_hash"]):
+        await db.password_resets.update_one({"email": email}, {"$inc": {"attempts": 1}})
+        raise HTTPException(400, "Incorrect code. Please check and try again.")
+    u = await db.users.find_one({"email": email})
+    if not u:
+        raise HTTPException(400, "Account not found.")
+    await db.users.update_one({"id": u["id"]}, {"$set": {"hashed_password": hash_password(body.new_password)}})
+    await db.password_resets.delete_one({"email": email})
+    await audit(u["id"], u["role"], "password_reset_complete", u["id"])
+    return {"ok": True, "message": "Password updated. You can now log in."}
 
 
 @api.post("/onboarding")
@@ -726,12 +790,12 @@ def _share_html(s: dict) -> str:
     """
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{first}&rsquo;s 12-Week Progress &mdash; HyperFit Mitcham</title>
+<title>{first}&rsquo;s 12-Week Progress &mdash; HYPERFIT360</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,600;1,700&family=DM+Sans:wght@400;500&display=swap" rel="stylesheet">
 <style>{css}</style></head><body><div class="card">
-<div class="brand">HYPER<span class="out">FIT</span></div>
+<div class="brand">HYPER<span class="out">FIT</span><span style="color:#22E4E4">360</span></div>
 <div class="motto">SELF. CARE. CLUB.</div>
-<div class="hero"><h1>{first}&rsquo;s 12-Week<br>Transformation</h1><p>{program} &bull; HyperFit Mitcham</p></div>
+<div class="hero"><h1>{first}&rsquo;s 12-Week<br>Transformation</h1><p>{program} &bull; HYPERFIT360</p></div>
 <div class="statgrid">
 <div class="stat"><div class="v">{stats.get("sessions", 0)}</div><div class="k">Sessions</div></div>
 <div class="stat"><div class="v">{round(stats.get("total_volume", 0) / 1000, 1)}k</div><div class="k">kg lifted</div></div>
@@ -739,7 +803,7 @@ def _share_html(s: dict) -> str:
 </div>
 {tests_section}
 {lifts_section}
-<div class="foot"><div class="m">SELF. CARE. CLUB.</div>HYPERFIT MITCHAM &bull; MEMBER PERFORMANCE REPORT</div>
+<div class="foot"><div class="m">SELF. CARE. CLUB.</div>HYPERFIT360 &bull; MEMBER PERFORMANCE REPORT</div>
 </div></body></html>"""
 
 
@@ -785,7 +849,7 @@ async def ai_suggest_reply(body: SuggestIn, u: dict = Depends(require_roles("coa
         "Return as: REPLY: <text>\\nACTION: <text>"
     )
     try:
-        out = await _llm("You are Ella, a supportive strength coach at HyperFit Mitcham. Be encouraging, specific, never shaming.", prompt)
+        out = await _llm("You are Ella, a supportive strength coach at HYPERFIT360. Be encouraging, specific, never shaming.", prompt)
     except Exception as e:
         logger.error(f"AI suggest failed: {e}")
         raise HTTPException(502, "AI service unavailable")
@@ -1093,6 +1157,60 @@ async def toggle_habit(body: HabitIn, u: dict = Depends(current_user)):
                                     {"member_id": u["id"], "date": day, "habits": habits,
                                      "updated_at": now_iso()}, upsert=True)
     return {"ok": True, "completed": sum(1 for v in habits.values() if v)}
+
+
+# ============================ Recovery tracking ============================
+class RecoveryIn(BaseModel):
+    entries: dict  # {modality_key: minutes}
+    date: str | None = None
+
+
+@api.get("/member/recovery")
+async def recovery(u: dict = Depends(current_user)):
+    from datetime import date, timedelta as td
+    today = _today_str()
+    doc = await db.recovery_logs.find_one({"member_id": u["id"], "date": today}, NO_ID)
+    mins = (doc.get("modalities") if doc else {}) or {}
+    all_logs = await db.recovery_logs.find({"member_id": u["id"]}, NO_ID).to_list(400)
+    week_start = (date.today() - td(days=6)).strftime("%Y-%m-%d")
+    week_totals = {m["key"]: 0 for m in RECOVERY_MODALITIES}
+    week_total = 0
+    for l in all_logs:
+        if l["date"] >= week_start:
+            for k, v in (l.get("modalities") or {}).items():
+                week_totals[k] = week_totals.get(k, 0) + (v or 0)
+                week_total += (v or 0)
+    done_dates = {l["date"] for l in all_logs if any((l.get("modalities") or {}).values())}
+    streak = 0
+    d = date.today()
+    if d.strftime("%Y-%m-%d") not in done_dates:
+        d = d - td(days=1)
+    while d.strftime("%Y-%m-%d") in done_dates:
+        streak += 1
+        d -= td(days=1)
+    modalities = [{**m, "minutes": mins.get(m["key"], 0)} for m in RECOVERY_MODALITIES]
+    recent = sorted([l for l in all_logs if any((l.get("modalities") or {}).values())],
+                    key=lambda x: x["date"], reverse=True)[:7]
+    recent = [{"date": r["date"], "total": sum((r.get("modalities") or {}).values()),
+               "modalities": r.get("modalities", {})} for r in recent]
+    return {"modalities": modalities, "date": today, "today_total": sum(mins.values()),
+            "week_totals": week_totals, "week_total": week_total, "streak": streak, "recent": recent}
+
+
+@api.post("/member/recovery/log")
+async def recovery_log(body: RecoveryIn, u: dict = Depends(current_user)):
+    day = body.date or _today_str()
+    clean = {m["key"]: max(0, int(body.entries.get(m["key"], 0) or 0)) for m in RECOVERY_MODALITIES}
+    await db.recovery_logs.replace_one({"member_id": u["id"], "date": day},
+                                       {"member_id": u["id"], "date": day, "modalities": clean,
+                                        "updated_at": now_iso()}, upsert=True)
+    return {"ok": True, "total": sum(clean.values())}
+
+
+# ============================ Partners drop box ============================
+@api.get("/member/partners")
+async def partners(u: dict = Depends(current_user)):
+    return {"partners": PARTNERS}
 
 
 # ============================ Coach <-> member chat ============================

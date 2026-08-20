@@ -64,29 +64,34 @@ export function Logo({ size = 30 }: { size?: number }) {
       <Text style={{ fontFamily: font.display, fontSize: size, color: colors.onSurface, fontStyle: "italic" }}>
         HYPER
       </Text>
-      <Text
-        style={{
-          fontFamily: font.display, fontSize: size, fontStyle: "italic",
-          color: "transparent", letterSpacing: 0,
-          ...Platform.select({
-            web: { WebkitTextStroke: `1.4px ${colors.onSurface}` } as any,
-            default: {},
-          }),
-        }}
-      >
-        FIT
-      </Text>
-      {/* Native outline fallback: overlay stroked via border trick not possible on text; use dim fill */}
-      {Platform.OS !== "web" ? (
+      <View>
         <Text
           style={{
-            position: "absolute", right: 0, fontFamily: font.display, fontSize: size,
-            fontStyle: "italic", color: "rgba(255,255,255,0.28)",
+            fontFamily: font.display, fontSize: size, fontStyle: "italic",
+            color: "transparent", letterSpacing: 0,
+            ...Platform.select({
+              web: { WebkitTextStroke: `1.4px ${colors.onSurface}` } as any,
+              default: {},
+            }),
           }}
         >
           FIT
         </Text>
-      ) : null}
+        {/* Native outline fallback: overlay stroked via border trick not possible on text; use dim fill */}
+        {Platform.OS !== "web" ? (
+          <Text
+            style={{
+              position: "absolute", right: 0, fontFamily: font.display, fontSize: size,
+              fontStyle: "italic", color: "rgba(255,255,255,0.28)",
+            }}
+          >
+            FIT
+          </Text>
+        ) : null}
+      </View>
+      <Text style={{ fontFamily: font.display, fontSize: size, color: colors.brand, fontStyle: "italic" }}>
+        360
+      </Text>
     </View>
   );
 }
