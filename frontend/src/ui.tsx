@@ -1,7 +1,7 @@
 import React from "react";
 import {
   View, Text, StyleSheet, Pressable, TextInput, ActivityIndicator,
-  ScrollView, StyleProp, ViewStyle, TextStyle, Platform,
+  ScrollView, StyleProp, ViewStyle, TextStyle, Platform, Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons, Feather } from "@expo/vector-icons";
@@ -58,41 +58,16 @@ export function Header({ title, subtitle, right, onBack, testID }: any) {
 }
 
 // ---------------- Logo ----------------
+const HF_LOGO = require("../assets/images/hf-mark.png");
+const HF_RATIO = 978 / 395; // width / height of the cropped HF mark
+
 export function Logo({ size = 30 }: { size?: number }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "center" }}>
-      <Text style={{ fontFamily: font.display, fontSize: size, color: colors.onSurface, fontStyle: "italic" }}>
-        HYPER
-      </Text>
-      <View>
-        <Text
-          style={{
-            fontFamily: font.display, fontSize: size, fontStyle: "italic",
-            color: "transparent", letterSpacing: 0,
-            ...Platform.select({
-              web: { WebkitTextStroke: `1.4px ${colors.onSurface}` } as any,
-              default: {},
-            }),
-          }}
-        >
-          FIT
-        </Text>
-        {/* Native outline fallback: overlay stroked via border trick not possible on text; use dim fill */}
-        {Platform.OS !== "web" ? (
-          <Text
-            style={{
-              position: "absolute", right: 0, fontFamily: font.display, fontSize: size,
-              fontStyle: "italic", color: "rgba(255,255,255,0.28)",
-            }}
-          >
-            FIT
-          </Text>
-        ) : null}
-      </View>
-      <Text style={{ fontFamily: font.display, fontSize: size, color: colors.brand, fontStyle: "italic" }}>
-        360
-      </Text>
-    </View>
+    <Image
+      source={HF_LOGO}
+      resizeMode="contain"
+      style={{ height: size * 1.15, width: size * 1.15 * HF_RATIO }}
+    />
   );
 }
 
