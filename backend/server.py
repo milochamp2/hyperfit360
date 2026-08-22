@@ -1437,6 +1437,25 @@ async def _member_context(u: dict) -> str:
     return " ".join(parts)
 
 
+def _strip_markdown(t: str) -> str:
+    """Strip Markdown/emoji so the assistant renders as clean plain text."""
+    import re
+    if not t:
+        return t
+    t = re.sub(r"\*\*(.*?)\*\*", r"\1", t)                 # **bold**
+    t = re.sub(r"(?<!\*)\*(?!\*)(.*?)\*(?!\*)", r"\1", t)  # *italic*
+    t = re.sub(r"__(.*?)__", r"\1", t)                     # __bold__
+    t = t.replace("`", "")                                  # code ticks
+    t = re.sub(r"^\s{0,3}#{1,6}\s*", "", t, flags=re.M)     # # headings
+    t = re.sub(r"^\s*[-*•]\s+", "• ", t, flags=re.M)        # normalise bullets
+    t = re.sub(
+        r"[\U0001F000-\U0001FAFF\U00002600-\U000027BF\U0001F1E6-\U0001F1FF\U00002B00-\U00002BFF\U0000FE00-\U0000FE0F]",
+        "", t)                                              # emoji/symbols
+    t = re.sub(r"[ \t]+\n", "\n", t)
+    t = re.sub(r"\n{3,}", "\n\n", t)
+    return t.strip()
+
+
 async def _assistant_reply(system: str, history: list, user_text: str) -> str:
     import os
     from emergentintegrations.llm.chat import LlmChat, UserMessage
@@ -1466,17 +1485,22 @@ async def assistant_send(body: AssistantIn, u: dict = Depends(current_user)):
     history = await db.ai_messages.find({"member_id": u["id"]}, NO_ID).sort("created_at", 1).to_list(300)
     ctx = await _member_context(u)
     system = (
-        "You are the HYPERFIT360 AI assistant — a warm, motivating strength & performance coach's helper. "
+        "You are the HYPERFIT360 AI assistant — a professional strength & performance coaching assistant. "
         f"{ctx} "
         "You help members: (1) understand and move through the 12-Week Program journey — Consult, Program Design, "
         "Testing (Week 1), 12-Week weekly progression, and the Final Test; (2) complete their weekly check-in by "
         "asking about training %, energy, sleep, stress, soreness, a win and a barrier; (3) answer general training, "
-        "HYROX, recovery and nutrition questions. Be concise (2-5 sentences), specific and encouraging, never shaming. "
+        "HYROX, recovery and nutrition questions. "
+        "STYLE RULES (follow strictly): Respond in plain text only. Do NOT use Markdown or any special formatting — "
+        "no asterisks, no bold, no italics, no backticks, no hashes, no bullet symbols. Do NOT use emojis. "
+        "Be precise and professional. Keep answers short: 2-4 sentences for most questions. "
+        "Only use a list when the member explicitly asks for steps or a sequence, and format it as plain numbered lines "
+        "like '1. ...' on their own line with no other markup. Address the member by their first name occasionally. "
         "Give general guidance only — never medical, injury or clinical-nutrition diagnosis; for those, or for anything "
-        "serious, tell them to message their human coach or an appropriate practitioner. Use their first name occasionally."
+        "serious, advise them to message their human coach or an appropriate practitioner."
     )
     try:
-        reply = await _assistant_reply(system, history[-13:-1], text)
+        reply = _strip_markdown(await _assistant_reply(system, history[-13:-1], text))
     except Exception as e:
         logger.error(f"Assistant error: {e}")
         reply = "Sorry, I'm having trouble responding right now. Please try again shortly, or message your coach directly."
