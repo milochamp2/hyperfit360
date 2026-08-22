@@ -4,14 +4,14 @@ import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { api } from "@/src/api";
-import { AppText, Header, Card, Button, Loading } from "@/src/ui";
+import { AppText, Header, Card, Button, Loading, ProgressBar } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
-const STATUS = {
-  complete: { color: colors.success, icon: "checkmark" },
-  active: { color: colors.brand, icon: "ellipse" },
-  locked: { color: colors.faint, icon: "lock-closed" },
-} as const;
+const STATUS: Record<string, { color: string; label: string }> = {
+  complete: { color: colors.success, label: "Complete" },
+  current: { color: colors.info, label: "Current" },
+  upcoming: { color: colors.faint, label: "Upcoming" },
+};
 
 export default function TwelveWeek() {
   const router = useRouter();
@@ -50,7 +50,7 @@ export default function TwelveWeek() {
   if (!data.enrolled) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.surface }} testID="twelveweek-screen">
-        <Header title="12 Week Program" subtitle="Your coached transformation" onBack={() => router.back()} />
+        <Header title="12-Week Personalised" subtitle="Coach-led performance program" onBack={() => router.back()} />
         <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
           <Card style={{ alignItems: "center", paddingVertical: space.xxl }}>
             <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
@@ -58,55 +58,55 @@ export default function TwelveWeek() {
             </View>
             <AppText variant="h2" style={{ marginTop: space.lg, textAlign: "center" }}>Start your 12-week journey</AppText>
             <AppText variant="body" style={{ textAlign: "center", marginTop: 6 }}>
-              A coached path: consult, program design, a Week 1 baseline test, 12 weeks of tracked training, and a final test to prove your progress.
+              A coached path: consult, program design, a baseline test, 12 weeks of tracked training, a final test and a final report.
             </AppText>
-            <Button title="Enrol in the 12 Week Program" icon="ribbon" onPress={enroll} loading={enrolling} testID="twelveweek-enroll" style={{ marginTop: space.lg, alignSelf: "stretch" }} />
+            <Button title="Enrol in the 12-Week Program" icon="ribbon" onPress={enroll} loading={enrolling} testID="twelveweek-enroll" style={{ marginTop: space.lg, alignSelf: "stretch" }} />
           </Card>
         </ScrollView>
       </View>
     );
   }
 
-  const pct = Math.round((data.current_week / data.total_weeks) * 100);
-
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="twelveweek-screen">
-      <Header title="12 Week Program" subtitle={data.program || "Your coached journey"} onBack={() => router.back()} />
+      <Header title="12-Week Personalised" subtitle="Coach-led performance program" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}>
-        {/* Progress banner */}
-        <Card style={{ borderColor: colors.brand }} testID="twelveweek-progress">
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" }}>
-            <View>
-              <AppText variant="label">Progression</AppText>
-              <AppText variant="h1" style={{ color: colors.brand }}>Week {data.current_week}<AppText variant="small"> / {data.total_weeks}</AppText></AppText>
+        {/* Current phase banner */}
+        <Card style={{ borderColor: colors.info }} testID="twelveweek-phase">
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
+            <View style={{ flex: 1 }}>
+              <AppText variant="label" style={{ color: colors.info }}>Current phase</AppText>
+              <AppText variant="display" style={{ fontSize: 34, marginTop: 2 }}>{data.phase}</AppText>
+              {data.today_session ? <AppText variant="small">Today&apos;s session: {data.today_session}</AppText> : null}
             </View>
-            <AppText variant="body">{data.stages_done}/{data.stages_total} stages</AppText>
+            {data.checkin_due ? (
+              <View style={{ borderWidth: 1, borderColor: colors.warning, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 }}>
+                <AppText style={{ color: colors.warning, fontFamily: font.displaySemi, fontSize: 10 }}>CHECK-IN DUE</AppText>
+              </View>
+            ) : null}
           </View>
-          <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.panel2, marginTop: space.md, overflow: "hidden" }}>
-            <View style={{ width: `${pct}%`, height: "100%", backgroundColor: colors.brand }} />
-          </View>
+          <ProgressBar value={data.progress_pct} color={colors.info} style={{ marginTop: space.md }} />
         </Card>
 
-        {/* Stage journey */}
-        <AppText variant="label" style={{ marginTop: space.sm }}>Your journey</AppText>
+        {/* Program journey */}
+        <AppText variant="label" style={{ marginTop: space.sm }}>Program journey</AppText>
         {data.stages.map((s: any, i: number) => {
-          const st = STATUS[s.status as keyof typeof STATUS] || STATUS.locked;
+          const st = STATUS[s.status] || STATUS.upcoming;
           const last = i === data.stages.length - 1;
           return (
             <View key={s.key} style={{ flexDirection: "row", gap: 12 }} testID={`stage-${s.key}`}>
               <View style={{ alignItems: "center" }}>
-                <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: s.status === "complete" ? st.color : colors.panel, borderWidth: 1.5, borderColor: st.color, alignItems: "center", justifyContent: "center" }}>
-                  <Ionicons name={st.icon as any} size={s.status === "active" ? 10 : 16} color={s.status === "complete" ? colors.onBrand : st.color} />
+                <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: s.status === "complete" ? colors.success : "transparent", borderWidth: 1.5, borderColor: st.color, alignItems: "center", justifyContent: "center" }}>
+                  {s.status === "complete" ? <Ionicons name="checkmark" size={15} color={colors.onBrand} />
+                    : s.status === "current" ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.info }} /> : null}
                 </View>
                 {!last ? <View style={{ width: 2, flex: 1, backgroundColor: colors.border, marginVertical: 4 }} /> : null}
               </View>
-              <Card style={{ flex: 1, marginBottom: space.xs }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Ionicons name={s.icon} size={16} color={st.color} />
+              <Card style={{ flex: 1, marginBottom: space.xs, paddingVertical: space.md }}>
+                <View style={{ flexDirection: "row", alignItems: "center" }}>
                   <AppText variant="h3" style={{ fontSize: 15, flex: 1 }}>{s.title}</AppText>
-                  <AppText variant="small" style={{ color: st.color, textTransform: "capitalize" }}>{s.status}</AppText>
+                  <AppText variant="small" style={{ color: st.color }}>{st.label}</AppText>
                 </View>
-                <AppText variant="small" style={{ marginTop: 4 }}>{s.detail}</AppText>
                 {s.cta && s.route ? (
                   <Pressable testID={`stage-cta-${s.key}`} onPress={() => router.push(s.route as any)} style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: space.sm }}>
                     <AppText variant="small" style={{ color: colors.brand }}>{s.cta}</AppText>
@@ -127,13 +127,9 @@ export default function TwelveWeek() {
             <AppText variant="h2">Email progress to a parent</AppText>
             <AppText variant="small" style={{ marginTop: 6, marginBottom: space.lg }}>We&apos;ll send a short progress summary. Leave blank to use the guardian email on file.</AppText>
             <TextInput
-              testID="parent-email-input"
-              value={parentEmail}
-              onChangeText={setParentEmail}
-              placeholder="parent@email.com (optional)"
-              placeholderTextColor={colors.faint}
-              autoCapitalize="none"
-              keyboardType="email-address"
+              testID="parent-email-input" value={parentEmail} onChangeText={setParentEmail}
+              placeholder="parent@email.com (optional)" placeholderTextColor={colors.faint}
+              autoCapitalize="none" keyboardType="email-address"
               style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 12, color: colors.onSurface, fontFamily: font.body, fontSize: 15 }}
             />
             {err ? <AppText variant="small" style={{ color: colors.error, marginTop: space.sm }}>{err}</AppText> : null}

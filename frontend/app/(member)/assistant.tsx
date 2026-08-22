@@ -4,25 +4,31 @@ import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "expo-router";
 import { api } from "@/src/api";
-import { AppText, Header } from "@/src/ui";
+import { AppText } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
-const SUGGESTIONS = [
-  "Where am I up to in my 12 week program?",
-  "Help me do my weekly check-in",
-  "Tips to improve my HYROX runs",
+const QUICK = [
+  "How's my program going this week?",
+  "Help me complete my weekly check-in",
+  "I have a recovery question",
   "What should I eat before training?",
+  "Ask about my program",
 ];
 
 export default function Assistant() {
   const [messages, setMessages] = useState<any[]>([]);
+  const [ctx, setCtx] = useState<any>(null);
   const [text, setText] = useState("");
   const [thinking, setThinking] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
 
   const load = useCallback(async () => {
-    try { const d = await api.get("/member/assistant"); setMessages(d.messages || []); setLoaded(true); } catch {}
+    try {
+      const [d, home] = await Promise.all([api.get("/member/assistant"), api.get("/member/home").catch(() => null)]);
+      setMessages(d.messages || []); setLoaded(true);
+      if (home) setCtx({ program: home.program_name, week: home.current_week, total: home.total_weeks });
+    } catch {}
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -49,16 +55,50 @@ export default function Assistant() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="assistant-screen">
-      <Header title="AI Assistant" subtitle="Your 24/7 training helper" />
+      {/* Header */}
+      <View style={{ paddingTop: 56, paddingHorizontal: space.lg, paddingBottom: space.md, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <View style={{ flex: 1 }}>
+            <AppText variant="h2">H360 AI Assistant</AppText>
+            <AppText variant="small">One assistant · program-aware workflows</AppText>
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.success + "22", borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 }}>
+            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: colors.success }} />
+            <AppText style={{ color: colors.success, fontFamily: font.displaySemi, fontSize: 11 }}>ONLINE</AppText>
+          </View>
+        </View>
+        {ctx ? (
+          <View style={{ marginTop: space.md, backgroundColor: colors.panel, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: space.md }} testID="assistant-context">
+            <AppText variant="label" style={{ fontSize: 10 }}>Current context</AppText>
+            <AppText variant="h3" style={{ fontSize: 15, marginTop: 2 }}>{ctx.program}</AppText>
+            <AppText variant="small">Week {ctx.week} of {ctx.total}</AppText>
+          </View>
+        ) : null}
+      </View>
+
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={90}>
         <ScrollView ref={scrollRef} contentContainerStyle={{ padding: space.lg, gap: 10, paddingBottom: space.md, flexGrow: 1 }}>
           {empty ? (
-            <View style={{ alignItems: "center", paddingTop: space.xxl }}>
-              <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name="sparkles" size={30} color={colors.brand} />
+            <View style={{ gap: 8 }}>
+              <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-start" }}>
+                <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center", marginTop: 2 }}>
+                  <Ionicons name="sparkles" size={14} color={colors.brand} />
+                </View>
+                <View style={{ backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, borderBottomLeftRadius: 3, paddingHorizontal: 14, paddingVertical: 10, flexShrink: 1 }}>
+                  <AppText style={{ fontFamily: font.body, fontSize: 14, lineHeight: 20, color: colors.onSurface }}>
+                    Hey! I&apos;m your H360 assistant. I can help with your program, weekly check-in, HYROX, recovery and nutrition. What would you like help with?
+                  </AppText>
+                </View>
               </View>
-              <AppText variant="h2" style={{ marginTop: space.lg, textAlign: "center" }}>Hey, I&apos;m your HYPERFIT360 assistant</AppText>
-              <AppText variant="body" style={{ textAlign: "center", marginTop: 6 }}>Ask me about your 12-week program, weekly check-ins, HYROX, recovery or nutrition.</AppText>
+              <AppText variant="label" style={{ marginTop: space.md }}>Quick actions</AppText>
+              {QUICK.map((q) => (
+                <Pressable key={q} testID={`quick-${q.slice(0, 6)}`} onPress={() => send(q)}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 13 }}>
+                  <Ionicons name="chatbubble-ellipses-outline" size={16} color={colors.brand} />
+                  <AppText variant="body" style={{ flex: 1, color: colors.onSurface }}>{q}</AppText>
+                  <Ionicons name="chevron-forward" size={16} color={colors.faint} />
+                </Pressable>
+              ))}
             </View>
           ) : null}
 
@@ -89,24 +129,13 @@ export default function Assistant() {
           ) : null}
         </ScrollView>
 
-        {empty ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ maxHeight: 46 }} contentContainerStyle={{ gap: 8, paddingHorizontal: space.lg, paddingBottom: 8 }}>
-            {SUGGESTIONS.map((s) => (
-              <Pressable key={s} testID={`suggest-${s.slice(0, 6)}`} onPress={() => send(s)} style={{ borderWidth: 1, borderColor: colors.borderStrong, borderRadius: radius.pill, paddingHorizontal: 14, justifyContent: "center", backgroundColor: colors.panel }}>
-                <AppText variant="small" style={{ color: colors.onSurface }}>{s}</AppText>
-              </Pressable>
-            ))}
-          </ScrollView>
-        ) : null}
-
+        <View style={{ paddingHorizontal: space.md, paddingTop: 4 }}>
+          <AppText variant="small" style={{ fontSize: 10, color: colors.faint, textAlign: "center", marginBottom: 6 }}>AI summaries and escalations are reviewable by coaches/admins.</AppText>
+        </View>
         <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10, padding: space.md, paddingBottom: Platform.OS === "ios" ? 28 : 14, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface }}>
           <TextInput
-            testID="assistant-input"
-            value={text}
-            onChangeText={setText}
-            placeholder="Ask your assistant…"
-            placeholderTextColor={colors.faint}
-            multiline
+            testID="assistant-input" value={text} onChangeText={setText}
+            placeholder="Ask H360 Assistant…" placeholderTextColor={colors.faint} multiline
             style={{ flex: 1, maxHeight: 120, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, paddingHorizontal: 14, paddingVertical: 10, color: colors.onSurface, fontFamily: font.body, fontSize: 15 }}
           />
           <Pressable testID="assistant-send" onPress={() => send()} disabled={!text.trim() || thinking} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: text.trim() && !thinking ? colors.brand : colors.panel2, alignItems: "center", justifyContent: "center" }}>

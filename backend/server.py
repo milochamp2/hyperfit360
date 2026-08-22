@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from pydantic import BaseModel, EmailStr, Field
 from starlette.middleware.cors import CORSMiddleware
+from pymongo import ReturnDocument
 
 from db import db, NO_ID, now_iso, audit, compute_checkin_flags
 from security import (
@@ -15,7 +16,8 @@ from seed import seed
 from content import (
     HYROX_STATIONS, hyrox_target_seconds, fmt_mmss,
     NUTRITION_SECTIONS, DAILY_HABITS, NUTRITION_DISCLAIMER,
-    RECOVERY_MODALITIES, PARTNERS,
+    RECOVERY_MODALITIES, PARTNERS, PARTNER_FILTERS,
+    RECOVERY_ACTIVITIES, READINESS_KEYS, compute_readiness, readiness_band, MEAL_SLOTS,
     CALORIE_LEVELS, NUTRITION_GOALS, macro_targets, find_nutrition_plan, NUTRITION_PLAN_DISCLAIMER,
 )
 
@@ -154,19 +156,34 @@ async def root():
 
 @api.post("/auth/register")
 async def register(body: RegisterIn):
-    if await db.users.find_one({"email": body.email.lower()}):
+    email = body.email.lower()
+    if await db.users.find_one({"email": email}):
         raise HTTPException(409, "Email already registered")
     import uuid
+    # Fresh-start bootstrap: the FIRST account created on an empty database becomes
+    # the admin. Uses an atomic single-document claim (no count-then-insert race).
+    await db.meta.update_one({"_id": "auth_control"}, {"$setOnInsert": {"admin_claimed": False}}, upsert=True)
+    claimed = await db.meta.find_one_and_update(
+        {"_id": "auth_control", "admin_claimed": False},
+        {"$set": {"admin_claimed": True, "claimed_at": now_iso()}},
+        return_document=ReturnDocument.BEFORE)
+    is_first = claimed is not None
+    role = "admin" if is_first else "member"
     uid = "u_" + uuid.uuid4().hex[:12]
     doc = {
-        "id": uid, "email": body.email.lower(), "mobile": body.mobile, "name": body.name,
-        "hashed_password": hash_password(body.password), "role": "member", "disabled": False,
-        "mfa_enabled": False, "onboarded": False, "created_at": now_iso(), "coach_id": "u_coach",
-        "program_id": "prog_8wk", "profile": {}, "app_unlocked": False, "unlocked_programs": [],
+        "id": uid, "email": email, "mobile": body.mobile, "name": body.name,
+        "hashed_password": hash_password(body.password), "role": role, "disabled": False,
+        "mfa_enabled": False, "onboarded": is_first, "created_at": now_iso(), "coach_id": "u_coach",
+        "program_id": "prog_8wk", "profile": {}, "app_unlocked": is_first, "unlocked_programs": [],
         "twelve_week_enrolled": False,
     }
-    await db.users.insert_one(doc)
-    await audit(uid, "member", "register", uid)
+    try:
+        await db.users.insert_one(doc)
+    except Exception:
+        if is_first:  # roll back the admin claim so a later registration can become admin
+            await db.meta.update_one({"_id": "auth_control"}, {"$set": {"admin_claimed": False}})
+        raise HTTPException(409, "Email already registered")
+    await audit(uid, role, "register", uid)
     return {"access_token": make_token(uid), "token_type": "bearer", "user": public_user(doc)}
 
 
@@ -341,6 +358,35 @@ async def member_home(u: dict = Depends(current_user)):
             if e["exercise_id"] == "ex_backsquat":
                 squat_best = max(squat_best, max((s["load"] for s in e["sets"]), default=0))
 
+    # ---- At-a-glance (readiness / nutrition / recovery) ----
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    rec_daily = await db.recovery_daily.find_one({"member_id": u["id"], "date": today_str}, NO_ID)
+    readiness = compute_readiness(rec_daily) if rec_daily else None
+    nut_plan = u.get("nutrition_plan")
+    nut_doc = await db.nutrition_daily.find_one({"member_id": u["id"], "date": today_str}, NO_ID)
+    nut_consumed = sum(((nut_doc.get("meals") if nut_doc else {}) or {}).values())
+    nut_target = nut_plan["calorie"] if nut_plan else None
+    nut_pct = round(nut_consumed / nut_target * 100) if nut_target else None
+    rec_all = await db.recovery_daily.find({"member_id": u["id"]}, NO_ID).to_list(60)
+    from datetime import date as _date, timedelta as _td
+    week_start = _date.today() - _td(days=_date.today().weekday())
+    rec_this_week = sum(1 for r in rec_all if r.get("date", "") >= week_start.strftime("%Y-%m-%d")
+                        and (r.get("activities") or any(r.get(k) is not None for k in READINESS_KEYS)))
+
+    # ---- Latest progress (best recent HYROX station improvement or lift PB) ----
+    latest_progress = None
+    hlogs = await db.hyrox_logs.find({"member_id": u["id"]}, NO_ID).sort("week", 1).to_list(100)
+    if len(hlogs) >= 2:
+        for s in HYROX_STATIONS:
+            pts = [next((x["value"] for x in l["entries"] if x["n"] == s["n"] and x.get("value") is not None), None) for l in hlogs]
+            pts = [p for p in pts if p is not None]
+            if len(pts) >= 2 and pts[0]:
+                change = round((pts[-1] - pts[0]) / pts[0] * 100, 1)
+                if latest_progress is None or abs(change) > abs(latest_progress["change_pct"]):
+                    latest_progress = {"name": s["name"], "value": f'{pts[-1]} {s["unit"]}', "change_pct": change}
+
+    interval = fmt_mmss(hyrox_target_seconds(min(12, current_week)))
+
     return {
         "current_week": current_week, "total_weeks": program["weeks"], "program_name": program["name"],
         "today": {"day": day, "session_id": sched_entry["session_id"], "title": session["title"] if session else "",
@@ -352,6 +398,11 @@ async def member_home(u: dict = Depends(current_user)):
                     "last_reply": last_ci.get("coach_reply") if last_ci else None,
                     "action_item": last_ci.get("action_item") if last_ci else None},
         "snapshot": {"squat_best": squat_best, "total_volume": round(total_vol), "sessions_logged": len(logs)},
+        "glance": {"readiness": readiness, "readiness_band": readiness_band(readiness),
+                   "nutrition_pct": nut_pct, "nutrition_has_plan": bool(nut_plan),
+                   "recovery_this_week": rec_this_week},
+        "interval": interval,
+        "latest_progress": latest_progress,
         "announcements": await db.announcements.find({}, NO_ID).sort("date", -1).to_list(5),
     }
 
@@ -1300,7 +1351,7 @@ async def recovery_log(body: RecoveryIn, u: dict = Depends(current_user)):
 # ============================ Partners drop box ============================
 @api.get("/member/partners")
 async def partners(u: dict = Depends(current_user)):
-    return {"partners": PARTNERS}
+    return {"partners": PARTNERS, "filters": PARTNER_FILTERS}
 
 
 # ============================ 12-Week Program journey ============================
@@ -1310,39 +1361,53 @@ async def twelve_week(u: dict = Depends(current_user)):
     program = await db.programs.find_one({"id": u.get("program_id", "prog_8wk")}, NO_ID)
     logs = await db.workout_logs.find({"member_id": u["id"]}, NO_ID).to_list(500)
     weeks_logged = sorted({l["week"] for l in logs})
-    current_week = min(12, max(weeks_logged) if weeks_logged else 0)
+    raw_cw = max(weeks_logged) if weeks_logged else 0
+    current_week = min(12, max(1, raw_cw)) if enrolled else 0
     assess = await db.assessments.find({"member_id": u["id"]}, NO_ID).to_list(50)
     has_w1 = any(a.get("week") == 1 or a.get("phase") == "week1" for a in assess)
     has_w12 = any(a.get("week") == 12 or a.get("phase") == "week12" for a in assess)
 
-    def stage(key, title, icon, status, detail, cta=None, route=None):
-        return {"key": key, "title": title, "icon": icon, "status": status, "detail": detail, "cta": cta, "route": route}
+    # Banner data (per PDF): current phase, today's session, check-in due
+    phase = "FOUNDATION" if current_week <= 4 else ("BUILD" if current_week <= 8 else "PEAK")
+    today_title = None
+    if program:
+        sched_entry, _day = _today_session(program)
+        s = await db.sessions.find_one({"id": sched_entry["session_id"]}, NO_ID)
+        today_title = s["title"] if s else None
+    ci = await db.checkins.find_one({"member_id": u["id"], "week": current_week}, NO_ID)
+    checkin_due = enrolled and ci is None
+
+    def stage(key, title, status, detail, cta=None, route=None):
+        return {"key": key, "title": title, "status": status, "detail": detail, "cta": cta, "route": route}
 
     if not enrolled:
         stages = []
     else:
         stages = [
-            stage("consult", "Consult", "chatbubbles-outline", "complete",
-                  "Goals, history and screening captured with your coach."),
-            stage("program_design", "Program Design", "construct-outline",
-                  "complete" if program else "active",
+            stage("consult", "Consult", "complete", "Goals, history and screening captured with your coach."),
+            stage("program_design", "Program Design", "complete" if program else "current",
                   f"Your plan: {program['name']}." if program else "Your coach is building your plan."),
-            stage("testing", "Testing (Week 1)", "speedometer-outline",
-                  "complete" if has_w1 else "active",
-                  "Baseline test recorded." if has_w1 else "Book your Week 1 baseline test with your coach."),
-            stage("progression", "12-Week Progression", "trending-up-outline",
-                  "complete" if current_week >= 12 else ("active" if has_w1 else "locked"),
-                  f"Week {current_week} of 12 logged." if current_week else "Start logging your weekly training.",
-                  cta="Log training", route="/(member)/train"),
-            stage("final_test", "Final Test", "trophy-outline",
-                  "complete" if has_w12 else ("active" if current_week >= 12 else "locked"),
-                  "Final test done — view your report!" if has_w12 else "Complete week 12, then retest.",
-                  cta="View report" if has_w12 else None, route="/report" if has_w12 else None),
+            stage("testing", "Testing", "complete" if has_w1 else "current",
+                  "Baseline test recorded." if has_w1 else "Book your Week 1 baseline test."),
+            stage("week_current", f"Week {current_week}", "current", "Current",
+                  cta="Log training", route="/(member)/strength"),
         ]
+        if current_week < 12:
+            stages.append(stage("week_next", f"Week {current_week + 1}", "upcoming", "Upcoming"))
+        stages.append(stage("final_test", "Final Test",
+                            "complete" if has_w12 else "upcoming",
+                            "Final test done." if has_w12 else "Upcoming"))
+        stages.append(stage("final_report", "Final Report",
+                            "complete" if has_w12 else "upcoming",
+                            "View your report!" if has_w12 else "Upcoming",
+                            cta="View report" if has_w12 else None, route="/report" if has_w12 else None))
+
     done = sum(1 for s in stages if s["status"] == "complete")
+    pct = round(current_week / 12 * 100) if enrolled else 0
     return {"enrolled": enrolled, "current_week": current_week, "total_weeks": 12,
+            "phase": phase, "today_session": today_title, "checkin_due": checkin_due,
             "stages": stages, "stages_done": done, "stages_total": len(stages),
-            "program": program["name"] if program else None}
+            "progress_pct": pct, "program": program["name"] if program else None}
 
 
 @api.post("/member/twelve-week/enroll")
@@ -1567,6 +1632,129 @@ async def coach_send(member_id: str, body: MessageIn, u: dict = Depends(require_
     await db.messages.insert_one(doc)
     doc.pop("_id", None)
     return doc
+
+
+# ============================ Programs hub (per PDF) ============================
+@api.get("/member/programs")
+async def member_programs(u: dict = Depends(current_user)):
+    program, logs, current_week = await _program_state(u)
+    weeks = program["weeks"] if program else 8
+    strength_pct = round(min(current_week, weeks) / weeks * 100) if weeks else 0
+
+    hlogs = await db.hyrox_logs.find({"member_id": u["id"]}, NO_ID).to_list(100)
+    hweeks = sorted({l["week"] for l in hlogs})
+    hcur = min(12, (max(hweeks) + 1) if hweeks else 1)
+    hyrox_pct = round(hcur / 12 * 100)
+
+    enrolled = bool(u.get("twelve_week_enrolled"))
+    tw_week = min(12, current_week)
+    tw_pct = round(tw_week / 12 * 100) if enrolled else 0
+
+    is_youth = u.get("role") == "youth_athlete"
+    items = [
+        {"key": "strength", "title": "Strength Lab", "sub": f"Week {current_week} of {weeks}",
+         "pct": strength_pct, "icon": "barbell", "route": "/(member)/strength", "accent": "#60A5FA",
+         "active": len(logs) > 0},
+        {"key": "hyrox", "title": "HYROX", "sub": f"Week {hcur} of 12",
+         "pct": hyrox_pct, "icon": "stopwatch", "route": "/hyrox", "accent": "#22E4E4",
+         "active": len(hlogs) > 0},
+        {"key": "pt", "title": "Personal Training", "sub": "1:1 coach-led program",
+         "pct": 0, "icon": "person", "route": "/(member)/pt", "accent": "#34D399", "active": False},
+        {"key": "twelve", "title": "12-Week Personalised", "sub": (f"Week {tw_week} of 12" if enrolled else "Not enrolled yet"),
+         "pct": tw_pct, "icon": "ribbon", "route": "/(member)/twelve-week", "accent": "#A78BFA",
+         "active": enrolled},
+    ]
+    if is_youth:
+        items.append({"key": "youth", "title": "Youth Athlete", "sub": "12-Week Personalised Program",
+                      "pct": tw_pct, "icon": "flash", "route": "/(member)/youth", "accent": "#38BDF8",
+                      "active": True})
+    active_count = sum(1 for i in items if i["active"])
+    return {"programs": items, "active_count": active_count}
+
+
+# ============================ Recovery daily readiness ============================
+class RecoveryDailyIn(BaseModel):
+    sleep_hours: float | None = None
+    energy: int | None = None
+    soreness: int | None = None
+    stress: int | None = None
+    mood: int | None = None
+    activities: list[str] = []
+    notes: str | None = None
+    date: str | None = None
+
+
+@api.get("/member/recovery/daily")
+async def recovery_daily(u: dict = Depends(current_user)):
+    from datetime import date, timedelta as td
+    today = _today_str()
+    docs = await db.recovery_daily.find({"member_id": u["id"]}, NO_ID).to_list(400)
+    by_date = {d["date"]: d for d in docs}
+    doc = by_date.get(today)
+    metrics = {k: (doc.get(k) if doc else None) for k in READINESS_KEYS}
+    readiness = compute_readiness(doc) if doc else None
+    trend = []
+    for i in range(6, -1, -1):
+        d = (date.today() - td(days=i)).strftime("%Y-%m-%d")
+        dd = by_date.get(d)
+        trend.append({"date": d, "readiness": compute_readiness(dd) if dd else None})
+    return {"activities_catalog": RECOVERY_ACTIVITIES, "date": today, "logged": doc is not None,
+            "metrics": metrics, "readiness": readiness, "band": readiness_band(readiness),
+            "activities": (doc.get("activities") if doc else []) or [],
+            "notes": (doc.get("notes") if doc else "") or "", "trend": trend}
+
+
+@api.post("/member/recovery/daily-log")
+async def recovery_daily_log(body: RecoveryDailyIn, u: dict = Depends(current_user)):
+    day = body.date or _today_str()
+    doc = {"member_id": u["id"], "date": day, "sleep_hours": body.sleep_hours,
+           "energy": body.energy, "soreness": body.soreness, "stress": body.stress,
+           "mood": body.mood, "activities": body.activities or [],
+           "notes": (body.notes or "").strip(), "updated_at": now_iso()}
+    await db.recovery_daily.replace_one({"member_id": u["id"], "date": day}, doc, upsert=True)
+    return {"ok": True, "readiness": compute_readiness(doc), "date": day}
+
+
+# ============================ Nutrition daily meal logging ============================
+class MealLogIn(BaseModel):
+    slot: str
+    kcal: int
+
+
+@api.get("/member/nutrition/today")
+async def nutrition_today(u: dict = Depends(current_user)):
+    today = _today_str()
+    plan = u.get("nutrition_plan")
+    doc = await db.nutrition_daily.find_one({"member_id": u["id"], "date": today}, NO_ID)
+    logged = (doc.get("meals") if doc else {}) or {}
+    consumed = sum(logged.values())
+    target = plan["calorie"] if plan else None
+    macros = plan.get("macros") if plan else None
+    consumed_macros = None
+    if plan and macros and target:
+        ratio = consumed / target if target else 0
+        consumed_macros = {"protein_g": round(macros["protein_g"] * ratio),
+                           "carbs_g": round(macros["carbs_g"] * ratio),
+                           "fat_g": round(macros["fat_g"] * ratio)}
+    meals = [{**s, "kcal": logged.get(s["key"], 0), "logged": s["key"] in logged} for s in MEAL_SLOTS]
+    return {"has_plan": bool(plan), "plan": plan, "target": target, "consumed": consumed,
+            "remaining": (target - consumed) if target else None, "macros": macros,
+            "consumed_macros": consumed_macros, "meals": meals, "date": today,
+            "disclaimer": NUTRITION_PLAN_DISCLAIMER}
+
+
+@api.post("/member/nutrition/log-meal")
+async def nutrition_log_meal(body: MealLogIn, u: dict = Depends(current_user)):
+    if body.slot not in {s["key"] for s in MEAL_SLOTS}:
+        raise HTTPException(400, "Invalid meal slot")
+    day = _today_str()
+    doc = await db.nutrition_daily.find_one({"member_id": u["id"], "date": day}, NO_ID)
+    meals = (doc.get("meals") if doc else {}) or {}
+    meals[body.slot] = max(0, int(body.kcal or 0))
+    await db.nutrition_daily.replace_one({"member_id": u["id"], "date": day},
+                                         {"member_id": u["id"], "date": day, "meals": meals,
+                                          "updated_at": now_iso()}, upsert=True)
+    return {"ok": True, "consumed": sum(meals.values())}
 
 
 # ============================ App wiring ============================

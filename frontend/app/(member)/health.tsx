@@ -1,17 +1,17 @@
 import { useCallback, useState } from "react";
-import { View, ScrollView, Pressable } from "react-native";
+import { View, ScrollView } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import { api } from "@/src/api";
 import { AppText, Header, Card } from "@/src/ui";
-import { colors, space, radius, font } from "@/src/theme";
+import { colors, space, radius } from "@/src/theme";
 
-function HubCard({ icon, title, subtitle, stat, onPress, testID }: any) {
+function HubCard({ icon, accent, title, subtitle, stat, onPress, testID }: any) {
   return (
     <Card onPress={onPress} testID={testID}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-        <View style={{ width: 52, height: 52, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
-          <Ionicons name={icon} size={26} color={colors.brand} />
+        <View style={{ width: 52, height: 52, borderRadius: radius.md, backgroundColor: accent + "22", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: accent + "55" }}>
+          <Ionicons name={icon} size={26} color={accent} />
         </View>
         <View style={{ flex: 1 }}>
           <AppText variant="h3">{title}</AppText>
@@ -19,7 +19,7 @@ function HubCard({ icon, title, subtitle, stat, onPress, testID }: any) {
         </View>
         {stat ? (
           <View style={{ alignItems: "flex-end" }}>
-            <AppText variant="h3" style={{ color: colors.brand }}>{stat.value}</AppText>
+            <AppText variant="h3" style={{ color: accent }}>{stat.value}</AppText>
             <AppText variant="small" style={{ fontSize: 10, color: colors.faint }}>{stat.label}</AppText>
           </View>
         ) : <Feather name="chevron-right" size={20} color={colors.faint} />}
@@ -35,7 +35,7 @@ export default function Health() {
 
   const load = useCallback(async () => {
     try {
-      const [n, r] = await Promise.all([api.get("/member/nutrition"), api.get("/member/recovery")]);
+      const [n, r] = await Promise.all([api.get("/member/nutrition/today"), api.get("/member/recovery/daily")]);
       setNut(n); setRec(r);
     } catch {}
   }, []);
@@ -43,27 +43,24 @@ export default function Health() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="health-screen">
-      <Header title="Health & Fitness" subtitle="Fuel · recover · thrive" />
+      <Header title="Health" subtitle="Fuel · recover · thrive" />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}>
         <HubCard
-          testID="health-nutrition"
-          icon="nutrition"
+          testID="health-nutrition" icon="nutrition" accent="#34D399"
           title="Nutrition"
-          subtitle="Meal guidance & daily habits"
-          stat={nut ? { value: `${nut.completed}/${nut.total}`, label: "habits today" } : null}
+          subtitle={nut?.has_plan ? nut.plan.plan_name : "Calories, macros & meals"}
+          stat={nut?.has_plan ? { value: `${nut.consumed}`, label: `of ${nut.target}` } : null}
           onPress={() => router.push("/(member)/nutrition")}
         />
         <HubCard
-          testID="health-recovery"
-          icon="water"
+          testID="health-recovery" icon="pulse" accent="#38BDF8"
           title="Recovery"
-          subtitle="Baths, sauna & recovery boots"
-          stat={rec ? { value: `${rec.week_total}m`, label: "this week" } : null}
+          subtitle="Readiness & recovery work"
+          stat={rec?.readiness != null ? { value: rec.readiness, label: rec.band } : null}
           onPress={() => router.push("/(member)/recovery")}
         />
         <HubCard
-          testID="health-partners"
-          icon="storefront"
+          testID="health-partners" icon="storefront" accent="#F472B6"
           title="Partners"
           subtitle="Osteo, Nutrition Warehouse & more"
           onPress={() => router.push("/(member)/partners")}

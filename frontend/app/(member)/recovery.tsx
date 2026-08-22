@@ -4,40 +4,60 @@ import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { api } from "@/src/api";
-import { AppText, Header, Card, Button, Loading } from "@/src/ui";
+import { AppText, Header, Card, Button, Ring, Rating, Loading } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
-const STEP = 3;
+function fmtSleep(h: number) {
+  if (!h) return "—";
+  const hh = Math.floor(h);
+  const mm = Math.round((h - hh) * 60);
+  return `${hh}h ${String(mm).padStart(2, "0")}m`;
+}
+const DOW = ["S", "M", "T", "W", "T", "F", "S"];
 
 export default function Recovery() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
-  const [vals, setVals] = useState<Record<string, number>>({});
+  const [m, setM] = useState<any>({ sleep_hours: 8, energy: 3, soreness: 2, stress: 2, mood: 4 });
+  const [acts, setActs] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const d = await api.get("/member/recovery");
+      const d = await api.get("/member/recovery/daily");
       setData(d);
-      const v: Record<string, number> = {};
-      d.modalities.forEach((m: any) => { v[m.key] = m.minutes || 0; });
-      setVals(v);
+      const mm = d.metrics || {};
+      setM({
+        sleep_hours: mm.sleep_hours ?? 8, energy: mm.energy ?? 3,
+        soreness: mm.soreness ?? 2, stress: mm.stress ?? 2, mood: mm.mood ?? 4,
+      });
+      setActs(d.activities || []);
       setNotes(d.notes || "");
     } catch {}
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  const bump = (key: string, delta: number) => {
+  const toggleAct = (k: string) => {
     if (Platform.OS !== "web") Haptics.selectionAsync().catch(() => {});
-    setVals((v) => ({ ...v, [key]: Math.max(0, (v[key] || 0) + delta) }));
+    setActs((a) => a.includes(k) ? a.filter((x) => x !== k) : [...a, k]);
   };
+  const bumpSleep = (d: number) => setM((cur: any) => ({ ...cur, sleep_hours: Math.max(0, Math.min(14, +(cur.sleep_hours + d).toFixed(1))) }));
+
+  const readiness = (() => {
+    const sleep = Math.min((m.sleep_hours || 0) / 8, 1) * 100;
+    const energy = (m.energy || 0) / 5 * 100;
+    const mood = (m.mood || 0) / 5 * 100;
+    const sore = (6 - (m.soreness || 3)) / 5 * 100;
+    const stress = (6 - (m.stress || 3)) / 5 * 100;
+    return Math.round((sleep + energy + mood + sore + stress) / 5);
+  })();
 
   const save = async () => {
     setSaving(true); setSaved(false);
     try {
-      await api.post("/member/recovery/log", { entries: vals, notes });
+      await api.post("/member/recovery/daily-log", { ...m, activities: acts, notes });
       if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setSaved(true);
       await load();
@@ -46,89 +66,104 @@ export default function Recovery() {
   };
 
   if (!data) return <Loading testID="recovery-loading" />;
-  const total = Object.values(vals).reduce((a, b) => a + (b || 0), 0);
+  const maxTrend = Math.max(100, ...data.trend.map((t: any) => t.readiness || 0));
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="recovery-screen">
-      <Header title="Recovery" subtitle="1 session per week" onBack={() => router.back()} />
+      <Header title="Recovery" subtitle="Track readiness and recovery work" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 130 }}>
-        <Card style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderColor: data.this_week_done ? colors.success : colors.border }} testID="recovery-summary">
-          <View>
-            <AppText variant="label">This week</AppText>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 }}>
-              <Ionicons name={data.this_week_done ? "checkmark-circle" : "ellipse-outline"} size={20} color={data.this_week_done ? colors.success : colors.faint} />
-              <AppText variant="h3">{data.this_week_done ? "Session logged" : "Not logged yet"}</AppText>
-            </View>
-          </View>
-          <View style={{ alignItems: "flex-end" }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: colors.brandDim, paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.pill }}>
-              <Ionicons name="flame" size={15} color={colors.brand} />
-              <AppText style={{ color: colors.brand, fontFamily: font.displaySemi }}>{data.streak} wk streak</AppText>
-            </View>
-            <AppText variant="small" style={{ fontSize: 10, marginTop: 4 }}>{data.weeks_completed} weeks total</AppText>
+        {/* Readiness */}
+        <Card style={{ flexDirection: "row", alignItems: "center", gap: space.lg }} testID="recovery-readiness">
+          <Ring value={readiness} max={100} size={92} label={`${readiness}`} sublabel="readiness" />
+          <View style={{ flex: 1 }}>
+            <AppText variant="label">Today&apos;s readiness</AppText>
+            <AppText variant="h2" style={{ color: readiness >= 65 ? colors.success : colors.warning, marginTop: 2 }}>
+              {readiness >= 80 ? "Great" : readiness >= 65 ? "Good" : readiness >= 45 ? "Fair" : "Low"}
+            </AppText>
+            <AppText variant="small" style={{ marginTop: 4 }}>Based on your sleep, energy, soreness, stress and mood.</AppText>
           </View>
         </Card>
 
-        <AppText variant="label" style={{ marginTop: space.sm }}>Log your session · {total} min</AppText>
-        {data.modalities.map((m: any) => {
-          const val = vals[m.key] || 0;
-          const active = val > 0;
-          return (
-            <Card key={m.key} testID={`recovery-${m.key}`} style={active ? { borderColor: m.accent } : undefined}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                <View style={{ width: 44, height: 44, borderRadius: radius.md, backgroundColor: colors.panel2, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: active ? m.accent : colors.border }}>
-                  <Ionicons name={m.icon} size={22} color={active ? m.accent : colors.subtle} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <AppText variant="h3" style={{ fontSize: 16 }}>{m.name}</AppText>
-                  <AppText variant="small">{m.hint}</AppText>
-                </View>
-                {active ? <Feather name="check-circle" size={18} color={m.accent} /> : null}
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: space.md }}>
-                <Pressable testID={`recovery-minus-${m.key}`} onPress={() => bump(m.key, -STEP)} disabled={val === 0} style={{ width: 46, height: 46, borderRadius: 23, borderWidth: 1, borderColor: colors.borderStrong, alignItems: "center", justifyContent: "center", opacity: val === 0 ? 0.4 : 1 }}>
-                  <Feather name="minus" size={20} color={colors.onSurface} />
-                </Pressable>
-                <View style={{ alignItems: "center" }}>
-                  <AppText style={{ fontFamily: font.display, fontSize: 30, color: active ? colors.onSurface : colors.faint }}>{val}</AppText>
-                  <AppText variant="small" style={{ fontSize: 10, marginTop: -2 }}>minutes</AppText>
-                </View>
-                <Pressable testID={`recovery-plus-${m.key}`} onPress={() => bump(m.key, STEP)} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: colors.brand, alignItems: "center", justifyContent: "center" }}>
-                  <Feather name="plus" size={20} color={colors.onBrand} />
-                </Pressable>
-              </View>
-            </Card>
-          );
-        })}
+        {/* Metrics */}
+        <Card>
+          <AppText variant="label" style={{ marginBottom: space.md }}>How are you feeling?</AppText>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: space.md }}>
+            <AppText variant="body" style={{ color: colors.onSurface }}>Sleep</AppText>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+              <Pressable testID="sleep-minus" onPress={() => bumpSleep(-0.5)} style={{ width: 38, height: 38, borderRadius: 19, borderWidth: 1, borderColor: colors.borderStrong, alignItems: "center", justifyContent: "center" }}>
+                <Feather name="minus" size={16} color={colors.onSurface} />
+              </Pressable>
+              <AppText style={{ fontFamily: font.displaySemi, fontSize: 16, color: colors.onSurface, width: 72, textAlign: "center" }}>{fmtSleep(m.sleep_hours)}</AppText>
+              <Pressable testID="sleep-plus" onPress={() => bumpSleep(0.5)} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: colors.brand, alignItems: "center", justifyContent: "center" }}>
+                <Feather name="plus" size={16} color={colors.onBrand} />
+              </Pressable>
+            </View>
+          </View>
+          {[
+            { k: "energy", label: "Energy" },
+            { k: "soreness", label: "Soreness" },
+            { k: "stress", label: "Stress" },
+            { k: "mood", label: "Mood" },
+          ].map((row) => (
+            <View key={row.k} style={{ marginBottom: space.md }}>
+              <AppText variant="body" style={{ color: colors.onSurface, marginBottom: 8 }}>{row.label}</AppText>
+              <Rating value={m[row.k]} onChange={(v: number) => setM((cur: any) => ({ ...cur, [row.k]: v }))} testID={`rec-${row.k}`} />
+            </View>
+          ))}
+        </Card>
 
+        {/* Activities */}
+        <Card>
+          <AppText variant="label" style={{ marginBottom: space.md }}>Recovery tools used</AppText>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+            {data.activities_catalog.map((a: any) => {
+              const on = acts.includes(a.key);
+              return (
+                <Pressable key={a.key} testID={`rec-act-${a.key}`} onPress={() => toggleAct(a.key)}
+                  style={{ width: "31%", alignItems: "center", paddingVertical: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: on ? a.accent : colors.border, backgroundColor: on ? a.accent + "22" : colors.panel2, gap: 6 }}>
+                  <Ionicons name={a.icon} size={22} color={on ? a.accent : colors.subtle} />
+                  <AppText variant="small" style={{ color: on ? colors.onSurface : colors.subtle, textAlign: "center", fontSize: 11 }}>{a.name}</AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Card>
+
+        {/* Notes */}
         <Card>
           <AppText variant="label" style={{ marginBottom: 8 }}>Notes (optional)</AppText>
           <TextInput
-            testID="recovery-notes"
-            value={notes}
-            onChangeText={setNotes}
-            placeholder="How did it feel? Contrast rounds, temp, etc."
-            placeholderTextColor={colors.faint}
-            multiline
-            style={{ minHeight: 60, color: colors.onSurface, fontFamily: font.body, fontSize: 14, textAlignVertical: "top" }}
+            testID="recovery-notes" value={notes} onChangeText={setNotes}
+            placeholder="Anything about how you feel today…" placeholderTextColor={colors.faint}
+            multiline style={{ minHeight: 54, color: colors.onSurface, fontFamily: font.body, fontSize: 14, textAlignVertical: "top" }}
           />
         </Card>
 
-        {data.recent?.length ? (
-          <>
-            <AppText variant="label" style={{ marginTop: space.sm }}>Recent weeks</AppText>
-            {data.recent.map((r: any) => (
-              <Card key={r.week} testID={`recovery-recent-${r.week}`} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: space.md }}>
-                <AppText variant="body" style={{ color: colors.onSurface }}>{r.week.replace("-W", " · Week ")}</AppText>
-                <AppText variant="body" style={{ color: colors.brand, fontFamily: font.displaySemi }}>{r.total} min</AppText>
-              </Card>
-            ))}
-          </>
-        ) : null}
+        {/* Trend */}
+        <Card testID="recovery-trend">
+          <AppText variant="label" style={{ marginBottom: space.md }}>7-day readiness trend</AppText>
+          <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", height: 90 }}>
+            {data.trend.map((t: any, i: number) => {
+              const h = t.readiness ? Math.max(6, (t.readiness / maxTrend) * 80) : 4;
+              const d = new Date(t.date);
+              return (
+                <View key={i} style={{ alignItems: "center", flex: 1, gap: 6 }}>
+                  <AppText variant="small" style={{ fontSize: 9, color: t.readiness ? colors.brand : colors.faint }}>{t.readiness ?? ""}</AppText>
+                  <View style={{ width: 14, height: h, borderRadius: 7, backgroundColor: t.readiness ? colors.brand : colors.panel2 }} />
+                  <AppText variant="small" style={{ fontSize: 10, color: colors.faint }}>{DOW[d.getDay()]}</AppText>
+                </View>
+              );
+            })}
+          </View>
+        </Card>
+
+        <AppText variant="small" style={{ color: colors.faint, paddingHorizontal: 4 }}>
+          Recovery tracking is supportive guidance — not a medical diagnosis.
+        </AppText>
       </ScrollView>
 
       <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: space.lg, paddingBottom: Platform.OS === "ios" ? 30 : 16, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface }}>
-        <Button title={saved ? "Saved ✓" : "Save This Week's Session"} icon={saved ? "check" : "save"} onPress={save} loading={saving} testID="recovery-save" />
+        <Button title={saved ? "Saved ✓" : "Log Recovery"} icon={saved ? "check" : "save"} onPress={save} loading={saving} testID="recovery-save" />
       </View>
     </View>
   );

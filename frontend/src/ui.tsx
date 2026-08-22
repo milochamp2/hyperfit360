@@ -190,6 +190,16 @@ export function Ring({ value, max, size = 72, label, sublabel }: any) {
   );
 }
 
+// ---------------- Progress bar ----------------
+export function ProgressBar({ value, color, height = 8, track, style }: any) {
+  const pct = Math.max(0, Math.min(100, value || 0));
+  return (
+    <View style={[{ height, borderRadius: height / 2, backgroundColor: track || colors.panel2, overflow: "hidden" }, style]}>
+      <View style={{ width: `${pct}%`, height: "100%", backgroundColor: color || colors.brand, borderRadius: height / 2 }} />
+    </View>
+  );
+}
+
 // ---------------- Stat ----------------
 export function Stat({ label, value, unit, accent }: any) {
   return (

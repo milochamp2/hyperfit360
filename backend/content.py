@@ -145,15 +145,76 @@ RECOVERY_MODALITIES = [
 
 # ---- Partners drop box --------------------------------------------------
 # Directory of HYPERFIT360 partners. Detailed info/links to be provided later.
+# ---- Recovery daily readiness (per PDF) ---------------------------------
+RECOVERY_ACTIVITIES = [
+    {"key": "cold_plunge", "name": "Cold Plunge", "icon": "snow-outline", "accent": "#38BDF8"},
+    {"key": "sauna", "name": "Sauna", "icon": "bonfire-outline", "accent": "#F87171"},
+    {"key": "mobility", "name": "Mobility", "icon": "body-outline", "accent": "#A3E635"},
+    {"key": "hot_plunge", "name": "Hot Plunge", "icon": "flame-outline", "accent": "#FB923C"},
+    {"key": "recovery_boots", "name": "Recovery Boots", "icon": "walk-outline", "accent": "#22E4E4"},
+    {"key": "rest_day", "name": "Rest Day", "icon": "moon-outline", "accent": "#9AA5B1"},
+]
+
+READINESS_KEYS = ("sleep_hours", "energy", "soreness", "stress", "mood")
+
+
+def compute_readiness(m: dict):
+    """Readiness 0-100 from sleep_hours + energy/soreness/stress/mood (1-5)."""
+    if not m:
+        return None
+    have = [m.get(k) for k in READINESS_KEYS if m.get(k) is not None]
+    if not have:
+        return None
+    sleep = min((m.get("sleep_hours") or 0) / 8.0, 1.0) * 100
+    energy = (m.get("energy") or 0) / 5 * 100
+    mood = (m.get("mood") or 0) / 5 * 100
+    soreness = (6 - (m.get("soreness") or 3)) / 5 * 100  # lower soreness = better
+    stress = (6 - (m.get("stress") or 3)) / 5 * 100       # lower stress = better
+    vals = [sleep, energy, mood, soreness, stress]
+    return round(sum(vals) / len(vals))
+
+
+def readiness_band(score):
+    if score is None:
+        return "—"
+    if score >= 80:
+        return "Great"
+    if score >= 65:
+        return "Good"
+    if score >= 45:
+        return "Fair"
+    return "Low"
+
+
+# ---- Meal slots for daily nutrition logging ----------------------------
+MEAL_SLOTS = [
+    {"key": "breakfast", "name": "Breakfast", "icon": "cafe-outline"},
+    {"key": "lunch", "name": "Lunch", "icon": "restaurant-outline"},
+    {"key": "dinner", "name": "Dinner", "icon": "moon-outline"},
+    {"key": "snacks", "name": "Snacks", "icon": "nutrition-outline"},
+]
+
+
+# ---- Partners drop box --------------------------------------------------
+# Directory of HYPERFIT360 partners. Detailed info/links to be provided later.
 PARTNERS = [
-    {"id": "osteo", "name": "Osteo", "category": "Osteopathy & Bodywork",
+    {"id": "osteo", "name": "Mitcham Osteopathy", "category": "Osteopathy & Bodywork", "filter": "osteo",
+     "offer": "Member priority appointments",
      "blurb": "Hands-on assessment and treatment to keep you moving well and training pain-free.",
      "icon": "body-outline", "accent": "#22E4E4", "action": "Details coming soon", "link": None},
-    {"id": "nutrition_warehouse", "name": "Nutrition Warehouse", "category": "Supplements & Nutrition",
+    {"id": "nutrition_warehouse", "name": "Nutrition Warehouse", "category": "Supplements & Nutrition", "filter": "nutrition",
+     "offer": "Hyperfit member offer",
      "blurb": "Member offers on supplements, protein and everyday nutrition to support your goals.",
      "icon": "cart-outline", "accent": "#A3E635", "action": "Details coming soon", "link": None},
-    {"id": "health_fitness", "name": "Health & Fitness", "category": "Partner Services",
-     "blurb": "More HYPERFIT360 partner services and member benefits — added soon.",
+    {"id": "mitcham_physio", "name": "Mitcham Physio", "category": "Physiotherapy", "filter": "physio",
+     "offer": "Sports injury & rehab",
+     "blurb": "Sports injury assessment and rehab to get you back to full training safely.",
      "icon": "fitness-outline", "accent": "#F472B6", "action": "Details coming soon", "link": None},
+    {"id": "recovery_hub", "name": "Recovery Hub", "category": "Recovery", "filter": "recovery",
+     "offer": "Cold plunge · sauna · boots",
+     "blurb": "Dedicated recovery facilities — cold plunge, sauna and compression boots.",
+     "icon": "snow-outline", "accent": "#38BDF8", "action": "Details coming soon", "link": None},
 ]
+
+PARTNER_FILTERS = ["all", "osteo", "nutrition", "physio", "recovery"]
 

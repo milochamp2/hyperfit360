@@ -5,7 +5,7 @@ from db import db, now_iso, compute_checkin_flags
 from security import hash_password
 from content import HYROX_STATIONS
 
-SEED_VERSION = 7
+SEED_VERSION = 8
 
 
 def iso_days_ago(d: int) -> str:
@@ -138,28 +138,23 @@ async def seed():
         return base
 
     users = [
-        mk("u_admin", "admin@hyperfit.com.au", "Jarrod Bayliss", "admin", pw="Hyperfit#Admin1", mfa=False),
-        mk("u_coach", "coach@hyperfit.com.au", "Ella Bayliss", "coach", pw="Hyperfit#Coach1", mfa=False),
-        mk("u_member", "member@hyperfit.com.au", "Sam Carter", "member", pw="Hyperfit#Member1",
-           coach_id="u_coach", pathway="plan_earlybird", program_id="prog_8wk", twelve_week_enrolled=True,
-           profile={"dob": "1994-03-11", "goals": ["strength", "consistency"], "injuries": "None",
-                    "preferred_days": ["Tuesday", "Thursday"], "emergency_contact": {"name": "Jess Carter", "phone": "+61400111222"}}),
-        mk("u_jordan", "jordan@example.com", "Jordan Blake", "member", coach_id="u_coach",
-           pathway="plan_earlybird", program_id="prog_8wk", twelve_week_enrolled=True),
-        mk("u_mia", "mia@example.com", "Mia Nguyen", "member", coach_id="u_coach",
-           pathway="plan_allaccess", program_id="prog_8wk", twelve_week_enrolled=True),
-        mk("u_liam", "liam@example.com", "Liam Foster", "member", coach_id="u_coach",
-           pathway="plan_earlybird", program_id="prog_8wk"),
-        mk("u_sophie", "sophie@example.com", "Sophie Reid", "member", coach_id="u_coach",
-           pathway="plan_earlybird", program_id="prog_8wk"),
-        mk("u_noah", "noah@example.com", "Noah Walker", "youth_athlete", coach_id="u_coach",
-           pathway="plan_youth", program_id="prog_8wk", guardian_id="u_guardian",
-           profile={"dob": "2008-07-02", "sport": "AFL", "position": "Midfield"}),
-        mk("u_guardian", "guardian@example.com", "Rebecca Walker", "guardian", youth_id="u_noah"),
-        mk("u_ava", "ava@example.com", "Ava Thompson", "member", coach_id="u_coach",
-           pathway="plan_pt", program_id="prog_pt_ava"),
+        mk("u_admin", "admin@hyperfit.com.au", "Hyperfit Admin", "admin", pw="Hyperfit9#", mfa=False),
     ]
     await db.users.insert_many(users)
+
+    # HYROX simulation program (stations from content.py; open to all members)
+    await db.programs.insert_one({
+        "id": "prog_hyrox", "name": "HYROX Simulation", "type": "hyrox", "weeks": 12,
+        "coach_id": "u_admin", "member_id": None, "active": True, "open_to_all": True,
+        "description": "15-station HYROX simulation. Week 1 = 3:00 at every station, +10s each week, Week 12 = 4:50.",
+        "stations": HYROX_STATIONS,
+    })
+
+    # Go-live: no demo members, activity, messages, reports or access codes.
+    # Members self-register and unlock with an admin-generated access code.
+    await db.meta.update_one({"_id": "seed"}, {"$set": {"version": SEED_VERSION, "at": now_iso()}}, upsert=True)
+    return
+    # ---- demo data below intentionally skipped for launch (unreachable) ----
 
     # A tailored 12-week PT program for Ava
     await db.programs.insert_one({"id": "prog_pt_ava", "name": "Ava \u2013 12-Week Tailored", "type": "pt",

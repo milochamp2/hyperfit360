@@ -94,13 +94,52 @@ export default function Hyrox() {
           </ScrollView>
 
           <KeyboardAwareScrollView bottomOffset={90} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.sm, paddingBottom: 130 }}>
-            <Card style={{ borderColor: colors.brand, flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <Ionicons name="timer-outline" size={26} color={colors.brand} />
-              <View style={{ flex: 1 }}>
-                <AppText variant="label">Week {week} target</AppText>
-                <AppText variant="h2" style={{ color: colors.brand }}>{data.target} <AppText variant="small">at every station</AppText></AppText>
+            {/* Current work interval */}
+            <Card style={{ borderColor: colors.brand }} testID="hyrox-interval">
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
+                <View>
+                  <AppText variant="label">Current work interval</AppText>
+                  <AppText style={{ fontFamily: font.display, fontSize: 48, color: colors.brand, marginTop: 2 }}>{data.target}</AppText>
+                  <AppText variant="small">Applies to all 8 runs + 7 stations</AppText>
+                </View>
+                {week < 12 ? (
+                  <View style={{ alignItems: "flex-end" }}>
+                    <AppText variant="label" style={{ fontSize: 10 }}>Next week</AppText>
+                    <AppText variant="h2" style={{ color: colors.subtle }}>{`${Math.floor((180 + week * 10) / 60)}:${String((180 + week * 10) % 60).padStart(2, "0")}`}</AppText>
+                  </View>
+                ) : null}
               </View>
             </Card>
+
+            {/* Weekly progression grid */}
+            <Card testID="hyrox-progression">
+              <AppText variant="label" style={{ marginBottom: space.md }}>Weekly progression</AppText>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                {weeks.map((w) => {
+                  const active = w === week;
+                  const secs = 180 + (w - 1) * 10;
+                  const t = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+                  return (
+                    <Pressable key={w} testID={`hyrox-grid-${w}`} onPress={() => load(w)} style={{ width: "22.6%", paddingVertical: 8, borderRadius: radius.md, alignItems: "center", backgroundColor: active ? colors.brand : colors.panel2, borderWidth: 1, borderColor: active ? colors.brand : colors.border }}>
+                      <AppText style={{ fontFamily: font.displayMed, fontSize: 11, color: active ? colors.onBrand : colors.faint }}>W{w}</AppText>
+                      <AppText style={{ fontFamily: font.displaySemi, fontSize: 13, color: active ? colors.onBrand : colors.muted }}>{t}</AppText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Card>
+
+            {/* Session order */}
+            <Card testID="hyrox-order">
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: space.sm }}>
+                <AppText variant="label">Session order</AppText>
+                <AppText variant="small" style={{ color: colors.brand }}>{data.stations.length} activities</AppText>
+              </View>
+              <AppText variant="body">{data.stations.map((s: any) => s.name).join("  →  ")}</AppText>
+              <AppText variant="small" style={{ color: colors.faint, marginTop: space.sm }}>Sled: 100kg · Sandbag 20kg · Farmers 24/16kg · Wall balls 6/4kg</AppText>
+            </Card>
+
+            <AppText variant="label" style={{ marginTop: space.sm }}>Log your week {week} results</AppText>
 
             {data.stations.map((s: any) => (
               <Card key={s.n} testID={`hyrox-station-${s.n}`}>

@@ -81,3 +81,22 @@ User direction: "main purpose is tracking program progress." Membership removed;
 - Selecting a plan saves it as the member's active nutrition plan (switchable), surfaced on the Nutrition screen.
 - All plans shown as drafts pending Accredited Practising Dietitian (APD) review (disclaimer).
 - Verified: 13/13 backend tests + all frontend flows (testing agent iter 6).
+
+## MAJOR RESTRUCTURE — PDF-driven 5-tab shell (HYPERFIT360 Final App Build Structure, June 2026)
+User provided HYPERFIT360_Final_App_Build_Structure.pdf + H360_UI_Layouts_PDF.pdf and approved "full structure of layout and everything in PDF". Rebuilt member app to the PDF's 5-tab shell.
+- **Member tabs now: HOME · PROGRAMS · HEALTH · H360 AI · PROFILE** (`(member)/_layout.tsx`). All other screens are hidden stack/tab routes (href:null).
+- **HOME** (`index.tsx`): greeting+date, Today card (program·week + work interval + Start Session + weekly ring), At-a-glance (Readiness/Nutrition/Recovery), Quick Actions grid (Strength Lab/Nutrition/Recovery/Message Coach), check-in/coach-update, Latest Progress, weekly consistency. Driven by extended `GET /api/member/home` (added `glance`, `interval`, `latest_progress`).
+- **PROGRAMS** (`programs.tsx` via new `GET /api/member/programs`): active pathway cards w/ progress bars — Strength Lab, HYROX, Personal Training, 12-Week Personalised (+ Youth Athlete for youth role); "N ACTIVE" badge.
+- **Strength Lab** (`strength.tsx`, new): today's pods list + Start Session → `/session/[id]` (reuses existing pod logger).
+- **Youth Athlete** (`youth.tsx`, new): current focus, weekly stats, weekly check-in CTA, coach/guardian update + parent email.
+- **HYROX** (`hyrox.tsx`): rebuilt log header to PDF — Current Work Interval (big) + Next Week, Weekly Progression grid W1–W12 (3:00→4:50), Session Order (15 activities), keeps per-station logging + progress tab.
+- **HEALTH** (`health.tsx`): hub with Nutrition/Recovery/Partners cards + live summaries.
+- **Nutrition** (`nutrition.tsx`): Today-first — calorie ring, macro bars, meal slots (Breakfast/Lunch/Dinner/Snacks) with ADD/LOGGED modal logging. New `GET /api/member/nutrition/today` + `POST /api/member/nutrition/log-meal` (collection `nutrition_daily`; macros consumed estimated from consumed kcal × plan split). Plan selection secondary.
+- **Recovery** (`recovery.tsx`): readiness model — sleep stepper + energy/soreness/stress/mood 1-5 + recovery activities (cold/hot plunge, sauna, mobility, boots, rest day) + 7-day readiness trend. New `GET /api/member/recovery/daily` + `POST /api/member/recovery/daily-log` (collection `recovery_daily`; `compute_readiness()` in content.py). Old weekly recovery endpoints left dormant.
+- **Partners** (`partners.tsx`): APPROVED badge + filter chips (ALL/OSTEO/NUTRITION/PHYSIO/RECOVERY); PARTNERS catalog expanded in content.py.
+- **H360 AI** (`assistant.tsx`): renamed/rebuilt — ONLINE badge, Current Context card, Quick Actions, chat (Claude Sonnet 4.6 via Emergent key). Footer: reviewable by coaches/admins.
+- **PROFILE & Settings** (`profile.tsx`): grouped expandable rows (Personal Info, Health & Limitations, Notifications, Connected Apps, Privacy & Consent, Guardian [youth], Help & Support, About) + Sign Out.
+- UI kit: added `ProgressBar` to `src/ui.tsx`.
+- Test member created for QA (live DB): testmember@hyperfit.com.au / Test1234# (script `backend/make_test_member.py`).
+- Verified: 17/17 new backend pytest + all 5-tab frontend flows (testing agent iter 7). Kept email/password + QR auth (no social login).
+- Open housekeeping (non-blocking): split server.py into routers; update backend/tests/conftest.py stale creds; login screen Google/Apple buttons in PDF intentionally deferred.

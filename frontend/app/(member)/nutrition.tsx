@@ -1,74 +1,53 @@
 import { useCallback, useState } from "react";
-import { View, ScrollView, RefreshControl, Pressable, Platform, LayoutAnimation, UIManager } from "react-native";
+import { View, ScrollView, RefreshControl, Pressable, Modal, TextInput, Platform } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { api } from "@/src/api";
-import { AppText, Header, Card, Loading } from "@/src/ui";
+import { AppText, Header, Card, Button, Ring, ProgressBar, Loading } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
-if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
+function MacroBar({ label, value, target, color }: any) {
+  const pct = target ? Math.round((value / target) * 100) : 0;
+  return (
+    <View style={{ flex: 1 }}>
+      <AppText variant="small" style={{ fontSize: 10 }}>{label}</AppText>
+      <AppText style={{ fontFamily: font.displaySemi, fontSize: 13, color: colors.onSurface, marginVertical: 3 }}>{value}/{target}g</AppText>
+      <ProgressBar value={pct} color={color} height={6} />
+    </View>
+  );
 }
 
 export default function Nutrition() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
-  const [plan, setPlan] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [open, setOpen] = useState<string | null>("meals");
+  const [editSlot, setEditSlot] = useState<any>(null);
+  const [kcal, setKcal] = useState("");
 
   const load = useCallback(async () => {
-    try {
-      const [n, pl] = await Promise.all([api.get("/member/nutrition"), api.get("/member/nutrition-plans")]);
-      setData(n); setPlan(pl.active);
-    } catch {}
+    try { setData(await api.get("/member/nutrition/today")); } catch {}
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  const toggle = async (key: string, done: boolean) => {
-    if (Platform.OS !== "web") Haptics.selectionAsync().catch(() => {});
-    setData((d: any) => ({
-      ...d,
-      habits: d.habits.map((h: any) => (h.key === key ? { ...h, done } : h)),
-      completed: d.habits.filter((h: any) => (h.key === key ? done : h.done)).length,
-    }));
-    try { await api.post("/member/nutrition/habit", { habit_key: key, done }); } catch { load(); }
+  const openEdit = (slot: any) => { setEditSlot(slot); setKcal(slot.kcal ? String(slot.kcal) : ""); };
+  const saveMeal = async () => {
+    const n = parseInt(kcal) || 0;
+    try {
+      await api.post("/member/nutrition/log-meal", { slot: editSlot.key, kcal: n });
+      if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      setEditSlot(null); setKcal("");
+      await load();
+    } catch {}
   };
 
   if (!data) return <Loading testID="nutrition-loading" />;
 
-  const expand = (key: string) => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setOpen(open === key ? null : key);
-  };
-
-  return (
-    <View style={{ flex: 1, backgroundColor: colors.surface }} testID="nutrition-screen">
-      <Header title="Nutrition" subtitle="Fuel your training" onBack={() => router.back()} />
-      <ScrollView
-        contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.brand} />}
-      >
-        {/* Nutrition plan */}
-        {plan ? (
-          <Card testID="active-plan" onPress={() => router.push(`/(member)/nutrition-plan?plan=${plan.plan_key}&goal=${plan.goal_key}&cal=${plan.calorie}`)} style={{ borderColor: colors.brand }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <View style={{ width: 46, height: 46, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name="clipboard" size={22} color={colors.brand} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <AppText variant="label">Your plan · {plan.goal}</AppText>
-                <AppText variant="h3" style={{ fontSize: 16 }}>{plan.plan_name}</AppText>
-                <AppText variant="small">{plan.calorie.toLocaleString()} kcal · {plan.macros.protein_g}P / {plan.macros.carbs_g}C / {plan.macros.fat_g}F</AppText>
-              </View>
-              <Feather name="chevron-right" size={20} color={colors.faint} />
-            </View>
-            <Pressable onPress={() => router.push("/(member)/nutrition-plans")} testID="change-plan" style={{ marginTop: space.sm, alignSelf: "flex-start" }}>
-              <AppText variant="small" style={{ color: colors.brand }}>Change plan</AppText>
-            </Pressable>
-          </Card>
-        ) : (
+  if (!data.has_plan) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.surface }} testID="nutrition-screen">
+        <Header title="Nutrition" subtitle="Fuel your training" onBack={() => router.back()} />
+        <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
           <Card testID="choose-plan" onPress={() => router.push("/(member)/nutrition-plans")} style={{ borderColor: colors.brand }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
               <View style={{ width: 46, height: 46, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
@@ -81,61 +60,91 @@ export default function Nutrition() {
               <Feather name="chevron-right" size={20} color={colors.faint} />
             </View>
           </Card>
-        )}
+          <AppText variant="small" style={{ color: colors.faint, paddingHorizontal: 4 }}>{data.disclaimer}</AppText>
+        </ScrollView>
+      </View>
+    );
+  }
 
-        {/* Habit tracker */}
-        <Card testID="nutrition-habits">
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: space.md }}>
-            <View>
-              <AppText variant="label">Today&apos;s habits</AppText>
-              <AppText variant="h3" style={{ marginTop: 2 }}>{data.completed}/{data.total} done</AppText>
-            </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: colors.brandDim, paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.pill }}>
-              <Ionicons name="flame" size={15} color={colors.brand} />
-              <AppText style={{ color: colors.brand, fontFamily: font.displaySemi }}>{data.streak} day streak</AppText>
+  const plan = data.plan;
+  const cm = data.consumed_macros || { protein_g: 0, carbs_g: 0, fat_g: 0 };
+  const onTrack = data.remaining != null && data.remaining >= 0;
+  const calPct = data.target ? Math.round((data.consumed / data.target) * 100) : 0;
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.surface }} testID="nutrition-screen">
+      <Header title="Nutrition" subtitle={`${plan.plan_name} · ${data.target.toLocaleString()} kcal`} onBack={() => router.back()} />
+      <ScrollView
+        contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.brand} />}
+      >
+        {/* Calories */}
+        <Card style={{ flexDirection: "row", alignItems: "center", gap: space.lg }} testID="nutrition-calories">
+          <Ring value={data.consumed} max={data.target} size={96} label={`${calPct}%`} />
+          <View style={{ flex: 1 }}>
+            <AppText variant="label">Calories</AppText>
+            <AppText variant="h1" style={{ marginTop: 2 }}>{data.consumed.toLocaleString()}<AppText variant="small"> / {data.target.toLocaleString()}</AppText></AppText>
+            <AppText variant="small" style={{ marginTop: 2 }}>{Math.abs(data.remaining).toLocaleString()} kcal {data.remaining >= 0 ? "remaining" : "over"}</AppText>
+            <View style={{ alignSelf: "flex-start", marginTop: 8, backgroundColor: (onTrack ? colors.success : colors.warning) + "22", borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4 }}>
+              <AppText style={{ fontFamily: font.displaySemi, fontSize: 11, color: onTrack ? colors.success : colors.warning }}>{onTrack ? "ON TRACK" : "OVER TARGET"}</AppText>
             </View>
           </View>
-          {data.habits.map((h: any) => (
-            <Pressable key={h.key} testID={`habit-${h.key}`} onPress={() => toggle(h.key, !h.done)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 }}>
-              <View style={{ width: 26, height: 26, borderRadius: 8, borderWidth: 1.5, borderColor: h.done ? colors.brand : colors.borderStrong, backgroundColor: h.done ? colors.brand : "transparent", alignItems: "center", justifyContent: "center" }}>
-                {h.done ? <Feather name="check" size={17} color={colors.onBrand} /> : null}
-              </View>
-              <AppText variant="body" style={{ flex: 1, color: h.done ? colors.onSurface : colors.muted }}>{h.label}</AppText>
-            </Pressable>
-          ))}
         </Card>
 
-        <AppText variant="label" style={{ marginTop: space.sm }}>Healthy-eating guide</AppText>
-        {data.sections.map((s: any) => {
-          const isOpen = open === s.key;
-          return (
-            <Card key={s.key} testID={`nutrition-section-${s.key}`} onPress={() => expand(s.key)}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                <View style={{ width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
-                  <Ionicons name={s.icon} size={20} color={colors.brand} />
-                </View>
-                <AppText variant="h3" style={{ flex: 1, fontSize: 16 }}>{s.title}</AppText>
-                <Feather name={isOpen ? "chevron-up" : "chevron-down"} size={18} color={colors.faint} />
-              </View>
-              {isOpen ? (
-                <View style={{ marginTop: space.md, paddingTop: space.md, borderTopWidth: 1, borderTopColor: colors.border, gap: 10 }}>
-                  {s.items.map((it: string, i: number) => (
-                    <View key={i} style={{ flexDirection: "row", gap: 10 }}>
-                      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.brand, marginTop: 7 }} />
-                      <AppText variant="body" style={{ flex: 1 }}>{it}</AppText>
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-            </Card>
-          );
-        })}
+        {/* Macros */}
+        <Card>
+          <AppText variant="label" style={{ marginBottom: space.md }}>Macros</AppText>
+          <View style={{ flexDirection: "row", gap: space.md }}>
+            <MacroBar label="PROTEIN" value={cm.protein_g} target={data.macros.protein_g} color={colors.info} />
+            <MacroBar label="CARBS" value={cm.carbs_g} target={data.macros.carbs_g} color={colors.brand} />
+            <MacroBar label="FATS" value={cm.fat_g} target={data.macros.fat_g} color="#A78BFA" />
+          </View>
+        </Card>
 
-        <View style={{ flexDirection: "row", gap: 10, alignItems: "flex-start", marginTop: space.sm, paddingHorizontal: 4 }}>
-          <Feather name="info" size={14} color={colors.faint} style={{ marginTop: 2 }} />
-          <AppText variant="small" style={{ flex: 1, color: colors.faint }}>{data.disclaimer}</AppText>
-        </View>
+        {/* Meals */}
+        <AppText variant="label" style={{ marginTop: space.sm }}>Meals</AppText>
+        {data.meals.map((meal: any) => (
+          <Card key={meal.key} testID={`meal-${meal.key}`}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <View style={{ width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.panel2, alignItems: "center", justifyContent: "center" }}>
+                <Ionicons name={meal.icon} size={20} color={colors.brand} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <AppText variant="h3" style={{ fontSize: 15 }}>{meal.name}</AppText>
+                <AppText variant="small">{meal.kcal} kcal</AppText>
+              </View>
+              <Button
+                title={meal.logged ? "LOGGED" : "ADD"}
+                variant={meal.logged ? "secondary" : "primary"}
+                small
+                testID={`meal-add-${meal.key}`}
+                onPress={() => openEdit(meal)}
+              />
+            </View>
+          </Card>
+        ))}
+
+        <Pressable onPress={() => router.push("/(member)/nutrition-plans")} testID="change-plan" style={{ alignSelf: "center", marginTop: space.sm }}>
+          <AppText variant="small" style={{ color: colors.brand }}>Change plan</AppText>
+        </Pressable>
+        <AppText variant="small" style={{ color: colors.faint, paddingHorizontal: 4, marginTop: 4 }}>{data.disclaimer}</AppText>
       </ScrollView>
+
+      <Modal visible={!!editSlot} transparent animationType="fade" onRequestClose={() => setEditSlot(null)}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "center", padding: space.xl }}>
+          <View style={{ backgroundColor: colors.panel, borderRadius: radius.xl, padding: space.xl, borderWidth: 1, borderColor: colors.border }}>
+            <AppText variant="h2">Log {editSlot?.name}</AppText>
+            <AppText variant="small" style={{ marginTop: 4, marginBottom: space.lg }}>Enter the calories for this meal.</AppText>
+            <TextInput
+              testID="meal-kcal-input" value={kcal} onChangeText={setKcal}
+              placeholder="kcal" placeholderTextColor={colors.faint} keyboardType="number-pad"
+              style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 14, color: colors.onSurface, fontFamily: font.displaySemi, fontSize: 20, textAlign: "center" }}
+            />
+            <Button title="Save" icon="check" onPress={saveMeal} testID="meal-save" style={{ marginTop: space.lg }} />
+            <Button title="Cancel" variant="ghost" onPress={() => setEditSlot(null)} style={{ marginTop: space.xs }} />
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
