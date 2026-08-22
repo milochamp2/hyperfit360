@@ -58,15 +58,14 @@ export function Header({ title, subtitle, right, onBack, testID }: any) {
 }
 
 // ---------------- Logo ----------------
-const HF_LOGO = require("../assets/images/hf-mark.png");
-const HF_RATIO = 978 / 395; // width / height of the cropped HF mark
+const HF_LOGO = require("../assets/images/hf360-app.png");
 
 export function Logo({ size = 30 }: { size?: number }) {
   return (
     <Image
       source={HF_LOGO}
       resizeMode="contain"
-      style={{ height: size * 1.15, width: size * 1.15 * HF_RATIO }}
+      style={{ height: size * 1.6, width: size * 1.6, borderRadius: size * 0.32 }}
     />
   );
 }
