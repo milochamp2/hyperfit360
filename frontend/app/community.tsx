@@ -1,20 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { View, ScrollView, TextInput, Pressable, Platform } from "react-native";
+import { View, ScrollView, TextInput, Pressable, Platform, Modal } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
 import { api } from "@/src/api";
 import { AppText, Header, Loading } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
+
+const QUICK_EMOJIS = ["🔥", "💪", "👏", "❤️", "😂", "🙌", "👍", "🎉"];
 
 function initials(name: string) {
   return (name || "?").split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 }
 function timeLabel(iso: string) {
-  try {
-    const d = new Date(iso);
-    return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  } catch { return ""; }
+  try { return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
+  catch { return ""; }
+}
+
+// Render text with @all / @everyone highlighted as chips.
+function MessageText({ text, mine }: { text: string; mine: boolean }) {
+  const parts = text.split(/(@all|@everyone)/gi);
+  return (
+    <AppText style={{ fontFamily: font.body, fontSize: 15, lineHeight: 21, color: mine ? colors.onBrand : colors.onSurface }}>
+      {parts.map((p, i) =>
+        /^@(all|everyone)$/i.test(p) ? (
+          <AppText key={i} style={{ fontFamily: font.displaySemi, color: mine ? colors.onBrand : colors.brand }}>{p}</AppText>
+        ) : (
+          <AppText key={i} style={{ color: mine ? colors.onBrand : colors.onSurface }}>{p}</AppText>
+        )
+      )}
+    </AppText>
+  );
 }
 
 export default function Community() {
@@ -22,6 +39,9 @@ export default function Community() {
   const [data, setData] = useState<any>(null);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [reactTarget, setReactTarget] = useState<string | null>(null);
+  const [customMode, setCustomMode] = useState(false);
+  const [customEmoji, setCustomEmoji] = useState("");
   const scrollRef = useRef<ScrollView>(null);
   const meRef = useRef<string>("");
 
@@ -35,6 +55,7 @@ export default function Community() {
 
   useFocusEffect(useCallback(() => {
     load();
+    api.post("/community/seen", {}).catch(() => {});
     const id = setInterval(load, 5000);
     return () => clearInterval(id);
   }, [load]));
@@ -55,6 +76,15 @@ export default function Community() {
     } catch {} finally { setSending(false); }
   };
 
+  const react = async (mid: string, emoji: string) => {
+    if (Platform.OS !== "web") Haptics.selectionAsync().catch(() => {});
+    setReactTarget(null); setCustomMode(false); setCustomEmoji("");
+    try {
+      const res = await api.post(`/community/messages/${mid}/react`, { emoji });
+      setData((d: any) => ({ ...d, messages: d.messages.map((m: any) => m.id === mid ? { ...m, reactions: res.reactions } : m) }));
+    } catch {}
+  };
+
   if (!data) return <Loading testID="community-loading" />;
   const me = meRef.current;
   const msgs = data.messages || [];
@@ -62,9 +92,7 @@ export default function Community() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="community-screen">
       <Header
-        title="Community"
-        subtitle="Members & coaches · one room"
-        onBack={() => router.back()}
+        title="Community" subtitle="Members & coaches · one room" onBack={() => router.back()}
         right={
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.brandDim, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 }}>
             <Ionicons name="people" size={13} color={colors.brand} />
@@ -73,21 +101,23 @@ export default function Community() {
         }
       />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={90}>
-        <ScrollView ref={scrollRef} contentContainerStyle={{ padding: space.lg, gap: 12, paddingBottom: space.md, flexGrow: 1 }}>
+        <ScrollView ref={scrollRef} contentContainerStyle={{ padding: space.lg, gap: 14, paddingBottom: space.md, flexGrow: 1 }}>
           {msgs.length === 0 ? (
-            <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingtop: 60, gap: 10 }}>
+            <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10 }}>
               <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
                 <Ionicons name="chatbubbles" size={30} color={colors.brand} />
               </View>
               <AppText variant="h3" style={{ marginTop: 8 }}>Start the conversation</AppText>
-              <AppText variant="small" style={{ textAlign: "center" }}>Say hi, share a win, or ask the community a question. Coaches are here too.</AppText>
+              <AppText variant="small" style={{ textAlign: "center" }}>Say hi, share a win, or type @everyone to notify the whole club.</AppText>
             </View>
           ) : null}
 
           {msgs.map((m: any) => {
             const mine = m.author_id === me;
+            const reactions = m.reactions || {};
+            const emojis = Object.keys(reactions).filter((e) => (reactions[e] || []).length > 0);
             return (
-              <View key={m.id} style={{ flexDirection: "row", gap: 8, alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "86%" }}>
+              <View key={m.id} style={{ flexDirection: "row", gap: 8, alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "88%" }}>
                 {!mine ? (
                   <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: m.is_staff ? colors.brand : colors.panel2, alignItems: "center", justifyContent: "center", marginTop: 2 }}>
                     <AppText style={{ fontFamily: font.displaySemi, fontSize: 12, color: m.is_staff ? colors.onBrand : colors.subtle }}>{initials(m.author_name)}</AppText>
@@ -104,14 +134,47 @@ export default function Community() {
                       ) : null}
                     </View>
                   ) : null}
-                  <View style={{
-                    backgroundColor: mine ? colors.brand : colors.panel,
-                    borderWidth: mine ? 0 : 1, borderColor: colors.border,
-                    borderRadius: radius.lg, borderBottomRightRadius: mine ? 3 : radius.lg,
-                    borderBottomLeftRadius: mine ? radius.lg : 3, paddingHorizontal: 14, paddingVertical: 9,
-                  }}>
-                    <AppText style={{ fontFamily: font.body, fontSize: 15, lineHeight: 21, color: mine ? colors.onBrand : colors.onSurface }}>{m.text}</AppText>
+
+                  {m.mentions_all ? (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginBottom: 4, alignSelf: mine ? "flex-end" : "flex-start" }}>
+                      <Ionicons name="megaphone" size={12} color={colors.warning} />
+                      <AppText style={{ fontFamily: font.displaySemi, fontSize: 10, color: colors.warning, letterSpacing: 0.4 }}>ANNOUNCEMENT · EVERYONE</AppText>
+                    </View>
+                  ) : null}
+
+                  <Pressable
+                    onLongPress={() => setReactTarget(m.id)}
+                    delayLongPress={250}
+                    testID={`msg-${m.id}`}
+                    style={{
+                      backgroundColor: mine ? colors.brand : colors.panel,
+                      borderWidth: m.mentions_all ? 1.5 : mine ? 0 : 1,
+                      borderColor: m.mentions_all ? colors.warning : colors.border,
+                      borderRadius: radius.lg, borderBottomRightRadius: mine ? 3 : radius.lg,
+                      borderBottomLeftRadius: mine ? radius.lg : 3, paddingHorizontal: 14, paddingVertical: 9,
+                    }}>
+                    <MessageText text={m.text} mine={mine} />
+                  </Pressable>
+
+                  {/* Reaction chips + add button */}
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 5, alignSelf: mine ? "flex-end" : "flex-start" }}>
+                    {emojis.map((e) => {
+                      const users = reactions[e] || [];
+                      const reacted = users.includes(me);
+                      return (
+                        <Pressable key={e} testID={`reaction-${m.id}-${e}`} onPress={() => react(m.id, e)}
+                          style={{ flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: reacted ? colors.brandDim : colors.panel2, borderWidth: 1, borderColor: reacted ? colors.brand : colors.border, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 }}>
+                          <AppText style={{ fontSize: 13 }}>{e}</AppText>
+                          <AppText style={{ fontFamily: font.displaySemi, fontSize: 11, color: reacted ? colors.brand : colors.subtle }}>{users.length}</AppText>
+                        </Pressable>
+                      );
+                    })}
+                    <Pressable testID={`react-add-${m.id}`} onPress={() => setReactTarget(m.id)} hitSlop={6}
+                      style={{ width: 26, height: 22, borderRadius: radius.pill, backgroundColor: colors.panel2, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" }}>
+                      <Ionicons name="happy-outline" size={13} color={colors.faint} />
+                    </Pressable>
                   </View>
+
                   <AppText variant="small" style={{ fontSize: 10, color: colors.faint, marginTop: 3, alignSelf: mine ? "flex-end" : "flex-start", marginHorizontal: 4 }}>{timeLabel(m.created_at)}</AppText>
                 </View>
               </View>
@@ -119,7 +182,16 @@ export default function Community() {
           })}
         </ScrollView>
 
-        <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10, padding: space.md, paddingBottom: Platform.OS === "ios" ? 28 : 14, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface }}>
+        {/* @all quick chip */}
+        <View style={{ flexDirection: "row", gap: 8, paddingHorizontal: space.md, paddingTop: 6 }}>
+          <Pressable testID="mention-all-chip" onPress={() => setText((t) => (t.toLowerCase().includes("@everyone") ? t : `@everyone ${t}`))}
+            style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.warning + "22", borderWidth: 1, borderColor: colors.warning + "66", borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 }}>
+            <Ionicons name="megaphone-outline" size={13} color={colors.warning} />
+            <AppText style={{ color: colors.warning, fontFamily: font.displayMed, fontSize: 11 }}>Notify @everyone</AppText>
+          </Pressable>
+        </View>
+
+        <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10, padding: space.md, paddingTop: 8, paddingBottom: Platform.OS === "ios" ? 28 : 14, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface }}>
           <TextInput
             testID="community-input" value={text} onChangeText={setText}
             placeholder="Message the community…" placeholderTextColor={colors.faint} multiline
@@ -130,6 +202,40 @@ export default function Community() {
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+
+      {/* Reaction picker */}
+      <Modal visible={!!reactTarget} transparent animationType="fade" onRequestClose={() => { setReactTarget(null); setCustomMode(false); }}>
+        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" }} onPress={() => { setReactTarget(null); setCustomMode(false); }}>
+          <Pressable style={{ backgroundColor: colors.panel, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.xl, paddingBottom: Platform.OS === "ios" ? 40 : space.xl, borderTopWidth: 1, borderColor: colors.border }}>
+            <AppText variant="label" style={{ marginBottom: space.md }}>React</AppText>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+              {QUICK_EMOJIS.map((e) => (
+                <Pressable key={e} testID={`pick-${e}`} onPress={() => react(reactTarget as string, e)}
+                  style={{ width: 52, height: 52, borderRadius: radius.md, backgroundColor: colors.panel2, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" }}>
+                  <AppText style={{ fontSize: 26 }}>{e}</AppText>
+                </Pressable>
+              ))}
+              <Pressable testID="pick-custom" onPress={() => setCustomMode(true)}
+                style={{ width: 52, height: 52, borderRadius: radius.md, backgroundColor: colors.brandDim, borderWidth: 1, borderColor: colors.brand, alignItems: "center", justifyContent: "center" }}>
+                <Ionicons name="add" size={26} color={colors.brand} />
+              </Pressable>
+            </View>
+            {customMode ? (
+              <View style={{ flexDirection: "row", gap: 10, marginTop: space.lg, alignItems: "center" }}>
+                <TextInput
+                  testID="custom-emoji-input" value={customEmoji} onChangeText={setCustomEmoji} autoFocus
+                  placeholder="Type any emoji 🎯" placeholderTextColor={colors.faint} maxLength={8}
+                  style={{ flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 12, color: colors.onSurface, fontSize: 20, textAlign: "center" }}
+                />
+                <Pressable testID="custom-emoji-send" onPress={() => customEmoji.trim() && react(reactTarget as string, customEmoji.trim())}
+                  style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: customEmoji.trim() ? colors.brand : colors.panel2, alignItems: "center", justifyContent: "center" }}>
+                  <Ionicons name="checkmark" size={22} color={customEmoji.trim() ? colors.onBrand : colors.faint} />
+                </Pressable>
+              </View>
+            ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }

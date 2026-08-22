@@ -1785,6 +1785,15 @@ class CommunityMsgIn(BaseModel):
     text: str
 
 
+class ReactIn(BaseModel):
+    emoji: str
+
+
+def _detect_mention_all(text: str) -> bool:
+    low = (text or "").lower()
+    return "@all" in low or "@everyone" in low
+
+
 @api.get("/community/messages")
 async def community_messages(u: dict = Depends(current_user)):
     msgs = await db.community_messages.find({}, NO_ID).sort("created_at", 1).to_list(400)
@@ -1801,9 +1810,47 @@ async def community_post(body: CommunityMsgIn, u: dict = Depends(current_user)):
     role = u.get("role", "member")
     msg = {"id": "cm_" + uuid.uuid4().hex[:10], "author_id": u["id"],
            "author_name": u.get("name") or "Member", "author_role": role,
-           "is_staff": role in ("coach", "admin"), "text": text, "created_at": now_iso()}
+           "is_staff": role in ("coach", "admin"), "text": text,
+           "mentions_all": _detect_mention_all(text), "reactions": {},
+           "created_at": now_iso()}
     await db.community_messages.insert_one(dict(msg))
     return {"message": msg}
+
+
+@api.post("/community/messages/{mid}/react")
+async def community_react(mid: str, body: ReactIn, u: dict = Depends(current_user)):
+    emoji = (body.emoji or "").strip()[:8]
+    if not emoji:
+        raise HTTPException(400, "emoji required")
+    msg = await db.community_messages.find_one({"id": mid})
+    if not msg:
+        raise HTTPException(404, "Message not found")
+    reactions = msg.get("reactions") or {}
+    users = reactions.get(emoji, [])
+    if u["id"] in users:
+        users = [x for x in users if x != u["id"]]
+    else:
+        users = users + [u["id"]]
+    if users:
+        reactions[emoji] = users
+    else:
+        reactions.pop(emoji, None)
+    await db.community_messages.update_one({"id": mid}, {"$set": {"reactions": reactions}})
+    return {"id": mid, "reactions": reactions}
+
+
+@api.post("/community/seen")
+async def community_seen(u: dict = Depends(current_user)):
+    await db.users.update_one({"id": u["id"]}, {"$set": {"community_last_seen": now_iso()}})
+    return {"ok": True}
+
+
+@api.get("/community/unread")
+async def community_unread(u: dict = Depends(current_user)):
+    last = u.get("community_last_seen") or "1970-01-01T00:00:00"
+    cnt = await db.community_messages.count_documents(
+        {"mentions_all": True, "created_at": {"$gt": last}, "author_id": {"$ne": u["id"]}})
+    return {"unread_mentions": cnt}
 
 
 # ============================ App wiring ============================
