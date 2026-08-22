@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { View, ScrollView, TextInput, Pressable, Platform, Modal } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useRouter, useFocusEffect } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { api } from "@/src/api";
 import { AppText, Header, Loading } from "@/src/ui";
@@ -18,18 +18,20 @@ function timeLabel(iso: string) {
   catch { return ""; }
 }
 
-// Render text with @all / @everyone highlighted as chips.
-function MessageText({ text, mine }: { text: string; mine: boolean }) {
-  const parts = text.split(/(@all|@everyone)/gi);
+// Highlight @all / @everyone and any @Name that matches a mentioned person.
+function MessageText({ text, mine, names }: { text: string; mine: boolean; names: string[] }) {
+  const known = new Set((names || []).map((n) => n.toLowerCase()));
+  const parts = text.split(/(@\w+)/g);
+  const base = mine ? colors.onBrand : colors.onSurface;
   return (
-    <AppText style={{ fontFamily: font.body, fontSize: 15, lineHeight: 21, color: mine ? colors.onBrand : colors.onSurface }}>
-      {parts.map((p, i) =>
-        /^@(all|everyone)$/i.test(p) ? (
-          <AppText key={i} style={{ fontFamily: font.displaySemi, color: mine ? colors.onBrand : colors.brand }}>{p}</AppText>
-        ) : (
-          <AppText key={i} style={{ color: mine ? colors.onBrand : colors.onSurface }}>{p}</AppText>
-        )
-      )}
+    <AppText style={{ fontFamily: font.body, fontSize: 15, lineHeight: 21, color: base }}>
+      {parts.map((p, i) => {
+        const tag = p.startsWith("@") ? p.slice(1).toLowerCase() : "";
+        const isMention = tag === "all" || tag === "everyone" || known.has(tag);
+        return (
+          <AppText key={i} style={{ color: isMention ? (mine ? colors.onBrand : colors.brand) : base, fontFamily: isMention ? font.displaySemi : font.body }}>{p}</AppText>
+        );
+      })}
     </AppText>
   );
 }
@@ -37,11 +39,15 @@ function MessageText({ text, mine }: { text: string; mine: boolean }) {
 export default function Community() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
+  const [members, setMembers] = useState<any[]>([]);
   const [text, setText] = useState("");
+  const [pendingMentions, setPendingMentions] = useState<any[]>([]);
   const [sending, setSending] = useState(false);
   const [reactTarget, setReactTarget] = useState<string | null>(null);
+  const [moderate, setModerate] = useState<any>(null);
   const [customMode, setCustomMode] = useState(false);
   const [customEmoji, setCustomEmoji] = useState("");
+  const [showMention, setShowMention] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   const meRef = useRef<string>("");
 
@@ -56,6 +62,7 @@ export default function Community() {
   useFocusEffect(useCallback(() => {
     load();
     api.post("/community/seen", {}).catch(() => {});
+    api.get("/community/members").then((r) => setMembers(r.members || [])).catch(() => {});
     const id = setInterval(load, 5000);
     return () => clearInterval(id);
   }, [load]));
@@ -68,10 +75,12 @@ export default function Community() {
   const send = async () => {
     const msg = text.trim();
     if (!msg || sending) return;
-    setText("");
+    const low = msg.toLowerCase();
+    const ids = pendingMentions.filter((p) => low.includes(`@${p.first_name.toLowerCase()}`)).map((p) => p.id);
+    setText(""); setPendingMentions([]);
     setSending(true);
     try {
-      const res = await api.post("/community/messages", { text: msg });
+      const res = await api.post("/community/messages", { text: msg, mention_ids: ids });
       setData((d: any) => ({ ...d, messages: [...(d?.messages || []), res.message] }));
     } catch {} finally { setSending(false); }
   };
@@ -85,8 +94,27 @@ export default function Community() {
     } catch {}
   };
 
+  const togglePin = async (m: any) => {
+    setModerate(null);
+    try { await api.post(`/community/messages/${m.id}/pin`, {}); await load(); } catch {}
+  };
+  const removeMsg = async (m: any) => {
+    setModerate(null);
+    try {
+      await api.del(`/community/messages/${m.id}`);
+      setData((d: any) => ({ ...d, messages: d.messages.filter((x: any) => x.id !== m.id), pinned: d.pinned?.id === m.id ? null : d.pinned }));
+    } catch {}
+  };
+
+  const pickMention = (person: any) => {
+    setShowMention(false);
+    setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}@${person.first_name} `);
+    setPendingMentions((p) => (p.find((x) => x.id === person.id) ? p : [...p, person]));
+  };
+
   if (!data) return <Loading testID="community-loading" />;
   const me = meRef.current;
+  const isStaff = data.is_staff;
   const msgs = data.messages || [];
 
   return (
@@ -100,6 +128,17 @@ export default function Community() {
           </View>
         }
       />
+
+      {data.pinned ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: colors.brandDim, paddingHorizontal: space.lg, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border }} testID="pinned-bar">
+          <Ionicons name="bookmark" size={14} color={colors.brand} />
+          <AppText variant="small" style={{ color: colors.onSurface, flex: 1 }} numberOfLines={1}>
+            <AppText style={{ fontFamily: font.displaySemi, color: colors.brand }}>{data.pinned.author_name}: </AppText>
+            {data.pinned.text}
+          </AppText>
+        </View>
+      ) : null}
+
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={90}>
         <ScrollView ref={scrollRef} contentContainerStyle={{ padding: space.lg, gap: 14, paddingBottom: space.md, flexGrow: 1 }}>
           {msgs.length === 0 ? (
@@ -108,7 +147,7 @@ export default function Community() {
                 <Ionicons name="chatbubbles" size={30} color={colors.brand} />
               </View>
               <AppText variant="h3" style={{ marginTop: 8 }}>Start the conversation</AppText>
-              <AppText variant="small" style={{ textAlign: "center" }}>Say hi, share a win, or type @everyone to notify the whole club.</AppText>
+              <AppText variant="small" style={{ textAlign: "center" }}>Say hi, tag a teammate with @, or type @everyone to notify the club.</AppText>
             </View>
           ) : null}
 
@@ -116,6 +155,7 @@ export default function Community() {
             const mine = m.author_id === me;
             const reactions = m.reactions || {};
             const emojis = Object.keys(reactions).filter((e) => (reactions[e] || []).length > 0);
+            const canModerate = isStaff || mine;
             return (
               <View key={m.id} style={{ flexDirection: "row", gap: 8, alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "88%" }}>
                 {!mine ? (
@@ -135,28 +175,26 @@ export default function Community() {
                     </View>
                   ) : null}
 
-                  {m.mentions_all ? (
+                  {(m.mentions_all || m.pinned) ? (
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginBottom: 4, alignSelf: mine ? "flex-end" : "flex-start" }}>
-                      <Ionicons name="megaphone" size={12} color={colors.warning} />
-                      <AppText style={{ fontFamily: font.displaySemi, fontSize: 10, color: colors.warning, letterSpacing: 0.4 }}>ANNOUNCEMENT · EVERYONE</AppText>
+                      {m.mentions_all ? <><Ionicons name="megaphone" size={12} color={colors.warning} /><AppText style={{ fontFamily: font.displaySemi, fontSize: 10, color: colors.warning, letterSpacing: 0.4 }}>ANNOUNCEMENT · EVERYONE</AppText></> : null}
+                      {m.pinned ? <><Ionicons name="bookmark" size={12} color={colors.brand} /><AppText style={{ fontFamily: font.displaySemi, fontSize: 10, color: colors.brand, letterSpacing: 0.4 }}>PINNED</AppText></> : null}
                     </View>
                   ) : null}
 
                   <Pressable
-                    onLongPress={() => setReactTarget(m.id)}
-                    delayLongPress={250}
-                    testID={`msg-${m.id}`}
+                    onLongPress={() => (canModerate ? setModerate(m) : setReactTarget(m.id))}
+                    delayLongPress={250} testID={`msg-${m.id}`}
                     style={{
                       backgroundColor: mine ? colors.brand : colors.panel,
-                      borderWidth: m.mentions_all ? 1.5 : mine ? 0 : 1,
-                      borderColor: m.mentions_all ? colors.warning : colors.border,
+                      borderWidth: m.mentions_all ? 1.5 : m.pinned ? 1.5 : mine ? 0 : 1,
+                      borderColor: m.mentions_all ? colors.warning : m.pinned ? colors.brand : colors.border,
                       borderRadius: radius.lg, borderBottomRightRadius: mine ? 3 : radius.lg,
                       borderBottomLeftRadius: mine ? radius.lg : 3, paddingHorizontal: 14, paddingVertical: 9,
                     }}>
-                    <MessageText text={m.text} mine={mine} />
+                    <MessageText text={m.text} mine={mine} names={m.mention_names || []} />
                   </Pressable>
 
-                  {/* Reaction chips + add button */}
                   <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 5, alignSelf: mine ? "flex-end" : "flex-start" }}>
                     {emojis.map((e) => {
                       const users = reactions[e] || [];
@@ -173,6 +211,12 @@ export default function Community() {
                       style={{ width: 26, height: 22, borderRadius: radius.pill, backgroundColor: colors.panel2, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" }}>
                       <Ionicons name="happy-outline" size={13} color={colors.faint} />
                     </Pressable>
+                    {canModerate ? (
+                      <Pressable testID={`more-${m.id}`} onPress={() => setModerate(m)} hitSlop={6}
+                        style={{ width: 26, height: 22, borderRadius: radius.pill, backgroundColor: colors.panel2, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" }}>
+                        <Ionicons name="ellipsis-horizontal" size={13} color={colors.faint} />
+                      </Pressable>
+                    ) : null}
                   </View>
 
                   <AppText variant="small" style={{ fontSize: 10, color: colors.faint, marginTop: 3, alignSelf: mine ? "flex-end" : "flex-start", marginHorizontal: 4 }}>{timeLabel(m.created_at)}</AppText>
@@ -182,8 +226,13 @@ export default function Community() {
           })}
         </ScrollView>
 
-        {/* @all quick chip */}
+        {/* quick mention chips */}
         <View style={{ flexDirection: "row", gap: 8, paddingHorizontal: space.md, paddingTop: 6 }}>
+          <Pressable testID="mention-person" onPress={() => setShowMention(true)}
+            style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.brandDim, borderWidth: 1, borderColor: colors.brand + "66", borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 }}>
+            <Ionicons name="at" size={14} color={colors.brand} />
+            <AppText style={{ color: colors.brand, fontFamily: font.displayMed, fontSize: 11 }}>Mention</AppText>
+          </Pressable>
           <Pressable testID="mention-all-chip" onPress={() => setText((t) => (t.toLowerCase().includes("@everyone") ? t : `@everyone ${t}`))}
             style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.warning + "22", borderWidth: 1, borderColor: colors.warning + "66", borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 }}>
             <Ionicons name="megaphone-outline" size={13} color={colors.warning} />
@@ -233,6 +282,52 @@ export default function Community() {
                 </Pressable>
               </View>
             ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Moderation sheet */}
+      <Modal visible={!!moderate} transparent animationType="fade" onRequestClose={() => setModerate(null)}>
+        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" }} onPress={() => setModerate(null)}>
+          <Pressable style={{ backgroundColor: colors.panel, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.lg, paddingBottom: Platform.OS === "ios" ? 40 : space.lg, borderTopWidth: 1, borderColor: colors.border, gap: 4 }}>
+            <AppText variant="label" style={{ marginBottom: 6 }}>Message options</AppText>
+            <Pressable testID="mod-react" onPress={() => { const id = moderate.id; setModerate(null); setReactTarget(id); }} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14 }}>
+              <Ionicons name="happy-outline" size={20} color={colors.onSurface} /><AppText variant="body" style={{ color: colors.onSurface }}>React</AppText>
+            </Pressable>
+            {isStaff ? (
+              <Pressable testID="mod-pin" onPress={() => togglePin(moderate)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, borderTopWidth: 1, borderTopColor: colors.border }}>
+                <Ionicons name={moderate?.pinned ? "bookmark" : "bookmark-outline"} size={20} color={colors.brand} /><AppText variant="body" style={{ color: colors.onSurface }}>{moderate?.pinned ? "Unpin message" : "Pin message"}</AppText>
+              </Pressable>
+            ) : null}
+            <Pressable testID="mod-delete" onPress={() => removeMsg(moderate)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, borderTopWidth: 1, borderTopColor: colors.border }}>
+              <Feather name="trash-2" size={19} color={colors.error} /><AppText variant="body" style={{ color: colors.error }}>Remove message</AppText>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Mention picker */}
+      <Modal visible={showMention} transparent animationType="fade" onRequestClose={() => setShowMention(false)}>
+        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" }} onPress={() => setShowMention(false)}>
+          <Pressable style={{ backgroundColor: colors.panel, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, paddingTop: space.lg, paddingBottom: Platform.OS === "ios" ? 40 : space.lg, borderTopWidth: 1, borderColor: colors.border, maxHeight: 420 }}>
+            <AppText variant="label" style={{ marginBottom: 6, paddingHorizontal: space.lg }}>Mention a person</AppText>
+            <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg }}>
+              <Pressable testID="mention-pick-everyone" onPress={() => { setShowMention(false); setText((t) => (t.toLowerCase().includes("@everyone") ? t : `@everyone ${t}`)); }}
+                style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.warning + "33", alignItems: "center", justifyContent: "center" }}><Ionicons name="megaphone" size={18} color={colors.warning} /></View>
+                <View><AppText variant="body" style={{ color: colors.onSurface }}>Everyone</AppText><AppText variant="small">Notify the whole club</AppText></View>
+              </Pressable>
+              {members.filter((p) => p.id !== me).map((p) => (
+                <Pressable key={p.id} testID={`mention-pick-${p.id}`} onPress={() => pickMention(p)}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                  <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: p.is_staff ? colors.brand : colors.panel2, alignItems: "center", justifyContent: "center" }}>
+                    <AppText style={{ fontFamily: font.displaySemi, fontSize: 12, color: p.is_staff ? colors.onBrand : colors.subtle }}>{initials(p.name)}</AppText>
+                  </View>
+                  <View style={{ flex: 1 }}><AppText variant="body" style={{ color: colors.onSurface }}>{p.name}</AppText></View>
+                  {p.is_staff ? <AppText variant="small" style={{ color: colors.brand }}>{p.role === "admin" ? "ADMIN" : "COACH"}</AppText> : null}
+                </Pressable>
+              ))}
+            </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>

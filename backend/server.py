@@ -1781,8 +1781,12 @@ async def nutrition_log_meal(body: MealLogIn, u: dict = Depends(current_user)):
 
 
 # ============================ Community feed (all members + coaches) ============================
+STAFF_ROLES = ("coach", "admin")
+
+
 class CommunityMsgIn(BaseModel):
     text: str
+    mention_ids: list[str] = []
 
 
 class ReactIn(BaseModel):
@@ -1794,10 +1798,23 @@ def _detect_mention_all(text: str) -> bool:
     return "@all" in low or "@everyone" in low
 
 
+@api.get("/community/members")
+async def community_members(u: dict = Depends(current_user)):
+    """People that can be @mentioned."""
+    docs = await db.users.find({"disabled": {"$ne": True}}, NO_ID).sort("name", 1).to_list(500)
+    people = [{"id": d["id"], "name": d.get("name") or "Member",
+               "first_name": (d.get("name") or "Member").split(" ")[0],
+               "role": d.get("role", "member"), "is_staff": d.get("role") in STAFF_ROLES}
+              for d in docs]
+    return {"members": people}
+
+
 @api.get("/community/messages")
 async def community_messages(u: dict = Depends(current_user)):
-    msgs = await db.community_messages.find({}, NO_ID).sort("created_at", 1).to_list(400)
-    return {"messages": msgs, "me": u["id"]}
+    msgs = await db.community_messages.find({"deleted": {"$ne": True}}, NO_ID).sort("created_at", 1).to_list(400)
+    pinned = [m for m in msgs if m.get("pinned")]
+    return {"messages": msgs, "me": u["id"], "is_staff": u.get("role") in STAFF_ROLES,
+            "pinned": pinned[-1] if pinned else None}
 
 
 @api.post("/community/messages")
@@ -1807,12 +1824,18 @@ async def community_post(body: CommunityMsgIn, u: dict = Depends(current_user)):
     if not text:
         raise HTTPException(400, "Message cannot be empty")
     text = text[:1000]
+    mention_ids, mention_names = [], []
+    if body.mention_ids:
+        docs = await db.users.find({"id": {"$in": body.mention_ids[:30]}}, NO_ID).to_list(30)
+        mention_ids = [d["id"] for d in docs]
+        mention_names = [(d.get("name") or "Member").split(" ")[0] for d in docs]
     role = u.get("role", "member")
     msg = {"id": "cm_" + uuid.uuid4().hex[:10], "author_id": u["id"],
            "author_name": u.get("name") or "Member", "author_role": role,
-           "is_staff": role in ("coach", "admin"), "text": text,
-           "mentions_all": _detect_mention_all(text), "reactions": {},
-           "created_at": now_iso()}
+           "is_staff": role in STAFF_ROLES, "text": text,
+           "mentions_all": _detect_mention_all(text),
+           "mention_ids": mention_ids, "mention_names": mention_names,
+           "reactions": {}, "pinned": False, "created_at": now_iso()}
     await db.community_messages.insert_one(dict(msg))
     return {"message": msg}
 
@@ -1839,6 +1862,29 @@ async def community_react(mid: str, body: ReactIn, u: dict = Depends(current_use
     return {"id": mid, "reactions": reactions}
 
 
+@api.post("/community/messages/{mid}/pin")
+async def community_pin(mid: str, u: dict = Depends(current_user)):
+    if u.get("role") not in STAFF_ROLES:
+        raise HTTPException(403, "Only coaches can pin messages")
+    msg = await db.community_messages.find_one({"id": mid})
+    if not msg:
+        raise HTTPException(404, "Message not found")
+    pinned = not msg.get("pinned")
+    await db.community_messages.update_one({"id": mid}, {"$set": {"pinned": pinned}})
+    return {"id": mid, "pinned": pinned}
+
+
+@api.delete("/community/messages/{mid}")
+async def community_delete(mid: str, u: dict = Depends(current_user)):
+    msg = await db.community_messages.find_one({"id": mid})
+    if not msg:
+        raise HTTPException(404, "Message not found")
+    if u.get("role") not in STAFF_ROLES and msg.get("author_id") != u["id"]:
+        raise HTTPException(403, "You can only remove your own messages")
+    await db.community_messages.update_one({"id": mid}, {"$set": {"deleted": True, "pinned": False}})
+    return {"ok": True, "id": mid}
+
+
 @api.post("/community/seen")
 async def community_seen(u: dict = Depends(current_user)):
     await db.users.update_one({"id": u["id"]}, {"$set": {"community_last_seen": now_iso()}})
@@ -1849,7 +1895,8 @@ async def community_seen(u: dict = Depends(current_user)):
 async def community_unread(u: dict = Depends(current_user)):
     last = u.get("community_last_seen") or "1970-01-01T00:00:00"
     cnt = await db.community_messages.count_documents(
-        {"mentions_all": True, "created_at": {"$gt": last}, "author_id": {"$ne": u["id"]}})
+        {"deleted": {"$ne": True}, "created_at": {"$gt": last}, "author_id": {"$ne": u["id"]},
+         "$or": [{"mentions_all": True}, {"mention_ids": u["id"]}]})
     return {"unread_mentions": cnt}
 
 
