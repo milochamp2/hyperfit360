@@ -69,6 +69,7 @@ function AuthGate() {
       <Stack.Screen name="coach-chat/[id]" options={{ presentation: "card" }} />
       <Stack.Screen name="hyrox" options={{ presentation: "card" }} />
       <Stack.Screen name="report" options={{ presentation: "card" }} />
+      <Stack.Screen name="community" options={{ presentation: "card" }} />
     </Stack>
   );
 }

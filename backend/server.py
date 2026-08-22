@@ -1781,6 +1781,32 @@ async def nutrition_log_meal(body: MealLogIn, u: dict = Depends(current_user)):
     return {"ok": True, "consumed": sum(meals.values())}
 
 
+# ============================ Community feed (all members + coaches) ============================
+class CommunityMsgIn(BaseModel):
+    text: str
+
+
+@api.get("/community/messages")
+async def community_messages(u: dict = Depends(current_user)):
+    msgs = await db.community_messages.find({}, NO_ID).sort("created_at", 1).to_list(400)
+    return {"messages": msgs, "me": u["id"]}
+
+
+@api.post("/community/messages")
+async def community_post(body: CommunityMsgIn, u: dict = Depends(current_user)):
+    import uuid
+    text = (body.text or "").strip()
+    if not text:
+        raise HTTPException(400, "Message cannot be empty")
+    text = text[:1000]
+    role = u.get("role", "member")
+    msg = {"id": "cm_" + uuid.uuid4().hex[:10], "author_id": u["id"],
+           "author_name": u.get("name") or "Member", "author_role": role,
+           "is_staff": role in ("coach", "admin"), "text": text, "created_at": now_iso()}
+    await db.community_messages.insert_one(dict(msg))
+    return {"message": msg}
+
+
 # ============================ App wiring ============================
 app.include_router(api)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"],

@@ -71,9 +71,14 @@ export default function Home() {
             <AppText variant="h1" style={{ marginTop: 10 }}>{`${greeting()}, ${first}`}</AppText>
             <AppText variant="small">{DATE_FMT}</AppText>
           </View>
-          <Pressable onPress={() => router.push("/(member)/profile")} testID="home-avatar" hitSlop={8}>
-            <Avatar name={user?.name} size={42} />
-          </Pressable>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <Pressable onPress={() => router.push("/community")} testID="home-community" hitSlop={8} style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" }}>
+              <Ionicons name="people" size={20} color={colors.brand} />
+            </Pressable>
+            <Pressable onPress={() => router.push("/(member)/profile")} testID="home-avatar" hitSlop={8}>
+              <Avatar name={user?.name} size={42} />
+            </Pressable>
+          </View>
         </View>
 
         {/* Today */}

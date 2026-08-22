@@ -44,20 +44,20 @@ PLANS = [
 ]
 
 LOWER_PODS = [
-    ("ex_backsquat", "Back Squat", 4, "5", "3-0-1", 180, 8, "Brace hard, full depth."),
-    ("ex_rdl", "Romanian Deadlift", 3, "8", "3-1-1", 120, 7, "Hinge, feel hamstrings."),
+    ("ex_backsquat", "Back Squat", 3, "10", "3-0-1", 120, 8, "Brace hard, full depth."),
+    ("ex_rdl", "Romanian Deadlift", 3, "10", "3-1-1", 120, 7, "Hinge, feel hamstrings."),
     ("ex_split", "Bulgarian Split Squat", 3, "10", "2-0-1", 90, 8, "Each leg. Control the descent."),
-    ("ex_legpress", "Leg Press", 3, "12", "2-0-1", 90, 8, "Knees track over toes."),
-    ("ex_lunge", "Walking Lunge", 3, "12", "2-0-1", 75, 7, "12 per leg."),
-    ("ex_calf", "Standing Calf Raise", 4, "15", "2-1-1", 60, 8, "Full stretch, pause top."),
+    ("ex_legpress", "Leg Press", 3, "10", "2-0-1", 90, 8, "Knees track over toes."),
+    ("ex_lunge", "Walking Lunge", 3, "10", "2-0-1", 75, 7, "10 per leg."),
+    ("ex_calf", "Standing Calf Raise", 3, "10", "2-1-1", 60, 8, "Full stretch, pause top."),
 ]
 UPPER_PODS = [
-    ("ex_bench", "Bench Press", 4, "5", "3-0-1", 180, 8, "Retract scapula, controlled."),
-    ("ex_row", "Bent-over Row", 4, "8", "2-0-1", 120, 7, "Flat back, drive elbows."),
-    ("ex_ohp", "Overhead Press", 3, "8", "2-0-1", 120, 8, "Squeeze glutes, no arch."),
+    ("ex_bench", "Bench Press", 3, "10", "3-0-1", 120, 8, "Retract scapula, controlled."),
+    ("ex_row", "Bent-over Row", 3, "10", "2-0-1", 120, 7, "Flat back, drive elbows."),
+    ("ex_ohp", "Overhead Press", 3, "10", "2-0-1", 120, 8, "Squeeze glutes, no arch."),
     ("ex_pulldown", "Lat Pulldown", 3, "10", "2-1-1", 90, 8, "Chest tall, pull to collarbone."),
     ("ex_incline", "DB Incline Press", 3, "10", "2-0-1", 90, 7, "30\u00b0 bench."),
-    ("ex_facepull", "Face Pull", 3, "15", "2-1-1", 60, 8, "High elbows, external rotation."),
+    ("ex_facepull", "Face Pull", 3, "10", "2-1-1", 60, 8, "High elbows, external rotation."),
 ]
 
 TEST_BATTERIES = [

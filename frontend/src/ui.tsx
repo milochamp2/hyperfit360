@@ -3,7 +3,7 @@ import {
   View, Text, StyleSheet, Pressable, TextInput, ActivityIndicator,
   ScrollView, StyleProp, ViewStyle, TextStyle, Platform, Image,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Svg, { Circle } from "react-native-svg";
@@ -39,8 +39,9 @@ export function Screen({ children, style, edges = ["top"], testID }: any) {
 
 // ---------------- Header ----------------
 export function Header({ title, subtitle, right, onBack, testID }: any) {
+  const insets = useSafeAreaInsets();
   return (
-    <View style={styles.header} testID={testID}>
+    <View style={[styles.header, { paddingTop: insets.top + space.sm }]} testID={testID}>
       <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
         {onBack ? (
           <Pressable onPress={onBack} style={styles.backBtn} testID="header-back" hitSlop={10}>
