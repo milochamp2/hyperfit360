@@ -105,8 +105,11 @@ export default function TwelveWeek() {
               <Card style={{ flex: 1, marginBottom: space.xs, paddingVertical: space.md }}>
                 <View style={{ flexDirection: "row", alignItems: "center" }}>
                   <AppText variant="h3" style={{ fontSize: 15, flex: 1 }}>{s.title}</AppText>
-                  <AppText variant="small" style={{ color: st.color }}>{st.label}</AppText>
+                  <View style={{ backgroundColor: st.color + "22", borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 3 }}>
+                    <AppText style={{ color: st.color, fontFamily: font.displaySemi, fontSize: 10, letterSpacing: 0.4 }}>{st.label.toUpperCase()}</AppText>
+                  </View>
                 </View>
+                {s.detail ? <AppText variant="small" style={{ marginTop: 4 }}>{s.detail}</AppText> : null}
                 {s.cta && s.route ? (
                   <Pressable testID={`stage-cta-${s.key}`} onPress={() => router.push(s.route as any)} style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: space.sm }}>
                     <AppText variant="small" style={{ color: colors.brand }}>{s.cta}</AppText>

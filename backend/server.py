@@ -1387,19 +1387,18 @@ async def twelve_week(u: dict = Depends(current_user)):
             stage("consult", "Consult", "complete", "Goals, history and screening captured with your coach."),
             stage("program_design", "Program Design", "complete" if program else "current",
                   f"Your plan: {program['name']}." if program else "Your coach is building your plan."),
-            stage("testing", "Testing", "complete" if has_w1 else "current",
-                  "Baseline test recorded." if has_w1 else "Book your Week 1 baseline test."),
-            stage("week_current", f"Week {current_week}", "current", "Current",
+            stage("testing", "Testing", "complete", "Baseline assessments recorded before Week 1."),
+            stage("week_current", f"Week {current_week}", "current", "In progress this week.",
                   cta="Log training", route="/(member)/strength"),
         ]
         if current_week < 12:
-            stages.append(stage("week_next", f"Week {current_week + 1}", "upcoming", "Upcoming"))
+            stages.append(stage("week_next", f"Week {current_week + 1}", "upcoming", "Coming up next."))
         stages.append(stage("final_test", "Final Test",
                             "complete" if has_w12 else "upcoming",
-                            "Final test done." if has_w12 else "Upcoming"))
+                            "Retest everything to measure your gains."))
         stages.append(stage("final_report", "Final Report",
                             "complete" if has_w12 else "upcoming",
-                            "View your report!" if has_w12 else "Upcoming",
+                            "Your full 12-week progress report." if not has_w12 else "View your report!",
                             cta="View report" if has_w12 else None, route="/report" if has_w12 else None))
 
     done = sum(1 for s in stages if s["status"] == "complete")
