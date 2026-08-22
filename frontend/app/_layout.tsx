@@ -82,6 +82,7 @@ export default function RootLayout() {
     "BarlowCondensed-Bold": require("../assets/fonts/BarlowCondensed-Bold.ttf"),
     DMSans: require("../assets/fonts/DMSans-Variable.ttf"),
     Playfair: require("../assets/fonts/PlayfairDisplay-Variable.ttf"),
+    "Montserrat-Bold": require("../assets/fonts/Montserrat-Bold.ttf"),
   });
 
   const ready = (iconsLoaded || iconsError) && (fontsLoaded || fontsError);

@@ -29,6 +29,7 @@ export const font = {
   displayReg: "BarlowCondensed-Regular",
   body: "DMSans",
   serif: "Playfair",
+  montserrat: "Montserrat-Bold",
 };
 
 export const severityColor = (s?: string) =>

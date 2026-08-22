@@ -72,7 +72,7 @@ export function Logo({ size = 30 }: { size?: number }) {
 }
 
 export function Motto({ style }: any) {
-  return <AppText variant="serif" style={[{ color: colors.brand }, style]}>SELF. CARE. CLUB.</AppText>;
+  return <AppText variant="serif" style={[{ color: colors.onSurface, fontFamily: font.montserrat }, style]}>SELF. CARE. CLUB.</AppText>;
 }
 
 // ---------------- Card ----------------
