@@ -44,12 +44,10 @@ export default function Home() {
   const { user } = useAuth();
   const router = useRouter();
   const [data, setData] = useState<any>(null);
-  const [unread, setUnread] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try { setData(await api.get("/member/home")); } catch {}
-    try { const u = await api.get("/community/unread"); setUnread(u.unread_mentions || 0); } catch {}
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -73,19 +71,9 @@ export default function Home() {
             <AppText variant="h1" style={{ marginTop: 10 }}>{`${greeting()}, ${first}`}</AppText>
             <AppText variant="small">{DATE_FMT}</AppText>
           </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <Pressable onPress={() => router.push("/community")} testID="home-community" hitSlop={8} style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" }}>
-              <Ionicons name="people" size={20} color={colors.brand} />
-              {unread > 0 ? (
-                <View style={{ position: "absolute", top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: colors.error, borderWidth: 2, borderColor: colors.surface, alignItems: "center", justifyContent: "center", paddingHorizontal: 3 }} testID="community-badge">
-                  <AppText style={{ color: "#fff", fontFamily: font.displaySemi, fontSize: 9 }}>{unread > 9 ? "9+" : unread}</AppText>
-                </View>
-              ) : null}
-            </Pressable>
-            <Pressable onPress={() => router.push("/(member)/profile")} testID="home-avatar" hitSlop={8}>
-              <Avatar name={user?.name} size={42} />
-            </Pressable>
-          </View>
+          <Pressable onPress={() => router.push("/(member)/profile")} testID="home-avatar" hitSlop={8}>
+            <Avatar name={user?.name} size={42} />
+          </Pressable>
         </View>
 
         {/* Today */}

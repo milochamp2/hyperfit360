@@ -1,8 +1,20 @@
+import { useEffect, useState } from "react";
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { api } from "@/src/api";
 import { colors, font } from "@/src/theme";
 
 export default function MemberLayout() {
+  const [unread, setUnread] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    const poll = () => api.get("/community/unread").then((r) => alive && setUnread(r.unread_mentions || 0)).catch(() => {});
+    poll();
+    const id = setInterval(poll, 15000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+
   return (
     <Tabs
       screenOptions={{
@@ -17,11 +29,13 @@ export default function MemberLayout() {
           paddingTop: 8,
           paddingBottom: 28,
         },
-        tabBarLabelStyle: { fontFamily: font.displayMed, fontSize: 10, letterSpacing: 0.4 },
+        tabBarLabelStyle: { fontFamily: font.displayMed, fontSize: 10, letterSpacing: 0.2 },
+        tabBarBadgeStyle: { backgroundColor: colors.error, fontSize: 10, minWidth: 16, height: 16, lineHeight: 13 },
       }}
     >
       <Tabs.Screen name="index" options={{ title: "Home", tabBarIcon: ({ color, size }) => <Ionicons name="home" size={size} color={color} /> }} />
       <Tabs.Screen name="programs" options={{ title: "Programs", tabBarIcon: ({ color, size }) => <Ionicons name="grid" size={size} color={color} /> }} />
+      <Tabs.Screen name="community" options={{ title: "Community", tabBarBadge: unread > 0 ? (unread > 9 ? "9+" : unread) : undefined, tabBarIcon: ({ color, size }) => <Ionicons name="people" size={size} color={color} /> }} />
       <Tabs.Screen name="health" options={{ title: "Health", tabBarIcon: ({ color, size }) => <Ionicons name="heart" size={size} color={color} /> }} />
       <Tabs.Screen name="assistant" options={{ title: "H360 AI", tabBarIcon: ({ color, size }) => <Ionicons name="sparkles" size={size} color={color} /> }} />
       <Tabs.Screen name="profile" options={{ title: "Profile", tabBarIcon: ({ color, size }) => <Ionicons name="person" size={size} color={color} /> }} />
