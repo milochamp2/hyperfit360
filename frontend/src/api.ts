@@ -20,7 +20,17 @@ export class ApiError extends Error {
 
 async function handle(res: Response) {
   const text = await res.text();
-  const data = text ? JSON.parse(text) : {};
+  let data: any = {};
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new ApiError(
+        res.status,
+        "Can't reach the HYPERFIT360 server. Please close and reopen the app from the latest link, then try again."
+      );
+    }
+  }
   if (!res.ok) {
     throw new ApiError(res.status, data?.detail || `Request failed (${res.status})`);
   }

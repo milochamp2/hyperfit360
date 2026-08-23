@@ -101,8 +101,8 @@ export default function Assistant() {
             <Ionicons name="chevron-back" size={24} color={colors.onSurface} />
           </Pressable>
           <View style={{ flex: 1 }}>
-            <AppText variant="h2">Assessment Assistant</AppText>
-            <AppText variant="small">12-Week Youth Program · progress & targets</AppText>
+            <AppText variant="h2">Coach Check Ins</AppText>
+            <AppText variant="small">12-Week Youth Program · weekly progress & targets</AppText>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.success + "22", borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 }}>
             <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: colors.success }} />
@@ -128,7 +128,7 @@ export default function Assistant() {
                 </View>
                 <View style={{ backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, borderBottomLeftRadius: 3, paddingHorizontal: 14, paddingVertical: 10, flexShrink: 1 }}>
                   <AppText style={{ fontFamily: font.body, fontSize: 14, lineHeight: 20, color: colors.onSurface }}>
-                    I&apos;m your Youth Assessment Assistant. Share how your training has gone and I&apos;ll write a progress report — a summary of your results plus recommended target macros and training focus for your next block.
+                    I&apos;m your coach for weekly check-ins. Share how your training week has gone and I&apos;ll review your progress — a summary of your results plus recommended target macros and training focus for the next seven days.
                   </AppText>
                 </View>
               </View>
@@ -193,7 +193,7 @@ export default function Assistant() {
         <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10, padding: space.md, paddingBottom: Platform.OS === "ios" ? 28 : 14, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface }}>
           <TextInput
             testID="assistant-input" value={text} onChangeText={setText}
-            placeholder="Ask the assessment assistant…" placeholderTextColor={colors.faint} multiline
+            placeholder="Message your coach…" placeholderTextColor={colors.faint} multiline
             style={{ flex: 1, maxHeight: 120, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, paddingHorizontal: 14, paddingVertical: 10, color: colors.onSurface, fontFamily: font.body, fontSize: 15 }}
           />
           <Pressable testID="assistant-send" onPress={() => send()} disabled={!text.trim() || thinking} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: text.trim() && !thinking ? colors.brand : colors.panel2, alignItems: "center", justifyContent: "center" }}>
