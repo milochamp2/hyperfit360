@@ -1,10 +1,16 @@
 import { useCallback, useState } from "react";
-import { View, ScrollView } from "react-native";
+import { View, ScrollView, Image, Linking, Platform } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, Feather } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
 import { api } from "@/src/api";
-import { AppText, Header, Card, ChipRow, Loading } from "@/src/ui";
+import { AppText, Header, Card, Button, ChipRow, Loading } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
+
+const LOGOS: Record<string, any> = {
+  hyform: require("@/assets/images/partner-hyform.png"),
+  kaila: require("@/assets/images/partner-kaila.png"),
+};
 
 export default function Partners() {
   const router = useRouter();
@@ -15,6 +21,12 @@ export default function Partners() {
     try { setData(await api.get("/member/partners")); } catch {}
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const open = async (url: string) => {
+    if (!url) return;
+    if (Platform.OS !== "web") Haptics.selectionAsync().catch(() => {});
+    try { await Linking.openURL(url); } catch {}
+  };
 
   if (!data) return <Loading testID="partners-loading" />;
 
@@ -40,10 +52,17 @@ export default function Partners() {
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingTop: 0, gap: space.md, paddingBottom: 40 }}>
         {list.map((p: any) => (
           <Card key={p.id} testID={`partner-${p.id}`}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-              <View style={{ width: 54, height: 54, borderRadius: radius.md, backgroundColor: p.accent + "22", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: p.accent }}>
-                <Ionicons name={p.icon} size={26} color={p.accent} />
+            {p.logo && LOGOS[p.logo] ? (
+              <View style={{ backgroundColor: "#F5F5F3", borderRadius: radius.md, paddingVertical: space.lg, paddingHorizontal: space.md, alignItems: "center", marginBottom: space.md }}>
+                <Image source={LOGOS[p.logo]} resizeMode="contain" style={{ width: "80%", height: 72 }} />
               </View>
+            ) : null}
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              {!p.logo ? (
+                <View style={{ width: 54, height: 54, borderRadius: radius.md, backgroundColor: p.accent + "22", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: p.accent }}>
+                  <Ionicons name={p.icon || "storefront-outline"} size={26} color={p.accent} />
+                </View>
+              ) : null}
               <View style={{ flex: 1 }}>
                 <AppText variant="h3" style={{ fontSize: 16 }}>{p.name}</AppText>
                 <AppText variant="small" style={{ color: p.accent }}>{p.category}</AppText>
@@ -51,11 +70,26 @@ export default function Partners() {
               </View>
             </View>
             <AppText variant="body" style={{ marginTop: space.md }}>{p.blurb}</AppText>
+            {p.link ? (
+              <Button
+                title={p.action || "Visit"}
+                icon={p.action === "Book appointment" ? "calendar" : "external-link"}
+                small
+                testID={`partner-cta-${p.id}`}
+                onPress={() => open(p.link)}
+                style={{ marginTop: space.md }}
+              />
+            ) : (
+              <AppText variant="small" style={{ color: colors.faint, marginTop: space.sm }}>{p.action || "Details coming soon"}</AppText>
+            )}
           </Card>
         ))}
-        <AppText variant="small" style={{ color: colors.faint, paddingHorizontal: 4, marginTop: space.sm }}>
-          Referrals and data sharing require your explicit consent. Contact the club for details.
-        </AppText>
+        <View style={{ flexDirection: "row", gap: 10, alignItems: "flex-start", paddingHorizontal: 4, marginTop: space.sm }}>
+          <Feather name="info" size={14} color={colors.faint} style={{ marginTop: 2 }} />
+          <AppText variant="small" style={{ flex: 1, color: colors.faint }}>
+            Links open in your browser. Referrals and any data sharing require your explicit consent.
+          </AppText>
+        </View>
       </ScrollView>
     </View>
   );

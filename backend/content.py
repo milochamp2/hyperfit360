@@ -196,25 +196,25 @@ MEAL_SLOTS = [
 
 
 # ---- Partners drop box --------------------------------------------------
-# Directory of HYPERFIT360 partners. Detailed info/links to be provided later.
+# Trusted HYPERFIT360 partners with real details/links.
 PARTNERS = [
-    {"id": "osteo", "name": "Mitcham Osteopathy", "category": "Osteopathy & Bodywork", "filter": "osteo",
-     "offer": "Member priority appointments",
-     "blurb": "Hands-on assessment and treatment to keep you moving well and training pain-free.",
-     "icon": "body-outline", "accent": "#22E4E4", "action": "Details coming soon", "link": None},
-    {"id": "nutrition_warehouse", "name": "Nutrition Warehouse", "category": "Supplements & Nutrition", "filter": "nutrition",
-     "offer": "Hyperfit member offer",
-     "blurb": "Member offers on supplements, protein and everyday nutrition to support your goals.",
-     "icon": "cart-outline", "accent": "#A3E635", "action": "Details coming soon", "link": None},
-    {"id": "mitcham_physio", "name": "Mitcham Physio", "category": "Physiotherapy", "filter": "physio",
-     "offer": "Sports injury & rehab",
-     "blurb": "Sports injury assessment and rehab to get you back to full training safely.",
-     "icon": "fitness-outline", "accent": "#F472B6", "action": "Details coming soon", "link": None},
-    {"id": "recovery_hub", "name": "Recovery Hub", "category": "Recovery", "filter": "recovery",
-     "offer": "Cold plunge · sauna · boots",
-     "blurb": "Dedicated recovery facilities — cold plunge, sauna and compression boots.",
-     "icon": "snow-outline", "accent": "#38BDF8", "action": "Details coming soon", "link": None},
+    {"id": "hyform", "name": "HY-FORM", "category": "Supplements & Hydration", "filter": "nutrition",
+     "offer": "5g creatine + electrolytes · one sachet",
+     "blurb": "HY-FORM is a clinically dosed creatine and electrolyte formula in a single sachet — 5g "
+              "creatine monohydrate paired with electrolytes, in Citrus or Berry. All natural ingredients, "
+              "no sugar, no mixing multiple products, no guesswork on dosing. Built for hybrid performers "
+              "training across running, triathlon, CrossFit and functional fitness.",
+     "logo": "hyform", "accent": "#D4E815", "action": "Visit website", "link": "https://hyform.com.au/"},
+    {"id": "kaila_osteo", "name": "Dr. Kaila Swindell Osteo", "category": "Osteopathy & Rehab", "filter": "osteo",
+     "offer": "Hands-on osteo, exercise & rehab",
+     "blurb": "Dr Kaila Swindell is an Osteopath passionate about helping people move better, feel stronger "
+              "and get back to doing what they love. With a background in competitive netball and a strong "
+              "interest in exercise and rehabilitation, she takes an active, personalised, hands-on approach "
+              "— combined with exercise and practical advice to help you move confidently and manage your "
+              "body long-term.",
+     "logo": "kaila", "accent": "#22E4E4", "action": "Book appointment",
+     "link": "https://athlete-injury-management.cliniko.com/bookings#service"},
 ]
 
-PARTNER_FILTERS = ["all", "osteo", "nutrition", "physio", "recovery"]
+PARTNER_FILTERS = ["all", "osteo", "nutrition"]
 
