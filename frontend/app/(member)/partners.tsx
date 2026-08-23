@@ -10,6 +10,7 @@ import { colors, space, radius, font } from "@/src/theme";
 const LOGOS: Record<string, any> = {
   hyform: require("@/assets/images/partner-hyform.png"),
   kaila: require("@/assets/images/partner-kaila.png"),
+  adrian: require("@/assets/images/partner-adrian.png"),
 };
 
 export default function Partners() {
@@ -73,7 +74,7 @@ export default function Partners() {
             {p.link ? (
               <Button
                 title={p.action || "Visit"}
-                icon={p.action === "Book appointment" ? "calendar" : "external-link"}
+                icon={/book/i.test(p.action || "") ? "calendar" : "external-link"}
                 small
                 testID={`partner-cta-${p.id}`}
                 onPress={() => open(p.link)}

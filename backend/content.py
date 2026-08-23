@@ -214,7 +214,17 @@ PARTNERS = [
               "body long-term.",
      "logo": "kaila", "accent": "#22E4E4", "action": "Book appointment",
      "link": "https://athlete-injury-management.cliniko.com/bookings#service"},
+    {"id": "adrian_addamo", "name": "Adrian Addamo", "category": "Holistic Performance Coach", "filter": "coaching",
+     "offer": "Complimentary 30-minute Capacity Call",
+     "blurb": "Physical health is only one part of sustainable performance. Your mental focus, emotional "
+              "fitness, self-leadership and energy all influence how you perform at work, lead others and "
+              "show up at home. Adrian helps business owners, leaders and individuals expand their capacity "
+              "to manage pressure, make better decisions and perform at a high level — without sacrificing "
+              "their health, relationships or themselves. Whether you want personal coaching or support to "
+              "strengthen your team, book a complimentary 30-minute Capacity Call to explore what's right for you.",
+     "logo": "adrian", "accent": "#A78BFA", "action": "Book Your Capacity Call",
+     "link": "https://www.adrianaddamo.com/connect"},
 ]
 
-PARTNER_FILTERS = ["all", "osteo", "nutrition"]
+PARTNER_FILTERS = ["all", "osteo", "nutrition", "coaching"]
 
