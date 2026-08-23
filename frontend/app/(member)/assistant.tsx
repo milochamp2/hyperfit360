@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { View, ScrollView, TextInput, Pressable, Platform } from "react-native";
+import { View, ScrollView, TextInput, Pressable, Platform, Share, Modal } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, Feather } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import { api } from "@/src/api";
 import { AppText } from "@/src/ui";
@@ -22,6 +22,11 @@ export default function Assistant() {
   const [text, setText] = useState("");
   const [thinking, setThinking] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [emailFor, setEmailFor] = useState<any>(null);
+  const [emailAddr, setEmailAddr] = useState("");
+  const [emailMsg, setEmailMsg] = useState("");
+  const [emailBusy, setEmailBusy] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
 
   const load = useCallback(async () => {
@@ -53,6 +58,39 @@ export default function Assistant() {
   };
 
   const empty = loaded && messages.length === 0;
+
+  const shareUrlFor = (token: string) => `${process.env.EXPO_PUBLIC_BACKEND_URL}/api/share/assessment/${token}`;
+
+  const saveShare = async (m: any) => {
+    setBusyId(m.id);
+    try {
+      const res = await api.post("/member/assessment/save", { text: m.text });
+      const url = shareUrlFor(res.token);
+      if (Platform.OS === "web") {
+        setEmailMsg("");
+        alert(`Report saved. Shareable link:\n${url}`);
+      } else {
+        await Share.share({ message: `HYPERFIT360 progress assessment:\n${url}` });
+      }
+    } catch {} finally { setBusyId(null); }
+  };
+
+  const sendEmail = async () => {
+    setEmailBusy(true); setEmailMsg("");
+    try {
+      let token = "";
+      try { token = (await api.post("/member/assessment/save", { text: emailFor.text })).token; } catch {}
+      const res = await api.post("/member/assessment/email", {
+        text: emailFor.text,
+        share_url: token ? shareUrlFor(token) : undefined,
+        ...(emailAddr.trim() ? { email: emailAddr.trim() } : {}),
+      });
+      setEmailMsg(`Sent to ${res.sent_to}`);
+      setTimeout(() => { setEmailFor(null); setEmailAddr(""); setEmailMsg(""); }, 1600);
+    } catch (e: any) {
+      setEmailMsg(e?.message || "Couldn't send. Enter a parent email and try again.");
+    } finally { setEmailBusy(false); }
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="assistant-screen">
@@ -109,16 +147,32 @@ export default function Assistant() {
           {messages.map((m) => {
             const mine = m.role === "user";
             return (
-              <View key={m.id} style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "88%", flexDirection: "row", gap: 8 }}>
-                {!mine ? <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center", marginTop: 2 }}><Ionicons name="sparkles" size={14} color={colors.brand} /></View> : null}
-                <View style={{
-                  backgroundColor: mine ? colors.brand : colors.panel,
-                  borderWidth: mine ? 0 : 1, borderColor: colors.border,
-                  borderRadius: radius.lg, borderBottomRightRadius: mine ? 3 : radius.lg,
-                  borderBottomLeftRadius: mine ? radius.lg : 3, paddingHorizontal: 14, paddingVertical: 10, flexShrink: 1,
-                }}>
-                  <AppText style={{ fontFamily: font.body, fontSize: 14, lineHeight: 20, color: mine ? colors.onBrand : colors.onSurface }}>{m.text}</AppText>
+              <View key={m.id} style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "88%" }}>
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  {!mine ? <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center", marginTop: 2 }}><Ionicons name="sparkles" size={14} color={colors.brand} /></View> : null}
+                  <View style={{
+                    backgroundColor: mine ? colors.brand : colors.panel,
+                    borderWidth: mine ? 0 : 1, borderColor: colors.border,
+                    borderRadius: radius.lg, borderBottomRightRadius: mine ? 3 : radius.lg,
+                    borderBottomLeftRadius: mine ? radius.lg : 3, paddingHorizontal: 14, paddingVertical: 10, flexShrink: 1,
+                  }}>
+                    <AppText style={{ fontFamily: font.body, fontSize: 14, lineHeight: 20, color: mine ? colors.onBrand : colors.onSurface }}>{m.text}</AppText>
+                  </View>
                 </View>
+                {!mine && m.text && m.text.length > 120 ? (
+                  <View style={{ flexDirection: "row", gap: 8, marginTop: 6, marginLeft: 36 }}>
+                    <Pressable testID={`save-report-${m.id}`} onPress={() => saveShare(m)} disabled={busyId === m.id}
+                      style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.panel2, borderWidth: 1, borderColor: colors.border, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 }}>
+                      <Feather name="share-2" size={12} color={colors.brand} />
+                      <AppText style={{ color: colors.brand, fontFamily: font.displayMed, fontSize: 11 }}>Save & Share</AppText>
+                    </Pressable>
+                    <Pressable testID={`email-report-${m.id}`} onPress={() => { setEmailMsg(""); setEmailAddr(""); setEmailFor(m); }}
+                      style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.panel2, borderWidth: 1, borderColor: colors.border, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 }}>
+                      <Feather name="mail" size={12} color={colors.subtle} />
+                      <AppText style={{ color: colors.subtle, fontFamily: font.displayMed, fontSize: 11 }}>Email parent</AppText>
+                    </Pressable>
+                  </View>
+                ) : null}
               </View>
             );
           })}
@@ -147,6 +201,29 @@ export default function Assistant() {
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+
+      <Modal visible={!!emailFor} transparent animationType="fade" onRequestClose={() => setEmailFor(null)}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "center", padding: space.xl }}>
+          <View style={{ backgroundColor: colors.panel, borderRadius: radius.xl, padding: space.xl, borderWidth: 1, borderColor: colors.border }}>
+            <AppText variant="h2">Email assessment to parent</AppText>
+            <AppText variant="small" style={{ marginTop: 4, marginBottom: space.lg }}>We&apos;ll send this progress summary. Leave blank to use the guardian email on file.</AppText>
+            <TextInput
+              testID="assess-email-input" value={emailAddr} onChangeText={setEmailAddr}
+              placeholder="parent@email.com (optional)" placeholderTextColor={colors.faint}
+              autoCapitalize="none" keyboardType="email-address"
+              style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 12, color: colors.onSurface, fontFamily: font.body, fontSize: 15 }}
+            />
+            {emailMsg ? <AppText variant="small" style={{ color: emailMsg.startsWith("Sent") ? colors.success : colors.error, marginTop: space.sm }} testID="assess-email-msg">{emailMsg}</AppText> : null}
+            <Pressable testID="assess-email-send" onPress={sendEmail} disabled={emailBusy}
+              style={{ backgroundColor: colors.brand, borderRadius: radius.md, paddingVertical: 13, alignItems: "center", marginTop: space.lg }}>
+              <AppText style={{ color: colors.onBrand, fontFamily: font.displaySemi }}>{emailBusy ? "Sending…" : "Send"}</AppText>
+            </Pressable>
+            <Pressable onPress={() => setEmailFor(null)} style={{ paddingVertical: 12, alignItems: "center" }}>
+              <AppText variant="small" style={{ color: colors.subtle }}>Cancel</AppText>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

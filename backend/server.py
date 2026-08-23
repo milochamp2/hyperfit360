@@ -1604,6 +1604,127 @@ async def parent_email(body: ParentEmailIn, u: dict = Depends(current_user)):
     return {"ok": True, "sent_to": masked}
 
 
+# ============================ Assessment reports (save · share · email) ============================
+class SaveAssessmentIn(BaseModel):
+    text: str
+    title: str | None = None
+
+
+class EmailAssessmentIn(BaseModel):
+    text: str
+    share_url: str | None = None
+    email: EmailStr | None = None
+
+
+def _resolve_guardian_email(u: dict, provided) -> str | None:
+    prof = u.get("profile") or {}
+    if provided:
+        return str(provided)
+    return ((u.get("guardian_info") or {}).get("email")
+            or (prof.get("guardian") or {}).get("email")
+            or (prof.get("emergency_contact") or {}).get("email"))
+
+
+def _assessment_html(doc: dict) -> str:
+    from html import escape
+    body = escape(doc.get("body", "")).replace("\n", "<br/>")
+    name = escape(doc.get("member_name", "Athlete"))
+    when = escape(str(doc.get("created_at", ""))[:10])
+    return (
+        f'<!doctype html><html><head><meta charset="utf-8">'
+        f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'<title>{name} — Progress Assessment</title></head>'
+        f'<body style="margin:0;background:#080B0D;font-family:Arial,sans-serif;color:#E5E7EB">'
+        f'<div style="max-width:560px;margin:0 auto;padding:28px 18px">'
+        f'<div style="font-weight:bold;font-size:24px;font-style:italic;color:#fff">HYPERFIT<span style="color:#22E4E4">360</span></div>'
+        f'<div style="color:#22E4E4;letter-spacing:3px;font-size:11px;margin-top:2px">SELF. CARE. CLUB.</div>'
+        f'<h1 style="font-size:20px;color:#fff;margin:22px 0 4px">{name} &mdash; Progress Assessment</h1>'
+        f'<div style="color:#5B6672;font-size:12px;margin-bottom:18px">{when} &bull; 12-Week Youth Program</div>'
+        f'<div style="background:#10151A;border:1px solid #1E293B;border-radius:14px;padding:22px;font-size:15px;line-height:1.6;color:#D1D5DB">{body}</div>'
+        f'<p style="color:#5B6672;font-size:12px;margin-top:18px">Shared via the HYPERFIT360 app. '
+        f'Nutrition targets are a starting guide pending coach and Accredited Practising Dietitian review.</p>'
+        f'</div></body></html>'
+    )
+
+
+@api.get("/share/assessment/{token}")
+async def public_assessment(token: str):
+    from fastapi.responses import HTMLResponse
+    doc = await db.assessment_reports.find_one({"token": token}, NO_ID)
+    if not doc:
+        return HTMLResponse(
+            "<html><body style='background:#080B0D;color:#9AA5B1;font-family:sans-serif;"
+            "display:flex;align-items:center;justify-content:center;height:100vh'>"
+            "<p>This assessment link is no longer available.</p></body></html>", status_code=404)
+    return HTMLResponse(_assessment_html(doc))
+
+
+@api.post("/member/assessment/save")
+async def save_assessment(body: SaveAssessmentIn, u: dict = Depends(current_user)):
+    import uuid
+    text = (body.text or "").strip()
+    if not text:
+        raise HTTPException(400, "Nothing to save")
+    token = uuid.uuid4().hex[:12]
+    doc = {"id": "ar_" + uuid.uuid4().hex[:10], "token": token, "member_id": u["id"],
+           "member_name": u.get("name") or "Athlete", "title": (body.title or "Progress Assessment")[:120],
+           "body": text[:6000], "created_at": now_iso()}
+    await db.assessment_reports.insert_one(dict(doc))
+    await audit(u["id"], u["role"], "assessment_saved", u["id"])
+    return {"id": doc["id"], "token": token}
+
+
+@api.get("/member/assessment/reports")
+async def my_assessments(u: dict = Depends(current_user)):
+    docs = await db.assessment_reports.find({"member_id": u["id"]}, NO_ID).sort("created_at", -1).to_list(50)
+    return {"reports": docs}
+
+
+@api.get("/coach/assessment/{member_id}")
+async def coach_assessments(member_id: str, u: dict = Depends(require_roles("coach", "admin"))):
+    docs = await db.assessment_reports.find({"member_id": member_id}, NO_ID).sort("created_at", -1).to_list(50)
+    return {"reports": docs}
+
+
+@api.post("/member/assessment/email")
+async def email_assessment(body: EmailAssessmentIn, u: dict = Depends(current_user)):
+    from email_service import send_email, EMAIL_FROM_NAME
+    from html import escape
+    to = _resolve_guardian_email(u, body.email)
+    if not to:
+        raise HTTPException(400, "No parent/guardian email on file. Enter one to send.")
+    text = (body.text or "").strip()
+    if not text:
+        raise HTTPException(400, "Nothing to send")
+    name = u.get("name") or "Your athlete"
+    link = ""
+    if body.share_url:
+        link = (f'<p style="margin:16px 0 0"><a href="{escape(body.share_url)}" '
+                f'style="color:#22E4E4">View the full assessment online</a></p>')
+    html = (
+        f'<table role="presentation" width="100%" style="background:#080B0D"><tr><td align="center" style="padding:28px 16px">'
+        f'<table role="presentation" width="100%" style="max-width:520px;background:#10151A;border:1px solid #1E293B;border-radius:14px">'
+        f'<tr><td style="padding:28px;font-family:Arial,sans-serif;color:#E5E7EB">'
+        f'<div style="font-weight:bold;font-size:22px;font-style:italic;color:#fff">HYPERFIT<span style="color:#22E4E4">360</span></div>'
+        f'<div style="color:#22E4E4;letter-spacing:3px;font-size:11px;margin-top:2px">SELF. CARE. CLUB.</div>'
+        f'<h1 style="font-size:19px;color:#fff;margin:22px 0 10px">{escape(name)}&rsquo;s progress assessment</h1>'
+        f'<div style="color:#D1D5DB;font-size:14px;line-height:1.6;white-space:pre-wrap">{escape(text)}</div>'
+        f'{link}'
+        f'<p style="margin:16px 0 0;color:#5B6672;font-size:12px">Shared at {escape(name.split(" ")[0])}&rsquo;s request. '
+        f'Nutrition and training targets are a starting guide pending review by the coach and an Accredited Practising Dietitian. '
+        f'{escape(EMAIL_FROM_NAME)} will never ask you for passwords or payment by email.</p>'
+        f'</td></tr></table></td></tr></table>'
+    )
+    try:
+        await send_email(to=to, subject=f"{name}'s HYPERFIT360 progress assessment", html=html)
+    except Exception as e:
+        logger.error(f"Assessment email failed: {e}")
+        raise HTTPException(502, "Couldn't send the email right now. Please try again in a moment.")
+    await audit(u["id"], u["role"], "assessment_emailed", u["id"])
+    masked = to[:2] + "***" + to[to.find("@"):] if "@" in to else "***"
+    return {"ok": True, "sent_to": masked}
+
+
 # ============================ Coach <-> member chat ============================
 class MessageIn(BaseModel):
     text: str
