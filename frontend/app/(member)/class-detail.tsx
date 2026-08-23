@@ -40,11 +40,13 @@ export default function ClassDetail() {
         </Card>
 
         <AppText variant="label">Sessions</AppText>
-        {data.sessions.map((s: any) => (
+        {data.sessions.map((s: any) => {
+          const sLogo = CLASS_LOGOS[s.logo];
+          return (
           <Card key={s.session_id} testID={`class-session-${s.session_id}`} onPress={() => router.push(`/session/${s.session_id}?week=${s.next_week}`)}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <View style={{ width: 44, height: 44, borderRadius: radius.md, backgroundColor: data.accent + "22", alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name={data.icon} size={22} color={data.accent} />
+              <View style={{ width: 52, height: 52, borderRadius: radius.md, backgroundColor: sLogo ? "#000" : data.accent + "22", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                {sLogo ? <Image source={sLogo} resizeMode="contain" style={{ width: 48, height: 48 }} /> : <Ionicons name={data.icon} size={22} color={data.accent} />}
               </View>
               <View style={{ flex: 1 }}>
                 <AppText variant="h3" style={{ fontSize: 15 }}>{s.title}</AppText>
@@ -66,7 +68,8 @@ export default function ClassDetail() {
               ) : <Feather name="chevron-right" size={18} color={colors.faint} />}
             </View>
           </Card>
-        ))}
+          );
+        })}
       </ScrollView>
     </View>
   );

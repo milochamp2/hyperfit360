@@ -121,3 +121,10 @@ User provided HYPERFIT360_Final_App_Build_Structure.pdf + H360_UI_Layouts_PDF.pd
 - Logo tiles now use black background (#000, overflow hidden) with resizeMode=contain so full logo shows (hub 54×54 tile; class-detail wide 168×84 banner tile).
 - Boxing logo still pending from client — Boxing card keeps icon fallback until supplied.
 - Verified via QA member screenshots (Classes hub + Engine detail); QA member deleted after, 3 real users preserved.
+
+## Update — Boxing → "Hyper Chamber Boxing" (5 chamber sessions with logos)
+- Boxing class renamed "Hyper Chamber Boxing" (tag "5 Chambers"); RUMBLE logo on the class card (assets/images/class-boxing.png — swap if client prefers another).
+- 5 sessions replace the old 2: TEMPO (pace/rhythm), STRIDE (running/engine), SWEAT (max conditioning), SKILL (technique/reaction), RUMBLE (power rounds) — each 6 pods × 3×10, with 2-machine pods, ids sess_hc_*. Old sess_boxing_a/b docs deleted in ensure_classes (no logs existed).
+- Per-session logos: content.py SESSION_LOGOS → session doc `logo` field (seed) → returned by GET /api/member/classes/{key} → rendered in class-detail.tsx session tiles (52×52 black tile, contain). Assets: hc-{tempo,stride,sweat,skill,rumble}.png; keys hc_* in src/class-logos.ts.
+- Client says 4 MORE Hyper Chamber session logos are coming — when supplied, add new session defs + SESSION_LOGOS entries + assets + class-logos keys (structure is extensible).
+- Verified via QA member screenshots (hub card, 5-session detail w/ logos, TEMPO logger pods + Machine 1/2). QA member deleted; 3 real users preserved.

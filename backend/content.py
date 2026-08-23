@@ -253,9 +253,9 @@ CLASS_TYPES = [
     {"key": "hyrox", "title": "HYROX", "tag": "12-Week Simulation", "logo": "hyrox", "accent": "#A3E635",
      "icon": "stopwatch-outline", "blurb": "15-station HYROX race simulation.",
      "route": "/hyrox", "sessions": []},
-    {"key": "boxing", "title": "Boxing", "tag": "Skill & Conditioning", "logo": "boxing", "accent": "#F472B6",
-     "icon": "hand-left-outline", "blurb": "Boxing skills & conditioning.",
-     "sessions": ["sess_boxing_a", "sess_boxing_b"]},
+    {"key": "boxing", "title": "Hyper Chamber Boxing", "tag": "5 Chambers", "logo": "boxing", "accent": "#F472B6",
+     "icon": "hand-left-outline", "blurb": "Boxing skills & conditioning across five chamber sessions.",
+     "sessions": ["sess_hc_tempo", "sess_hc_stride", "sess_hc_sweat", "sess_hc_skill", "sess_hc_rumble"]},
 ]
 
 # session_id -> (title, focus, category, pods[])  where pod = (ex_id, name, machines)
@@ -276,13 +276,34 @@ CLASS_SESSION_DEFS = {
         ("ex_hyb_dead", "Deadlift", 1), ("ex_hyb_ski", "Ski Erg", 1),
         ("ex_hyb_ohp", "Overhead Press", 1), ("ex_hyb_bikeerg", "Bike Erg", 1),
         ("ex_hyb_lunge", "Walking Lunge", 1), ("ex_hyb_wallball", "Wall Balls", 1)]),
-    "sess_boxing_a": ("Boxing · Skill", "Technique & footwork", "boxing", [
-        ("ex_box_shadow", "Shadow Boxing", 1), ("ex_box_heavybag", "Heavy Bag Rounds", 2),
-        ("ex_box_pad", "Pad Work", 1), ("ex_box_speedbag", "Speed Bag", 2),
-        ("ex_box_doubleend", "Double-End Bag", 1), ("ex_box_core", "Core Circuit", 1)]),
-    "sess_boxing_b": ("Boxing · Conditioning", "Rounds & conditioning", "boxing", [
-        ("ex_box_skip", "Skipping", 1), ("ex_box_heavybag2", "Heavy Bag Rounds", 2),
-        ("ex_box_pushup", "Push-Ups", 1), ("ex_box_assault", "Assault Bike", 2),
-        ("ex_box_medball", "Med Ball Slams", 1), ("ex_box_plank", "Plank Circuit", 1)]),
+    "sess_hc_tempo": ("TEMPO · Hyper Chamber", "Pace & rhythm rounds", "boxing", [
+        ("ex_hc_skip", "Skipping", 1), ("ex_hc_bag_tempo", "Heavy Bag Tempo Rounds", 2),
+        ("ex_hc_shadow", "Shadow Boxing", 1), ("ex_hc_assault", "Assault Bike", 2),
+        ("ex_hc_ladder", "Footwork Ladder", 1), ("ex_hc_core", "Core Circuit", 1)]),
+    "sess_hc_stride": ("STRIDE · Hyper Chamber", "Running & engine work", "boxing", [
+        ("ex_hc_run", "Treadmill Run", 1), ("ex_hc_sled", "Sled Push", 1),
+        ("ex_hc_row", "Row Erg", 2), ("ex_hc_lunge", "Walking Lunge", 1),
+        ("ex_hc_stepover", "Box Step-Overs", 1), ("ex_hc_ski", "Ski Erg", 1)]),
+    "sess_hc_sweat": ("SWEAT · Hyper Chamber", "Max-effort conditioning", "boxing", [
+        ("ex_hc_bag_rounds", "Heavy Bag Rounds", 2), ("ex_hc_ropes", "Battle Ropes", 1),
+        ("ex_hc_echo", "Echo Bike", 2), ("ex_hc_medball", "Med Ball Slams", 1),
+        ("ex_hc_burpee", "Burpees", 1), ("ex_hc_kbswing", "Kettlebell Swings", 1)]),
+    "sess_hc_skill": ("SKILL · Hyper Chamber", "Technique & reaction", "boxing", [
+        ("ex_hc_pads", "Pad Work", 1), ("ex_hc_speedbag", "Speed Bag", 2),
+        ("ex_hc_doubleend", "Double-End Bag", 1), ("ex_hc_shadow2", "Shadow Boxing", 1),
+        ("ex_hc_slip", "Slip Rope Defence", 1), ("ex_hc_reaction", "Reaction Ball", 1)]),
+    "sess_hc_rumble": ("RUMBLE · Hyper Chamber", "Power rounds", "boxing", [
+        ("ex_hc_bag_power", "Heavy Bag Power Rounds", 2), ("ex_hc_uppercut", "Uppercut Bag", 1),
+        ("ex_hc_pushup", "Push-Ups", 1), ("ex_hc_mbthrow", "Med Ball Throws", 1),
+        ("ex_hc_sledge", "Sledgehammer Tyre", 1), ("ex_hc_plank", "Plank Circuit", 1)]),
+}
+
+# Per-session logo keys (Hyper Chamber). Mapped to images in frontend/src/class-logos.ts.
+SESSION_LOGOS = {
+    "sess_hc_tempo": "hc_tempo",
+    "sess_hc_stride": "hc_stride",
+    "sess_hc_sweat": "hc_sweat",
+    "sess_hc_skill": "hc_skill",
+    "sess_hc_rumble": "hc_rumble",
 }
 

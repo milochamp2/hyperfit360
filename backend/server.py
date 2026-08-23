@@ -1948,6 +1948,7 @@ async def member_class_detail(key: str, u: dict = Depends(current_user)):
         logged_n, next_week = await _session_week_state(u["id"], sid)
         machines = sum(1 for p in s["pods"] if len(p.get("machines") or []) > 1)
         sessions.append({"session_id": sid, "title": s["title"], "focus": s["focus"],
+                         "logo": s.get("logo"),
                          "pods": len(s["pods"]), "machine_pods": machines,
                          "logged_weeks": logged_n, "next_week": next_week})
     return {"key": cls["key"], "title": cls["title"], "tag": cls["tag"], "accent": cls["accent"],

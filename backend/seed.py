@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from db import db, now_iso, compute_checkin_flags
 from security import hash_password
-from content import HYROX_STATIONS, CLASS_TYPES, CLASS_SESSION_DEFS
+from content import HYROX_STATIONS, CLASS_TYPES, CLASS_SESSION_DEFS, SESSION_LOGOS
 
 SEED_VERSION = 8
 
@@ -331,8 +331,11 @@ async def ensure_classes():
                               "cues": "See coaching notes.", "video": None, "alternatives": []}
         session = {"id": sid, "program_id": f"prog_{category}", "day": "flex",
                    "title": title, "focus": focus, "category": category,
+                   "logo": SESSION_LOGOS.get(sid),
                    "pods": _build_class_pods(pods)}
         await db.sessions.replace_one({"id": sid}, session, upsert=True)
+    # Boxing restructured into 5 Hyper Chamber sessions — remove retired session docs.
+    await db.sessions.delete_many({"id": {"$in": ["sess_boxing_a", "sess_boxing_b"]}})
     for ex in exercises.values():
         await db.exercises.update_one({"id": ex["id"]}, {"$setOnInsert": ex}, upsert=True)
 
