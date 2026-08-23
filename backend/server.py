@@ -1422,12 +1422,44 @@ class AssistantIn(BaseModel):
 
 
 async def _member_context(u: dict) -> str:
-    parts = [f"You are speaking with {(u.get('name') or 'there').split(' ')[0]}."]
+    prof = u.get("profile") or {}
+    first = (u.get("name") or "there").split(" ")[0]
+    is_youth = u.get("role") == "youth_athlete"
+    parts = [f"You are speaking with {first}, a {'YOUTH athlete (child/teen)' if is_youth else 'member'}."]
+    # age
+    dob = u.get("dob") or prof.get("dob")
+    if dob:
+        try:
+            from datetime import date
+            y, m, d = [int(x) for x in str(dob)[:10].split("-")]
+            today = date.today()
+            age = today.year - y - ((today.month, today.day) < (m, d))
+            parts.append(f"Age approximately {age}.")
+        except Exception:
+            pass
+    if prof.get("goals"):
+        parts.append(f"Goals: {', '.join(prof['goals'])}.")
     parts.append("They ARE enrolled in the 12-Week Program." if u.get("twelve_week_enrolled")
                  else "They are NOT enrolled in the 12-Week Program.")
     logs = await db.workout_logs.find({"member_id": u["id"]}, NO_ID).to_list(300)
     if logs:
-        parts.append(f"They're around week {max(l['week'] for l in logs)} of training.")
+        parts.append(f"Training: around week {max(l['week'] for l in logs)}, {len(logs)} sessions logged.")
+    # HYROX progress
+    hlogs = await db.hyrox_logs.find({"member_id": u["id"]}, NO_ID).to_list(100)
+    if hlogs:
+        parts.append(f"HYROX: {len(set(l['week'] for l in hlogs))} weeks logged (latest week {max(l['week'] for l in hlogs)}).")
+    # recovery readiness
+    rec = await db.recovery_daily.find({"member_id": u["id"]}, NO_ID).sort("date", -1).to_list(1)
+    if rec:
+        r = compute_readiness(rec[0])
+        if r is not None:
+            parts.append(f"Latest recovery readiness: {r}/100.")
+    # nutrition plan targets
+    plan = u.get("nutrition_plan")
+    if plan:
+        mac = plan.get("macros") or {}
+        parts.append(f"Nutrition plan: {plan.get('plan_name')} at {plan.get('calorie')} kcal "
+                     f"(protein {mac.get('protein_g')}g, carbs {mac.get('carbs_g')}g, fats {mac.get('fat_g')}g).")
     ci = await db.checkins.find({"member_id": u["id"]}, NO_ID).sort("week", -1).to_list(1)
     if ci:
         c = ci[0]
@@ -1484,19 +1516,25 @@ async def assistant_send(body: AssistantIn, u: dict = Depends(current_user)):
     history = await db.ai_messages.find({"member_id": u["id"]}, NO_ID).sort("created_at", 1).to_list(300)
     ctx = await _member_context(u)
     system = (
-        "You are the HYPERFIT360 AI assistant — a professional strength & performance coaching assistant. "
+        "You are the HYPERFIT360 Youth Assessment Assistant — a professional strength & performance "
+        "assistant built into the 12-Week Youth Program. "
         f"{ctx} "
-        "You help members: (1) understand and move through the 12-Week Program journey — Consult, Program Design, "
-        "Testing (Week 1), 12-Week weekly progression, and the Final Test; (2) complete their weekly check-in by "
-        "asking about training %, energy, sleep, stress, soreness, a win and a barrier; (3) answer general training, "
-        "HYROX, recovery and nutrition questions. "
-        "STYLE RULES (follow strictly): Respond in plain text only. Do NOT use Markdown or any special formatting — "
-        "no asterisks, no bold, no italics, no backticks, no hashes, no bullet symbols. Do NOT use emojis. "
-        "Be precise and professional. Keep answers short: 2-4 sentences for most questions. "
-        "Only use a list when the member explicitly asks for steps or a sequence, and format it as plain numbered lines "
-        "like '1. ...' on their own line with no other markup. Address the member by their first name occasionally. "
-        "Give general guidance only — never medical, injury or clinical-nutrition diagnosis; for those, or for anything "
-        "serious, advise them to message their human coach or an appropriate practitioner."
+        "YOUR JOB: act like an assessment coach for the young athlete. When they share progress, or ask for "
+        "a review, produce a clear PROGRESS REPORT: (1) a short summary of how their block has gone "
+        "(training consistency, HYROX/strength trend, recovery readiness, check-in signals); (2) an assessment "
+        "of whether they are on track for their goals; (3) recommended TARGET MACROS (protein, carbs, fats and "
+        "rough daily calories) appropriate for a growing youth athlete; and (4) recommended EXERCISE focus for "
+        "the next block (movement priorities, session structure, intensity guidance). Keep numbers realistic and "
+        "conservative for a child/teen. You can also answer questions about their 12-week journey, check-ins, "
+        "training, recovery and nutrition. "
+        "STYLE RULES (follow strictly): Respond in plain text only. No Markdown or special formatting — no "
+        "asterisks, bold, italics, backticks, hashes or bullet symbols. No emojis. Be precise and encouraging, "
+        "never shaming. For a full progress report you may use plain numbered lines like '1. ...' for the four "
+        "sections; otherwise keep answers to 2-4 sentences. Address them by first name occasionally. "
+        "SAFETY: give general guidance only — never medical, injury or clinical-nutrition diagnosis. For anything "
+        "clinical, weight-sensitive, or concerning in a minor, tell them to speak with their coach, a parent/"
+        "guardian and an accredited practitioner. Always frame nutrition targets as a starting guide pending "
+        "review by their coach and an Accredited Practising Dietitian."
     )
     try:
         reply = _strip_markdown(await _assistant_reply(system, history[-13:-1], text))

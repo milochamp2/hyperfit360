@@ -5,7 +5,7 @@ import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { api } from "@/src/api";
 import { AppText, Header, Card, Button, Loading } from "@/src/ui";
-import { colors, space, font } from "@/src/theme";
+import { colors, space, radius, font } from "@/src/theme";
 
 function StatRow({ label, value, ok }: any) {
   return (
@@ -75,6 +75,19 @@ export default function Youth() {
             style={{ marginTop: space.md }}
             onPress={() => router.push("/(member)/checkin")}
           />
+        </Card>
+
+        <Card testID="youth-assistant" onPress={() => router.push("/(member)/assistant")} style={{ borderColor: colors.brand }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <View style={{ width: 46, height: 46, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
+              <Ionicons name="sparkles" size={22} color={colors.brand} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText variant="h3" style={{ fontSize: 16 }}>Assessment Assistant</AppText>
+              <AppText variant="small">Get a progress report + target macros & training focus</AppText>
+            </View>
+            <Feather name="chevron-right" size={20} color={colors.faint} />
+          </View>
         </Card>
 
         <Card>

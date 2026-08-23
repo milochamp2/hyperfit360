@@ -37,9 +37,9 @@ export default function MemberLayout() {
       <Tabs.Screen name="programs" options={{ title: "Programs", tabBarIcon: ({ color, size }) => <Ionicons name="grid" size={size} color={color} /> }} />
       <Tabs.Screen name="community" options={{ title: "Community", tabBarBadge: unread > 0 ? (unread > 9 ? "9+" : unread) : undefined, tabBarIcon: ({ color, size }) => <Ionicons name="people" size={size} color={color} /> }} />
       <Tabs.Screen name="health" options={{ title: "Health", tabBarIcon: ({ color, size }) => <Ionicons name="heart" size={size} color={color} /> }} />
-      <Tabs.Screen name="assistant" options={{ title: "H360 AI", tabBarIcon: ({ color, size }) => <Ionicons name="sparkles" size={size} color={color} /> }} />
       <Tabs.Screen name="profile" options={{ title: "Profile", tabBarIcon: ({ color, size }) => <Ionicons name="person" size={size} color={color} /> }} />
 
+      <Tabs.Screen name="assistant" options={{ href: null }} />
       <Tabs.Screen name="strength" options={{ href: null }} />
       <Tabs.Screen name="youth" options={{ href: null }} />
       <Tabs.Screen name="train" options={{ href: null }} />

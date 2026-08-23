@@ -121,6 +121,19 @@ export default function TwelveWeek() {
           );
         })}
 
+        <Card testID="tw-assistant" onPress={() => router.push("/(member)/assistant")} style={{ borderColor: colors.brand, marginTop: space.sm }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <View style={{ width: 46, height: 46, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
+              <Ionicons name="sparkles" size={22} color={colors.brand} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText variant="h3" style={{ fontSize: 16 }}>Assessment Assistant</AppText>
+              <AppText variant="small">Progress report + target macros & training focus</AppText>
+            </View>
+            <Feather name="chevron-right" size={20} color={colors.faint} />
+          </View>
+        </Card>
+
         <Button title="Email my progress to a parent" variant="secondary" icon="mail" onPress={() => { setErr(""); setSentMsg(""); setParentModal(true); }} testID="twelveweek-parent-email" style={{ marginTop: space.sm }} />
       </ScrollView>
 
