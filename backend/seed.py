@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from db import db, now_iso, compute_checkin_flags
 from security import hash_password
-from content import HYROX_STATIONS
+from content import HYROX_STATIONS, CLASS_TYPES, CLASS_SESSION_DEFS
 
 SEED_VERSION = 8
 
@@ -155,7 +155,6 @@ async def seed():
     await db.meta.update_one({"_id": "seed"}, {"$set": {"version": SEED_VERSION, "at": now_iso()}}, upsert=True)
     return
     # ---- demo data below intentionally skipped for launch (unreachable) ----
-
     # A tailored 12-week PT program for Ava
     await db.programs.insert_one({"id": "prog_pt_ava", "name": "Ava \u2013 12-Week Tailored", "type": "pt",
                                   "weeks": 12, "coach_id": "u_coach", "member_id": "u_ava", "active": True,
@@ -306,3 +305,49 @@ async def seed():
     ])
 
     await db.meta.update_one({"_id": "seed"}, {"$set": {"version": SEED_VERSION, "at": now_iso()}}, upsert=True)
+
+
+
+# ============================ Non-destructive class migration ============================
+def _build_class_pods(pods):
+    out = []
+    for i, (pid, name, machines) in enumerate(pods, 1):
+        pod = {"pod": i, "exercise_id": pid, "exercise_name": name, "sets": 3,
+               "reps": "10", "tempo": "2-0-1", "rest_sec": 90, "target_rpe": 8,
+               "notes": "3 working sets of 10 reps."}
+        if machines and machines > 1:
+            pod["machines"] = [f"Machine {n}" for n in range(1, machines + 1)]
+        out.append(pod)
+    return out
+
+
+async def ensure_classes():
+    """Idempotent: upsert class programs, sessions and their exercises.
+    NEVER touches users or workout logs."""
+    exercises = {}
+    for sid, (title, focus, category, pods) in CLASS_SESSION_DEFS.items():
+        for pid, name, _m in pods:
+            exercises[pid] = {"id": pid, "name": name, "category": category,
+                              "cues": "See coaching notes.", "video": None, "alternatives": []}
+        session = {"id": sid, "program_id": f"prog_{category}", "day": "flex",
+                   "title": title, "focus": focus, "category": category,
+                   "pods": _build_class_pods(pods)}
+        await db.sessions.replace_one({"id": sid}, session, upsert=True)
+    for ex in exercises.values():
+        await db.exercises.update_one({"id": ex["id"]}, {"$setOnInsert": ex}, upsert=True)
+
+    # Add 2-machine spots to existing Strength pods (Leg Press, Lat Pulldown) as examples.
+    await db.sessions.update_one({"id": "sess_lower", "pods.exercise_id": "ex_legpress"},
+                                 {"$set": {"pods.$.machines": ["Machine 1", "Machine 2"]}})
+    await db.sessions.update_one({"id": "sess_upper", "pods.exercise_id": "ex_pulldown"},
+                                 {"$set": {"pods.$.machines": ["Machine 1", "Machine 2"]}})
+
+    # Class programs. strength=prog_8wk, hyrox=prog_hyrox already exist.
+    for c in CLASS_TYPES:
+        if c["key"] in ("strength", "hyrox"):
+            continue
+        pid = f"prog_{c['key']}"
+        await db.programs.replace_one({"id": pid}, {
+            "id": pid, "name": c["title"], "type": "class", "class_key": c["key"],
+            "weeks": 8, "coach_id": "u_admin", "member_id": None, "active": True,
+            "open_to_all": True, "sessions": c["sessions"]}, upsert=True)

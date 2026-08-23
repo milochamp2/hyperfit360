@@ -224,7 +224,65 @@ PARTNERS = [
               "strengthen your team, book a complimentary 30-minute Capacity Call to explore what's right for you.",
      "logo": "adrian", "accent": "#A78BFA", "action": "Book Your Capacity Call",
      "link": "https://www.adrianaddamo.com/connect"},
+    {"id": "nutrition_warehouse", "name": "Nutrition Warehouse Ringwood", "category": "Supplements & Health", "filter": "nutrition",
+     "offer": "Sports nutrition, vitamins & supplements",
+     "blurb": "Nutrition Warehouse is one of Australia's largest sports nutrition retailers with a local store "
+              "right here in Ringwood. Grab your protein, creatine, pre-workout, vitamins and recovery essentials "
+              "in-store or online with Click & Collect. Friendly staff can help you match the right products to "
+              "your HYPERFIT360 goals.",
+     "logo": "nutriwarehouse", "accent": "#F59E0B", "action": "Visit website",
+     "link": "https://www.nutritionwarehouse.com.au/pages/ringwood-vitamins-and-supplements"},
 ]
 
 PARTNER_FILTERS = ["all", "osteo", "nutrition", "coaching"]
+
+
+# ---- Class types (pod/station tracked classes) --------------------------
+# Each class is tracked like Strength: pods with 3 working sets x 10 reps by default.
+# A pod can have 2 machines -> the member logs a separate set-group per machine.
+CLASS_TYPES = [
+    {"key": "engine", "title": "Engine", "tag": "Cardio", "logo": "engine", "accent": "#F97316",
+     "icon": "speedometer-outline", "blurb": "Conditioning & cardio capacity work.",
+     "sessions": ["sess_engine_a", "sess_engine_b"]},
+    {"key": "hybrid", "title": "Hybrid", "tag": "Strength + Cardio", "logo": "hybrid", "accent": "#22E4E4",
+     "icon": "flash-outline", "blurb": "Mixed strength and conditioning.",
+     "sessions": ["sess_hybrid_a", "sess_hybrid_b"]},
+    {"key": "strength", "title": "Strength", "tag": "Upper & Lower", "logo": "strength", "accent": "#60A5FA",
+     "icon": "barbell-outline", "blurb": "Upper & lower strength progression.",
+     "sessions": ["sess_upper", "sess_lower"]},
+    {"key": "hyrox", "title": "HYROX", "tag": "12-Week Simulation", "logo": "hyrox", "accent": "#A3E635",
+     "icon": "stopwatch-outline", "blurb": "15-station HYROX race simulation.",
+     "route": "/hyrox", "sessions": []},
+    {"key": "boxing", "title": "Boxing", "tag": "Skill & Conditioning", "logo": "boxing", "accent": "#F472B6",
+     "icon": "hand-left-outline", "blurb": "Boxing skills & conditioning.",
+     "sessions": ["sess_boxing_a", "sess_boxing_b"]},
+]
+
+# session_id -> (title, focus, category, pods[])  where pod = (ex_id, name, machines)
+CLASS_SESSION_DEFS = {
+    "sess_engine_a": ("Engine · Intervals", "Row • Bike • Ski", "engine", [
+        ("ex_eng_row", "Row Erg Intervals", 2), ("ex_eng_ski", "Ski Erg Intervals", 1),
+        ("ex_eng_assault", "Assault Bike", 2), ("ex_eng_bikeerg", "Bike Erg", 1),
+        ("ex_eng_sledpush", "Sled Push", 1), ("ex_eng_burpee", "Burpee Intervals", 1)]),
+    "sess_engine_b": ("Engine · Threshold", "Steady-state capacity", "engine", [
+        ("ex_eng_run", "Treadmill Run", 1), ("ex_eng_row2", "Row Erg", 2),
+        ("ex_eng_wallball", "Wall Balls", 1), ("ex_eng_ski2", "Ski Erg", 1),
+        ("ex_eng_farmers", "Farmers Carry", 1), ("ex_eng_echo", "Echo Bike", 2)]),
+    "sess_hybrid_a": ("Hybrid · Push/Pull + Engine", "Strength paired with cardio", "hybrid", [
+        ("ex_hyb_squat", "Back Squat", 1), ("ex_hyb_row", "Row Erg", 2),
+        ("ex_hyb_bench", "Bench Press", 1), ("ex_hyb_assault", "Assault Bike", 2),
+        ("ex_hyb_pullup", "Pull-Ups", 1), ("ex_hyb_kbswing", "Kettlebell Swing", 1)]),
+    "sess_hybrid_b": ("Hybrid · Full Body", "Full-body strength + engine", "hybrid", [
+        ("ex_hyb_dead", "Deadlift", 1), ("ex_hyb_ski", "Ski Erg", 1),
+        ("ex_hyb_ohp", "Overhead Press", 1), ("ex_hyb_bikeerg", "Bike Erg", 1),
+        ("ex_hyb_lunge", "Walking Lunge", 1), ("ex_hyb_wallball", "Wall Balls", 1)]),
+    "sess_boxing_a": ("Boxing · Skill", "Technique & footwork", "boxing", [
+        ("ex_box_shadow", "Shadow Boxing", 1), ("ex_box_heavybag", "Heavy Bag Rounds", 2),
+        ("ex_box_pad", "Pad Work", 1), ("ex_box_speedbag", "Speed Bag", 2),
+        ("ex_box_doubleend", "Double-End Bag", 1), ("ex_box_core", "Core Circuit", 1)]),
+    "sess_boxing_b": ("Boxing · Conditioning", "Rounds & conditioning", "boxing", [
+        ("ex_box_skip", "Skipping", 1), ("ex_box_heavybag2", "Heavy Bag Rounds", 2),
+        ("ex_box_pushup", "Push-Ups", 1), ("ex_box_assault", "Assault Bike", 2),
+        ("ex_box_medball", "Med Ball Slams", 1), ("ex_box_plank", "Plank Circuit", 1)]),
+}
 

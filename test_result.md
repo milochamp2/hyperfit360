@@ -175,3 +175,25 @@ Seed bumped to v7. Sam (u_member), Jordan, Mia = twelve_week_enrolled=True.
   - Member Progress tab: "open-report-card" navigates to /report
   - Coach member detail: "open-member-report" button → /report?memberId=...
 - Verified by main agent: member report API, share token creation, public HTML renders (screenshot), in-app report screen renders (screenshot)
+
+
+## Feature: Class types + Heart rate + 2-machine pods + 12-week weekly recovery + Nutrition Warehouse partner + Coach-PT assistant reprompt (Aug 2026)
+### Backend (server.py, content.py, seed.py)
+- content.py: CLASS_TYPES (engine, hybrid, strength, hyrox, boxing) + CLASS_SESSION_DEFS (pods with optional 2-machine spots). All pods 3 sets x 10 reps. Added PARTNERS entry nutrition_warehouse (filter nutrition, Visit website -> ringwood page).
+- seed.py: NON-DESTRUCTIVE ensure_classes() (called at startup after seed()) upserts class programs (prog_engine/hybrid/boxing), class sessions + exercises; adds 2-machine spots to Strength Leg Press (sess_lower) & Lat Pulldown (sess_upper). Does NOT touch users/logs. SEED_VERSION unchanged (8) so real accounts preserved.
+- Models: SetEntry.machine (str|None); WorkoutLogIn.avg_bpm/max_bpm (int|None). log_workout id now log_{uid}_{session_id}_{week} (per-session, no day collisions) and stores avg_bpm/max_bpm.
+- New endpoints: GET /api/member/classes (classes[] + pathways[]), GET /api/member/classes/{key} (sessions w/ next_week, logged_weeks, machine_pods count). GET/POST /api/member/twelve-week/recovery (weekly readiness, stored in recovery_weekly by member+week).
+- Assistant reprompt: system message = "COACH H360" high-performing S&C coach & PT running a weekly check-in (review week, on-track assessment, target macros, exercise focus, accountability questions). Youth-safe branch when role==youth_athlete. Plain-text style + APD/coach safety retained.
+### Frontend
+- programs.tsx = Classes hub (GET /member/classes): class cards (accent tile/logo fallback via src/class-logos.ts) + Coaching pathways (12-week, PT). Routes: hyrox->/hyrox, others->/(member)/class-detail?key=.
+- New (member)/class-detail.tsx: class sessions list w/ next_week + 2-machine badges -> /session/{id}?week=next_week.
+- session/[id].tsx: renders per-machine set groups for 2-machine pods (each set carries machine label), plus Heart rate card (Avg/Max BPM steppers). Save sends machine + avg_bpm/max_bpm.
+- twelve-week.tsx: "Weekly recovery check" card + modal (sleep hrs, energy/soreness/stress/mood 1-5, activity chips, notes) -> POST /member/twelve-week/recovery.
+- partners.tsx: added nutriwarehouse logo (assets/images/partner-nutriwarehouse.png).
+### Verified by main agent (curl + screenshots)
+- /member/classes + /member/classes/engine return correct data; workout-log with machines + HR persists and reloads (avg 142/max 178, machine labels); 12wk recovery GET; screenshots: Classes hub, Engine detail (2x 2-MACHINE badges), session with Machine 1/Machine 2 groups + Heart rate card, weekly recovery modal.
+- Data safety: created+deleted isolated qa_member for UI test; 3 real user accounts preserved (no wipe).
+### NEEDS testing agent
+- Backend: GET /member/classes, GET /member/classes/{key} (incl 404 bad key), POST /member/workout-log (machine sets + avg/max bpm + per-session id, previous-performance across weeks), GET/POST /member/twelve-week/recovery, POST /member/assistant (coach-PT weekly check-in, plain text), GET /member/partners (nutrition_warehouse present). Regression: login/unlock, strength session, HYROX, report.
+- Frontend: Classes hub -> class-detail -> session logging (2-machine + HR) save; 12-week weekly recovery modal save.
+- Test member creation: run `python /app/backend/qa_member.py` (qa_member@hyperfit.com.au / Qa1234#pass, app_unlocked, twelve_week_enrolled) then DELETE it after testing to preserve the 3 real accounts.

@@ -1,0 +1,49 @@
+{
+  "summary": "HYPERFIT360 iteration 8 (Classes + machine-tracked pods + heart rate + weekly recovery + coach-PT assistant + Nutrition Warehouse Ringwood partner) validated end-to-end. BACKEND: 22/22 tests PASS in /app/backend/tests/test_classes_hr_recovery_v8.py against qa_member@hyperfit.com.au (isolated QA member, cleaned up post-run). Covered: (1) GET /api/member/classes returns 5 class cards (engine, hybrid, strength, hyrox, boxing) each with tag/logo/accent/session_count, and pathways [twelve, pt]. (2) GET /api/member/classes/{key} returns sessions with next_week, logged_weeks, machine_pods; engine sess_engine_a has machine_pods>=1. GET /api/member/classes/does_not_exist -> 404. (3) POST /api/member/workout-log with sets carrying machine=Machine 1 / Machine 2 AND avg_bpm=148, max_bpm=178 persists (log id=log_{uid}_{session_id}_{week}); GET /api/member/session/sess_engine_a?week=5 reloads existing_log with avg_bpm=148, max_bpm=178 and both machine labels. (4) Two sessions in the same week (sess_engine_a + sess_engine_b, both week=5) produced distinct log ids — session 1's HR (148) was NOT clobbered by session 2's (140). (5) previous-performance carries across weeks: logged wk6 top_set load=70, GET wk7 shows previous.week=6 previous.top_set.load=70. (6) GET /api/member/twelve-week/recovery returns week + activities_catalog (6 items) + logged flag + metrics + trend; POST returns readiness 0..100; re-GET flips logged=true and metrics/notes persisted. (7) POST /api/member/assistant reply text is plain (no **/`/emoji); GET history returns messages list. (8) GET /api/member/partners: includes 'Nutrition Warehouse Ringwood' (filter=nutrition, action='Visit website', link https://…), filters include 'coaching'. (9) Regression: /auth/login, /member/session/sess_lower GET+log, /member/hyrox, /member/report all 200. FRONTEND (Expo web, mobile 390x844, qa_member login OK): Programs tab renders 5 class cards (Engine 2 sessions · 3 logged, Hybrid, Strength 2 sessions · 2 logged, HYROX Tap to open tracker, Boxing) + Coaching pathways (12-Week Personalised active). Tapping Engine opens class-detail with 2 sessions (Engine · Intervals with '2× 2-MACHINE' badge, Engine · Threshold '2× 2-MACHINE'). Tapping a session opens the session logger showing 'Pod 1 · 2 MACHINES · Row Erg Intervals', a 'Machine 1' group and a 'Machine 2' group with separate set rows, and a testID='session-heart-rate' card with hr-avg/hr-max steppers. When reloading /session/sess_engine_a?week=5 the HR steppers correctly re-hydrated to 148/178 from the previously saved log. Save Session button present. 12-Week Personalised pathway → twelveweek-screen → 'Weekly recovery check' card → 'Log this week's recovery' opens the modal (Sleep hours, Energy/Soreness/Stress/Mood 1-5 chips, activities toggles, Save recovery). Clicked Energy=4/Soreness=4/Stress=4/Mood=4 + walk activity + Save recovery → card updated to 'Week 6 logged · Readiness 67/100 (Good)'. Only non-blocking console warning is 'props.pointerEvents is deprecated' from react-native-web internals (also present in iter7).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/auth/login", "issue": "Response returns access_token (not token). Not a bug — just a note for future test writers so they parse access_token."},
+      {"endpoint": "POST /api/member/assistant", "issue": "Same as iter7 note — reply is the full assistant message doc {id,member_id,role,text,created_at}, not a bare string. Frontend reads reply.text; would be cleaner as {reply:string, message_id:string}."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_classes_hr_recovery_v8.py",
+    "/app/test_reports/pytest/iter8_results.xml"
+  ],
+  "action_items": [
+    "None blocking. Optional cleanup carried over from iter5/6/7: backend/server.py is now ~2180 lines — split into routers (classes, twelve_week, assistant, recovery, partners) when convenient.",
+    "Optional: normalize POST /api/member/assistant to {reply:string, message_id:string}."
+  ],
+  "critical_code_review_comments": [
+    "server.py:455 WorkoutLogIn.SetEntry has optional machine:str|None; server.py:459 log id is deterministic per (uid, session_id, week) — same-week logs across sessions do NOT collide (verified in test). Good.",
+    "server.py:462 avg_bpm/max_bpm are stored directly on the log document and echoed back inside existing_log on GET /member/session — the frontend reads d.existing_log?.avg_bpm to hydrate the HR inputs (session/[id].tsx:73-74).",
+    "server.py:1938 /member/classes/{key} returns machine_pods computed as pods with len(machines)>1 — verified: sess_engine_a has 2 such pods (ex_eng_row + ex_eng_assault).",
+    "server.py:1441 /member/twelve-week/recovery uses replace_one upsert keyed on (member_id, week) — safe idempotent.",
+    "server.py:1590 assistant reply passes through _strip_markdown() which removes **/`/#/emoji ranges — the plain-text guarantee is enforced server-side rather than relying on the LLM's compliance.",
+    "content.py:227 Nutrition Warehouse Ringwood has filter='nutrition' and action='Visit website' with a valid link — matches spec exactly. content.py:237 PARTNER_FILTERS = ['all','osteo','nutrition','coaching'] — 'coaching' present as required.",
+    "frontend session/[id].tsx:184 renders pods with per-machine sub-groups; setRow filters e.sets by (s.machine == m) so the payload cleanly carries the machine label per set — matches the SetEntry backend schema.",
+    "frontend programs.tsx:37 uses testID=`class-${c.key}` and pathway-${p.key} — clean and stable for future test agents.",
+    "frontend class-detail.tsx:44 routes sessions to /session/{id}?week={next_week} — good UX (auto-advances to the next unlogged week).",
+    "frontend twelve-week.tsx:185 tw-recovery-log opens the modal; twelve-week.tsx:237 rec-save posts the payload — flow validated via Playwright."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_classes_hr_recovery_v8.py (NEW — 22 pytest tests covering classes list/detail, workout-log w/ machine+HR persistence & no-collision, previous-perf across weeks, twelve-week weekly recovery, assistant plain-text, partners incl. Nutrition Warehouse Ringwood, and strength/HYROX/report regression).",
+    "/app/backend/qa_member_cleanup.py (NEW — helper to remove qa_member@hyperfit.com.au + its workout_logs/recovery_weekly/recovery_daily/ai_messages)."
+  ],
+  "success_rate": {
+    "backend": "100% (22/22 tests PASS in test_classes_hr_recovery_v8.py).",
+    "frontend": "100% of iter-8 flows validated: qa login → Programs tab shows 5 class cards + pathways → Engine class-detail shows sessions w/ 2× 2-MACHINE badge → session logger shows Machine 1 / Machine 2 groups + Heart rate card w/ hr-avg/hr-max steppers → HR reloaded from a prior save (148/178) → 12-Week → Weekly recovery modal → Save updated card to 'Week 6 logged · Readiness 67/100 (Good)'."
+  },
+  "seed_data_creation": "Created qa_member@hyperfit.com.au / Qa1234#pass via /app/backend/qa_member.py, and DELETED it plus 6 workout_logs, 1 recovery_weekly, 2 ai_messages via /app/backend/qa_member_cleanup.py at end of run. The 3 real user accounts (admin + 2 real members) were untouched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Iter-8 tests live in /app/backend/tests/test_classes_hr_recovery_v8.py. It loads EXPO_PUBLIC_BACKEND_URL from /app/frontend/.env at import time (falls back to EXPO_BACKEND_URL) so it runs standalone (no conftest.py dependency). Login response returns access_token, NOT token. To re-run: python /app/backend/qa_member.py → pytest → python /app/backend/qa_member_cleanup.py. Bottom-tab clicks use `page.get_by_text('Programs', exact=True).last.click(force=True)` — the aria-label locator `.first` sometimes matches the header. testIDs verified: login-email/login-password/login-submit, programs-screen, class-<engine|hybrid|strength|hyrox|boxing>, pathway-<twelve|pt>, class-detail-screen, class-session-<sid>, session-screen, session-heart-rate, hr-avg/hr-max, set-load-<ex>-<i> etc, session-save, twelveweek-screen, tw-recovery, tw-recovery-log, rec-<energy|soreness|stress|mood>-<1..5>, rec-act-<key>, rec-save, partner-<id>, partner-cta-<id>. The bcrypt '__about__' passlib warning in seed scripts is non-blocking (documented since iter5).",
+  "rca_of_issue": "N/A — no bugs to RCA. All specified features from the review-request were verified working."
+}

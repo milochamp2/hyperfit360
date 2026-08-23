@@ -9,7 +9,7 @@ import { api } from "@/src/api";
 import { AppText, Header, Button, Loading, Card } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
-type SetV = { load: string; reps: string; rpe: string };
+type SetV = { load: string; reps: string; rpe: string; machine: string | null };
 type EntryV = { sets: SetV[]; completed: boolean; pain_flag: boolean; substitution: string };
 
 function Stepper({ value, onChange, step = 2.5, testID }: any) {
@@ -40,6 +40,8 @@ export default function SessionLog() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
   const [entries, setEntries] = useState<Record<string, EntryV>>({});
+  const [avgBpm, setAvgBpm] = useState("");
+  const [maxBpm, setMaxBpm] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
@@ -51,17 +53,25 @@ export default function SessionLog() {
       const existing = d.existing_log?.entries?.find((e: any) => e.exercise_id === pod.exercise_id);
       const prevLoad = pod.previous?.top_set?.load;
       const count = pod.sets || 3;
-      init[pod.exercise_id] = existing
-        ? {
-            sets: existing.sets.map((s: any) => ({ load: String(s.load), reps: String(s.reps), rpe: s.rpe ? String(s.rpe) : "" })),
-            completed: existing.completed, pain_flag: existing.pain_flag, substitution: existing.substitution || "",
+      const machines: (string | null)[] = pod.machines && pod.machines.length ? pod.machines : [null];
+      if (existing) {
+        init[pod.exercise_id] = {
+          sets: existing.sets.map((s: any) => ({ load: String(s.load), reps: String(s.reps), rpe: s.rpe ? String(s.rpe) : "", machine: s.machine ?? null })),
+          completed: existing.completed, pain_flag: existing.pain_flag, substitution: existing.substitution || "",
+        };
+      } else {
+        const sets: SetV[] = [];
+        for (const m of machines) {
+          for (let i = 0; i < count; i++) {
+            sets.push({ load: prevLoad ? String(prevLoad) : "", reps: String(parseInt(pod.reps) || 0), rpe: "", machine: m });
           }
-        : {
-            sets: Array.from({ length: count }, () => ({ load: prevLoad ? String(prevLoad) : "", reps: String(parseInt(pod.reps) || 0), rpe: "" })),
-            completed: false, pain_flag: false, substitution: "",
-          };
+        }
+        init[pod.exercise_id] = { sets, completed: false, pain_flag: false, substitution: "" };
+      }
     }
     setEntries(init);
+    setAvgBpm(d.existing_log?.avg_bpm ? String(d.existing_log.avg_bpm) : "");
+    setMaxBpm(d.existing_log?.max_bpm ? String(d.existing_log.max_bpm) : "");
   }, [id, week]);
 
   useEffect(() => { load().catch(() => {}); }, [load]);
@@ -89,6 +99,8 @@ export default function SessionLog() {
         week: data.week,
         day: data.session.day,
         session_rpe: null,
+        avg_bpm: avgBpm ? parseInt(avgBpm) : null,
+        max_bpm: maxBpm ? parseInt(maxBpm) : null,
         entries: data.session.pods.map((pod: any) => {
           const e = entries[pod.exercise_id];
           return {
@@ -100,7 +112,7 @@ export default function SessionLog() {
             notes: null,
             sets: e.sets
               .filter((s) => s.load !== "" || s.reps !== "")
-              .map((s) => ({ load: parseFloat(s.load) || 0, reps: parseInt(s.reps) || 0, rpe: s.rpe ? parseFloat(s.rpe) : null })),
+              .map((s) => ({ load: parseFloat(s.load) || 0, reps: parseInt(s.reps) || 0, rpe: s.rpe ? parseFloat(s.rpe) : null, machine: s.machine })),
           };
         }),
       };
@@ -113,18 +125,45 @@ export default function SessionLog() {
     }
   };
 
+  const renderSetRow = (pod: any, s: SetV, i: number, localNum: number) => (
+    <View key={i} style={styles.setRow}>
+      <View style={styles.setNum}><AppText style={{ color: colors.brand, fontFamily: font.displaySemi }}>{localNum}</AppText></View>
+      <View style={{ flex: 1 }}>
+        <Stepper value={s.load} step={2.5} onChange={(v: string) => setSet(pod.exercise_id, i, "load", v)} testID={`set-load-${pod.exercise_id}-${i}`} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Stepper value={s.reps} step={1} onChange={(v: string) => setSet(pod.exercise_id, i, "reps", v)} testID={`set-reps-${pod.exercise_id}-${i}`} />
+      </View>
+      <TextInput
+        testID={`set-rpe-${pod.exercise_id}-${i}`}
+        value={s.rpe}
+        onChangeText={(v) => setSet(pod.exercise_id, i, "rpe", v)}
+        keyboardType="decimal-pad"
+        placeholder="-"
+        placeholderTextColor={colors.faint}
+        style={styles.rpeInput}
+      />
+    </View>
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="session-screen">
       <Header title={data.session.title} subtitle={`Week ${data.week} · ${data.session.focus}`} onBack={() => router.back()} />
       <KeyboardAwareScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 120, gap: space.md }} bottomOffset={90} keyboardShouldPersistTaps="handled">
-        {data.session.pods.map((pod: any, idx: number) => {
+        {data.session.pods.map((pod: any) => {
           const e = entries[pod.exercise_id];
           if (!e) return null;
+          const machines: (string | null)[] = pod.machines && pod.machines.length ? pod.machines : [null];
           return (
             <Card key={pod.exercise_id} testID={`pod-${pod.exercise_id}`} style={e.completed ? { borderColor: colors.success } : e.pain_flag ? { borderColor: colors.error } : undefined}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
                 <View style={{ flex: 1 }}>
-                  <AppText variant="label">Pod {pod.pod}</AppText>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <AppText variant="label">Pod {pod.pod}</AppText>
+                    {machines.length > 1 ? (
+                      <View style={styles.machineBadge}><AppText style={{ color: colors.brand, fontFamily: font.displaySemi, fontSize: 9 }}>2 MACHINES</AppText></View>
+                    ) : null}
+                  </View>
                   <AppText variant="h3">{pod.exercise_name}</AppText>
                   <AppText variant="small">{`${pod.sets} × ${pod.reps} · tempo ${pod.tempo} · RPE ${pod.target_rpe}`}</AppText>
                 </View>
@@ -142,32 +181,28 @@ export default function SessionLog() {
                 <View style={styles.prevBadge}><AppText variant="small">No previous data — set your baseline.</AppText></View>
               )}
 
-              {/* Column headers */}
-              <View style={styles.setHeader}>
-                <AppText variant="label" style={{ width: 34 }}>Set</AppText>
-                <AppText variant="label" style={{ flex: 1, textAlign: "center" }}>Load (kg)</AppText>
-                <AppText variant="label" style={{ flex: 1, textAlign: "center" }}>Reps</AppText>
-                <AppText variant="label" style={{ width: 54, textAlign: "center" }}>RPE</AppText>
-              </View>
-
-              {e.sets.map((s, i) => (
-                <View key={i} style={styles.setRow}>
-                  <View style={styles.setNum}><AppText style={{ color: colors.brand, fontFamily: font.displaySemi }}>{i + 1}</AppText></View>
-                  <View style={{ flex: 1 }}>
-                    <Stepper value={s.load} step={2.5} onChange={(v: string) => setSet(pod.exercise_id, i, "load", v)} testID={`set-load-${pod.exercise_id}-${i}`} />
+              {machines.map((m, mi) => (
+                <View key={mi}>
+                  {m ? (
+                    <View style={styles.machineHeader}>
+                      <Feather name="cpu" size={13} color={colors.brand} />
+                      <AppText style={{ fontFamily: font.displaySemi, fontSize: 12, color: colors.brand }}>{m}</AppText>
+                    </View>
+                  ) : null}
+                  <View style={styles.setHeader}>
+                    <AppText variant="label" style={{ width: 34 }}>Set</AppText>
+                    <AppText variant="label" style={{ flex: 1, textAlign: "center" }}>Load (kg)</AppText>
+                    <AppText variant="label" style={{ flex: 1, textAlign: "center" }}>Reps</AppText>
+                    <AppText variant="label" style={{ width: 54, textAlign: "center" }}>RPE</AppText>
                   </View>
-                  <View style={{ flex: 1 }}>
-                    <Stepper value={s.reps} step={1} onChange={(v: string) => setSet(pod.exercise_id, i, "reps", v)} testID={`set-reps-${pod.exercise_id}-${i}`} />
-                  </View>
-                  <TextInput
-                    testID={`set-rpe-${pod.exercise_id}-${i}`}
-                    value={s.rpe}
-                    onChangeText={(v) => setSet(pod.exercise_id, i, "rpe", v)}
-                    keyboardType="decimal-pad"
-                    placeholder="-"
-                    placeholderTextColor={colors.faint}
-                    style={styles.rpeInput}
-                  />
+                  {(() => {
+                    let localNum = 0;
+                    return e.sets.map((s, i) => {
+                      if ((s.machine ?? null) !== (m ?? null)) return null;
+                      localNum += 1;
+                      return renderSetRow(pod, s, i, localNum);
+                    });
+                  })()}
                 </View>
               ))}
 
@@ -180,6 +215,25 @@ export default function SessionLog() {
             </Card>
           );
         })}
+
+        {/* Heart rate */}
+        <Card testID="session-heart-rate">
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Feather name="heart" size={16} color={colors.error} />
+            <AppText variant="h3" style={{ fontSize: 15 }}>Heart rate</AppText>
+          </View>
+          <AppText variant="small" style={{ marginTop: 2, marginBottom: space.sm }}>Enter your average and max BPM for this session.</AppText>
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            <View style={{ flex: 1 }}>
+              <AppText variant="label" style={{ marginBottom: 6 }}>Avg BPM</AppText>
+              <Stepper value={avgBpm} step={1} onChange={setAvgBpm} testID="hr-avg" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText variant="label" style={{ marginBottom: 6 }}>Max BPM</AppText>
+              <Stepper value={maxBpm} step={1} onChange={setMaxBpm} testID="hr-max" />
+            </View>
+          </View>
+        </Card>
       </KeyboardAwareScrollView>
 
       <KeyboardStickyView>
@@ -200,6 +254,8 @@ export default function SessionLog() {
 
 const styles = StyleSheet.create({
   prevBadge: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: space.sm, marginBottom: space.sm, backgroundColor: colors.panel2, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.sm, alignSelf: "flex-start" },
+  machineBadge: { backgroundColor: colors.brandDim, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 1 },
+  machineHeader: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: space.sm, marginBottom: 4 },
   setHeader: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6, marginTop: 2 },
   setRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 },
   setNum: { width: 34, height: 34, borderRadius: radius.sm, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" },

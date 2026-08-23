@@ -11,6 +11,7 @@ const LOGOS: Record<string, any> = {
   hyform: require("@/assets/images/partner-hyform.png"),
   kaila: require("@/assets/images/partner-kaila.png"),
   adrian: require("@/assets/images/partner-adrian.png"),
+  nutriwarehouse: require("@/assets/images/partner-nutriwarehouse.png"),
 };
 
 export default function Partners() {

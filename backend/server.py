@@ -12,13 +12,14 @@ from security import (
     STAFF, hash_password, verify_password, make_token, current_user,
     require_roles, public_user,
 )
-from seed import seed
+from seed import seed, ensure_classes
 from content import (
     HYROX_STATIONS, hyrox_target_seconds, fmt_mmss,
     NUTRITION_SECTIONS, DAILY_HABITS, NUTRITION_DISCLAIMER,
     RECOVERY_MODALITIES, PARTNERS, PARTNER_FILTERS,
     RECOVERY_ACTIVITIES, READINESS_KEYS, compute_readiness, readiness_band, MEAL_SLOTS,
     CALORIE_LEVELS, NUTRITION_GOALS, macro_targets, find_nutrition_plan, NUTRITION_PLAN_DISCLAIMER,
+    CLASS_TYPES, CLASS_SESSION_DEFS,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -67,6 +68,7 @@ class SetEntry(BaseModel):
     load: float = 0
     reps: int = 0
     rpe: float | None = None
+    machine: str | None = None
 
 
 class LogEntry(BaseModel):
@@ -86,6 +88,8 @@ class WorkoutLogIn(BaseModel):
     day: str
     entries: list[LogEntry]
     session_rpe: float | None = None
+    avg_bpm: int | None = None
+    max_bpm: int | None = None
 
 
 class CheckinIn(BaseModel):
@@ -452,9 +456,10 @@ async def get_session(session_id: str, week: int = 0, u: dict = Depends(current_
 async def log_workout(body: WorkoutLogIn, u: dict = Depends(current_user)):
     entries = [e.model_dump() for e in body.entries]
     volume = sum(s["load"] * s["reps"] for e in entries for s in e["sets"])
-    doc = {"id": f"log_{u['id']}_{body.week}_{body.day}", "member_id": u["id"], "session_id": body.session_id,
+    doc = {"id": f"log_{u['id']}_{body.session_id}_{body.week}", "member_id": u["id"], "session_id": body.session_id,
            "session_title": body.session_title, "week": body.week, "day": body.day, "date": now_iso(),
-           "entries": entries, "volume": round(volume), "session_rpe": body.session_rpe, "created_at": now_iso()}
+           "entries": entries, "volume": round(volume), "session_rpe": body.session_rpe,
+           "avg_bpm": body.avg_bpm, "max_bpm": body.max_bpm, "created_at": now_iso()}
     await db.workout_logs.replace_one({"id": doc["id"]}, doc, upsert=True)
     pain = any(e.get("pain_flag") for e in entries)
     if pain:
@@ -1416,6 +1421,48 @@ async def twelve_week_enroll(u: dict = Depends(current_user)):
     return {"ok": True}
 
 
+class WeeklyRecoveryIn(BaseModel):
+    sleep_hours: float | None = None
+    energy: int | None = None
+    soreness: int | None = None
+    stress: int | None = None
+    mood: int | None = None
+    activities: list[str] = []
+    notes: str | None = None
+
+
+async def _tw_current_week(u: dict) -> int:
+    logs = await db.workout_logs.find({"member_id": u["id"]}, NO_ID).to_list(500)
+    weeks = sorted({l["week"] for l in logs})
+    raw = max(weeks) if weeks else 1
+    return min(12, max(1, raw))
+
+
+@api.get("/member/twelve-week/recovery")
+async def tw_recovery_get(u: dict = Depends(current_user)):
+    week = await _tw_current_week(u)
+    doc = await db.recovery_weekly.find_one({"member_id": u["id"], "week": week}, NO_ID)
+    history = await db.recovery_weekly.find({"member_id": u["id"]}, NO_ID).sort("week", 1).to_list(20)
+    trend = [{"week": d["week"], "readiness": compute_readiness(d)} for d in history]
+    metrics = {k: (doc.get(k) if doc else None) for k in READINESS_KEYS}
+    return {"week": week, "logged": doc is not None, "activities_catalog": RECOVERY_ACTIVITIES,
+            "metrics": metrics, "readiness": compute_readiness(doc) if doc else None,
+            "band": readiness_band(compute_readiness(doc)) if doc else "—",
+            "activities": (doc.get("activities") if doc else []) or [],
+            "notes": (doc.get("notes") if doc else "") or "", "trend": trend}
+
+
+@api.post("/member/twelve-week/recovery")
+async def tw_recovery_log(body: WeeklyRecoveryIn, u: dict = Depends(current_user)):
+    week = await _tw_current_week(u)
+    doc = {"member_id": u["id"], "week": week, "sleep_hours": body.sleep_hours,
+           "energy": body.energy, "soreness": body.soreness, "stress": body.stress,
+           "mood": body.mood, "activities": body.activities or [],
+           "notes": (body.notes or "").strip(), "updated_at": now_iso()}
+    await db.recovery_weekly.replace_one({"member_id": u["id"], "week": week}, doc, upsert=True)
+    return {"ok": True, "week": week, "readiness": compute_readiness(doc)}
+
+
 # ============================ AI assistant ============================
 class AssistantIn(BaseModel):
     text: str
@@ -1515,26 +1562,29 @@ async def assistant_send(body: AssistantIn, u: dict = Depends(current_user)):
     await db.ai_messages.insert_one(dict(umsg))
     history = await db.ai_messages.find({"member_id": u["id"]}, NO_ID).sort("created_at", 1).to_list(300)
     ctx = await _member_context(u)
+    is_youth = u.get("role") == "youth_athlete"
     system = (
-        "You are the HYPERFIT360 Youth Assessment Assistant — a professional strength & performance "
-        "assistant built into the 12-Week Youth Program. "
+        "You are COACH H360 — a high-performing strength & conditioning coach and personal trainer built into "
+        "the HYPERFIT360 12-Week Program. You run a supportive but sharp WEEKLY CHECK-IN with the athlete. "
         f"{ctx} "
-        "YOUR JOB: act like an assessment coach for the young athlete. When they share progress, or ask for "
-        "a review, produce a clear PROGRESS REPORT: (1) a short summary of how their block has gone "
-        "(training consistency, HYROX/strength trend, recovery readiness, check-in signals); (2) an assessment "
-        "of whether they are on track for their goals; (3) recommended TARGET MACROS (protein, carbs, fats and "
-        "rough daily calories) appropriate for a growing youth athlete; and (4) recommended EXERCISE focus for "
-        "the next block (movement priorities, session structure, intensity guidance). Keep numbers realistic and "
-        "conservative for a child/teen. You can also answer questions about their 12-week journey, check-ins, "
-        "training, recovery and nutrition. "
+        "YOUR JOB each week: (1) Review the week — training consistency, strength/HYROX/engine trend, recovery "
+        "readiness and check-in signals; celebrate specific wins. (2) Assess whether they are ON TRACK for their "
+        "goals and name the single biggest lever to improve. (3) Give TARGET MACROS for the week (protein, carbs, "
+        "fats and a rough daily calorie range) matched to their goal and training load. (4) Set the EXERCISE focus "
+        "for the next 7 days (movement priorities, session structure, intensity and recovery guidance). "
+        "(5) Finish with 1-2 short check-in questions to keep them accountable for next week. "
+        + ("Keep every number realistic and conservative for a growing youth athlete. " if is_youth else "")
+        + "You can also answer any questions about their program, training, recovery, nutrition and check-ins like "
+        "an elite coach would. "
         "STYLE RULES (follow strictly): Respond in plain text only. No Markdown or special formatting — no "
-        "asterisks, bold, italics, backticks, hashes or bullet symbols. No emojis. Be precise and encouraging, "
-        "never shaming. For a full progress report you may use plain numbered lines like '1. ...' for the four "
-        "sections; otherwise keep answers to 2-4 sentences. Address them by first name occasionally. "
-        "SAFETY: give general guidance only — never medical, injury or clinical-nutrition diagnosis. For anything "
-        "clinical, weight-sensitive, or concerning in a minor, tell them to speak with their coach, a parent/"
-        "guardian and an accredited practitioner. Always frame nutrition targets as a starting guide pending "
-        "review by their coach and an Accredited Practising Dietitian."
+        "asterisks, bold, italics, backticks, hashes or bullet symbols. No emojis. Be precise, motivating and "
+        "professional, never shaming. For a full weekly check-in use plain numbered lines like '1. ...' for the "
+        "sections above; for quick questions keep answers to 2-4 sentences. Use their first name occasionally. "
+        "SAFETY: general guidance only — never medical, injury or clinical-nutrition diagnosis. For anything "
+        "clinical, weight-sensitive"
+        + (", or concerning in a minor, tell them to involve their coach, a parent/guardian" if is_youth else ", tell them to speak with their coach")
+        + " and an accredited practitioner. Always frame nutrition targets as a starting guide pending review by "
+        "their coach and an Accredited Practising Dietitian."
     )
     try:
         reply = _strip_markdown(await _assistant_reply(system, history[-13:-1], text))
@@ -1854,6 +1904,56 @@ async def member_programs(u: dict = Depends(current_user)):
     return {"programs": items, "active_count": active_count}
 
 
+# ============================ Classes (pod/station tracked) ============================
+async def _session_week_state(member_id: str, session_id: str):
+    logs = await db.workout_logs.find({"member_id": member_id, "session_id": session_id}, NO_ID).to_list(200)
+    weeks = sorted({l["week"] for l in logs})
+    next_week = (max(weeks) + 1) if weeks else 1
+    return len(weeks), next_week
+
+
+@api.get("/member/classes")
+async def member_classes(u: dict = Depends(current_user)):
+    out = []
+    for c in CLASS_TYPES:
+        sessions = c.get("sessions") or []
+        logged_total = 0
+        for sid in sessions:
+            n, _ = await _session_week_state(u["id"], sid)
+            logged_total += n
+        out.append({"key": c["key"], "title": c["title"], "tag": c["tag"], "logo": c["logo"],
+                    "accent": c["accent"], "icon": c["icon"], "blurb": c["blurb"],
+                    "route": c.get("route"), "session_count": len(sessions),
+                    "logged_total": logged_total})
+    enrolled = bool(u.get("twelve_week_enrolled"))
+    pathways = [
+        {"key": "twelve", "title": "12-Week Personalised", "sub": "Coach-led performance program",
+         "icon": "ribbon", "route": "/(member)/twelve-week", "accent": "#A78BFA", "active": enrolled},
+        {"key": "pt", "title": "Personal Training", "sub": "1:1 custom program", "icon": "person",
+         "route": "/(member)/pt", "accent": "#34D399", "active": False},
+    ]
+    return {"classes": out, "pathways": pathways}
+
+
+@api.get("/member/classes/{key}")
+async def member_class_detail(key: str, u: dict = Depends(current_user)):
+    cls = next((c for c in CLASS_TYPES if c["key"] == key), None)
+    if not cls:
+        raise HTTPException(404, "Class not found")
+    sessions = []
+    for sid in (cls.get("sessions") or []):
+        s = await db.sessions.find_one({"id": sid}, NO_ID)
+        if not s:
+            continue
+        logged_n, next_week = await _session_week_state(u["id"], sid)
+        machines = sum(1 for p in s["pods"] if len(p.get("machines") or []) > 1)
+        sessions.append({"session_id": sid, "title": s["title"], "focus": s["focus"],
+                         "pods": len(s["pods"]), "machine_pods": machines,
+                         "logged_weeks": logged_n, "next_week": next_week})
+    return {"key": cls["key"], "title": cls["title"], "tag": cls["tag"], "accent": cls["accent"],
+            "logo": cls["logo"], "icon": cls["icon"], "blurb": cls["blurb"], "sessions": sessions}
+
+
 # ============================ Recovery daily readiness ============================
 class RecoveryDailyIn(BaseModel):
     sleep_hours: float | None = None
@@ -2069,6 +2169,7 @@ app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"],
 async def _startup():
     await db.users.create_index("email", unique=True)
     await seed()
+    await ensure_classes()
     logger.info("HyperFit backend ready.")
 
 

@@ -22,11 +22,43 @@ export default function TwelveWeek() {
   const [sending, setSending] = useState(false);
   const [sentMsg, setSentMsg] = useState("");
   const [err, setErr] = useState("");
+  const [rec, setRec] = useState<any>(null);
+  const [recModal, setRecModal] = useState(false);
+  const [recForm, setRecForm] = useState<any>({ sleep_hours: "", energy: 0, soreness: 0, stress: 0, mood: 0, activities: [], notes: "" });
+  const [recSaving, setRecSaving] = useState(false);
 
   const load = useCallback(async () => {
     try { setData(await api.get("/member/twelve-week")); } catch {}
+    try { setRec(await api.get("/member/twelve-week/recovery")); } catch {}
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const openRec = () => {
+    const m = rec?.metrics || {};
+    setRecForm({
+      sleep_hours: m.sleep_hours != null ? String(m.sleep_hours) : "",
+      energy: m.energy || 0, soreness: m.soreness || 0, stress: m.stress || 0, mood: m.mood || 0,
+      activities: rec?.activities || [], notes: rec?.notes || "",
+    });
+    setRecModal(true);
+  };
+
+  const toggleAct = (k: string) => setRecForm((f: any) => ({ ...f, activities: f.activities.includes(k) ? f.activities.filter((a: string) => a !== k) : [...f.activities, k] }));
+
+  const saveRec = async () => {
+    setRecSaving(true);
+    try {
+      await api.post("/member/twelve-week/recovery", {
+        sleep_hours: recForm.sleep_hours ? parseFloat(recForm.sleep_hours) : null,
+        energy: recForm.energy || null, soreness: recForm.soreness || null,
+        stress: recForm.stress || null, mood: recForm.mood || null,
+        activities: recForm.activities, notes: recForm.notes,
+      });
+      if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      setRecModal(false);
+      setRec(await api.get("/member/twelve-week/recovery"));
+    } catch {} finally { setRecSaving(false); }
+  };
 
   const enroll = async () => {
     setEnrolling(true);
@@ -134,8 +166,79 @@ export default function TwelveWeek() {
           </View>
         </Card>
 
+        <Card testID="tw-recovery" style={{ marginTop: space.sm }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <View style={{ width: 46, height: 46, borderRadius: radius.md, backgroundColor: "#22E4E422", alignItems: "center", justifyContent: "center" }}>
+              <Ionicons name="pulse" size={22} color="#22E4E4" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText variant="h3" style={{ fontSize: 16 }}>Weekly recovery check</AppText>
+              <AppText variant="small">
+                {rec?.logged ? `Week ${rec.week} logged · Readiness ${rec.readiness}/100 (${rec.band})` : `Week ${rec?.week ?? ""} — not logged yet`}
+              </AppText>
+            </View>
+            {rec?.logged ? <Feather name="check-circle" size={20} color={colors.success} /> : null}
+          </View>
+          <Button
+            title={rec?.logged ? "Update this week's recovery" : "Log this week's recovery"}
+            variant={rec?.logged ? "secondary" : "primary"} icon="activity" small
+            onPress={openRec} testID="tw-recovery-log" style={{ marginTop: space.md }}
+          />
+        </Card>
+
         <Button title="Email my progress to a parent" variant="secondary" icon="mail" onPress={() => { setErr(""); setSentMsg(""); setParentModal(true); }} testID="twelveweek-parent-email" style={{ marginTop: space.sm }} />
       </ScrollView>
+
+      <Modal visible={recModal} transparent animationType="fade" onRequestClose={() => setRecModal(false)}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "center", padding: space.lg }}>
+          <View style={{ backgroundColor: colors.panel, borderRadius: radius.xl, padding: space.xl, borderWidth: 1, borderColor: colors.border }}>
+            <AppText variant="h2">Weekly recovery · Week {rec?.week}</AppText>
+            <AppText variant="small" style={{ marginTop: 6, marginBottom: space.md }}>A quick once-a-week readiness check for your coach.</AppText>
+            <ScrollView style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled">
+              <AppText variant="label" style={{ marginBottom: 6 }}>Sleep (hours / night)</AppText>
+              <TextInput
+                testID="rec-sleep" value={recForm.sleep_hours} onChangeText={(v) => setRecForm((f: any) => ({ ...f, sleep_hours: v }))}
+                placeholder="e.g. 7.5" placeholderTextColor={colors.faint} keyboardType="decimal-pad"
+                style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 10, color: colors.onSurface, fontFamily: font.body, fontSize: 15, marginBottom: space.md }}
+              />
+              {[["energy", "Energy"], ["soreness", "Soreness"], ["stress", "Stress"], ["mood", "Mood"]].map(([k, label]) => (
+                <View key={k} style={{ marginBottom: space.md }}>
+                  <AppText variant="label" style={{ marginBottom: 6 }}>{label} (1–5)</AppText>
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <Pressable key={n} testID={`rec-${k}-${n}`} onPress={() => setRecForm((f: any) => ({ ...f, [k]: n }))}
+                        style={{ flex: 1, paddingVertical: 10, borderRadius: radius.md, alignItems: "center", borderWidth: 1, borderColor: recForm[k as string] === n ? colors.brand : colors.border, backgroundColor: recForm[k as string] === n ? colors.brandDim : colors.surface }}>
+                        <AppText style={{ color: recForm[k as string] === n ? colors.brand : colors.subtle, fontFamily: font.displaySemi }}>{n}</AppText>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              ))}
+              <AppText variant="label" style={{ marginBottom: 6 }}>Recovery done this week</AppText>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: space.md }}>
+                {(rec?.activities_catalog || []).map((a: any) => {
+                  const on = recForm.activities.includes(a.key);
+                  return (
+                    <Pressable key={a.key} testID={`rec-act-${a.key}`} onPress={() => toggleAct(a.key)}
+                      style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1, borderColor: on ? a.accent : colors.border, backgroundColor: on ? a.accent + "22" : colors.surface }}>
+                      <Ionicons name={a.icon} size={14} color={on ? a.accent : colors.faint} />
+                      <AppText variant="small" style={{ color: on ? a.accent : colors.subtle }}>{a.name}</AppText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <AppText variant="label" style={{ marginBottom: 6 }}>Notes (optional)</AppText>
+              <TextInput
+                testID="rec-notes" value={recForm.notes} onChangeText={(v) => setRecForm((f: any) => ({ ...f, notes: v }))}
+                placeholder="How's your body feeling?" placeholderTextColor={colors.faint} multiline
+                style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 10, color: colors.onSurface, fontFamily: font.body, fontSize: 15, minHeight: 60, textAlignVertical: "top" }}
+              />
+            </ScrollView>
+            <Button title="Save recovery" icon="save" onPress={saveRec} loading={recSaving} testID="rec-save" style={{ marginTop: space.lg }} />
+            <Button title="Cancel" variant="ghost" onPress={() => setRecModal(false)} style={{ marginTop: space.xs }} />
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={parentModal} transparent animationType="fade" onRequestClose={() => setParentModal(false)}>
         <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "center", padding: space.xl }}>
