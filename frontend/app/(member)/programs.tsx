@@ -36,9 +36,9 @@ export default function Programs() {
           return (
             <Card key={c.key} testID={`class-${c.key}`} onPress={() => openClass(c)}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-                <View style={{ width: 58, height: 58, borderRadius: radius.md, backgroundColor: logo ? "#F5F5F3" : c.accent + "22", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: c.accent + "55" }}>
+                <View style={{ width: 58, height: 58, borderRadius: radius.md, backgroundColor: logo ? "#000" : c.accent + "22", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: c.accent + "55", overflow: "hidden" }}>
                   {logo ? (
-                    <Image source={logo} resizeMode="contain" style={{ width: 46, height: 46 }} />
+                    <Image source={logo} resizeMode="contain" style={{ width: 54, height: 54 }} />
                   ) : (
                     <Ionicons name={c.icon} size={28} color={c.accent} />
                   )}

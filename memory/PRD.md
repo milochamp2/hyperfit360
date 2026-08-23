@@ -115,3 +115,9 @@ User provided HYPERFIT360_Final_App_Build_Structure.pdf + H360_UI_Layouts_PDF.pd
 - BUG FIX: device login showed "JSON Parse error: Unexpected character: p" — root cause: forked session changed the preview URL; devices on the stale link received plain-text (non-JSON) responses and api.ts crashed on unguarded JSON.parse. Fixed src/api.ts handle() to try/catch parse and throw friendly ApiError ("Can't reach the HYPERFIT360 server… reopen from latest link"). Verified login e2e on current URL (admin → coach dashboard, no parse error).
 - RENAME: "Assessment Assistant" → "Coach Check Ins" in both areas: twelve-week.tsx card, youth.tsx card, and assistant.tsx header/subtitle/welcome/placeholder. No pods/sets or other behavior touched (per user instruction).
 - NEXT (user-stated, questions pending answers): sauna/hot-cold bath recovery-room system — room bookings, in-room safety alert button → admin alert, and PA/voice announcements to patrons (proposed: mounted room tablet with push-to-talk voice or TTS announcements). Awaiting user's answers on label choice, alert routing, and tablet approach.
+
+## Update — Official class logos integrated (4 of 5)
+- Client supplied white-on-black logos: Engine, Strength Lab, Hybrid, HYROX → saved as frontend/assets/images/class-{engine,strength,hybrid,hyrox}.png and enabled in src/class-logos.ts.
+- Logo tiles now use black background (#000, overflow hidden) with resizeMode=contain so full logo shows (hub 54×54 tile; class-detail wide 168×84 banner tile).
+- Boxing logo still pending from client — Boxing card keeps icon fallback until supplied.
+- Verified via QA member screenshots (Classes hub + Engine detail); QA member deleted after, 3 real users preserved.

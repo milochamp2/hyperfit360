@@ -29,8 +29,8 @@ export default function ClassDetail() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.brand} />}
       >
         <Card style={{ alignItems: "center", paddingVertical: space.lg, borderColor: data.accent + "55" }}>
-          <View style={{ width: 84, height: 84, borderRadius: radius.md, backgroundColor: logo ? "#F5F5F3" : data.accent + "22", alignItems: "center", justifyContent: "center" }}>
-            {logo ? <Image source={logo} resizeMode="contain" style={{ width: 66, height: 66 }} /> : <Ionicons name={data.icon} size={40} color={data.accent} />}
+          <View style={{ width: logo ? 168 : 84, height: 84, borderRadius: radius.md, backgroundColor: logo ? "#000" : data.accent + "22", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+            {logo ? <Image source={logo} resizeMode="contain" style={{ width: 160, height: 76 }} /> : <Ionicons name={data.icon} size={40} color={data.accent} />}
           </View>
           <AppText variant="body" style={{ textAlign: "center", marginTop: space.md }}>{data.blurb}</AppText>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: space.sm, backgroundColor: colors.panel2, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6 }}>
