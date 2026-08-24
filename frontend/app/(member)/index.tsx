@@ -25,21 +25,6 @@ function GlanceCard({ label, value, sub, accent }: any) {
   );
 }
 
-function QuickAction({ icon, label, onPress, testID }: any) {
-  return (
-    <Pressable onPress={onPress} testID={testID} style={{ flex: 1 }}>
-      {({ pressed }) => (
-        <Card style={[{ alignItems: "center", paddingVertical: space.lg, gap: 8 }, pressed ? { opacity: 0.85 } : null]}>
-          <View style={{ width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
-            <Ionicons name={icon} size={20} color={colors.brand} />
-          </View>
-          <AppText variant="small" style={{ color: colors.onSurface }}>{label}</AppText>
-        </Card>
-      )}
-    </Pressable>
-  );
-}
-
 export default function Home() {
   const { user } = useAuth();
   const router = useRouter();
@@ -108,17 +93,6 @@ export default function Home() {
           <GlanceCard label="Recovery" value={g.recovery_this_week ?? 0} sub="this week" accent={colors.brand} />
         </View>
 
-        {/* Quick actions */}
-        <AppText variant="label" style={{ marginTop: space.sm }}>Quick actions</AppText>
-        <View style={{ flexDirection: "row", gap: space.sm }}>
-          <QuickAction icon="barbell" label="Strength Lab" testID="qa-strength" onPress={() => router.push("/(member)/strength")} />
-          <QuickAction icon="nutrition" label="Nutrition" testID="qa-nutrition" onPress={() => router.push("/(member)/nutrition")} />
-        </View>
-        <View style={{ flexDirection: "row", gap: space.sm }}>
-          <QuickAction icon="pulse" label="Recovery" testID="qa-recovery" onPress={() => router.push("/(member)/recovery")} />
-          <QuickAction icon="chatbubbles" label="Message Coach" testID="qa-coach" onPress={() => router.push("/(member)/chat")} />
-        </View>
-
         {/* Check-in due / Coach update */}
         {data.checkin.due ? (
           <Card testID="home-checkin-due" style={{ borderColor: colors.brand }}>
@@ -174,18 +148,22 @@ export default function Home() {
           <ProgressBar value={weekPct} />
         </Card>
 
-        {/* Explore showcase */}
-        <AppText variant="label" style={{ marginTop: space.sm }}>Explore HYPERFIT360</AppText>
+        {/* What we provide */}
+        <AppText variant="label" style={{ marginTop: space.sm }}>What we provide</AppText>
         {[
-          { icon: "grid", title: "Programs", desc: "Engine, Hybrid, Strength, HYROX & Boxing — pick a class and track it.", accent: colors.brand, route: "/(member)/programs" },
-          { icon: "ribbon", title: "12-Week Program", desc: "Coached journey: 6 sessions a week across strength, running & endurance.", accent: "#A78BFA", route: "/(member)/twelve-week" },
-          { icon: "people", title: "Community", desc: "One room for members & coaches, plus upcoming events.", accent: "#34D399", route: "/(member)/community" },
-          { icon: "pulse", title: "Recovery", desc: "Log recovery boots, plunges & sauna — rounds and time spent.", accent: "#22E4E4", route: "/(member)/recovery" },
-          { icon: "nutrition", title: "Nutrition", desc: "Daily targets, meal logging and guided plans.", accent: colors.info, route: "/(member)/nutrition" },
+          { icon: "grid", title: "Programs & Classes", desc: "Engine, Hybrid, Strength & HYROX — pick a class and track MEPs, effort, duration & calories.", accent: colors.brand, route: "/(member)/programs" },
+          { icon: "ribbon", title: "12-Week Program", desc: "Coached journey with 6 sessions a week across strength, running & endurance.", accent: "#A78BFA", route: "/(member)/twelve-week" },
+          { icon: "hand-left", title: "Boxing", desc: "Boxing conditioning tracked by heart rate — log your Avg & Max BPM.", accent: "#F472B6", route: "/(member)/boxing" },
+          { icon: "fitness", title: "Health & Tracking", desc: "Log weight, height & BMI plus daily sleep, water, steps and resting heart rate.", accent: "#F59E0B", route: "/(member)/health-tracking" },
+          { icon: "pulse", title: "Recovery", desc: "Track recovery boots, hot & cold plunges and sauna — rounds done and time spent.", accent: "#22E4E4", route: "/(member)/recovery" },
+          { icon: "nutrition", title: "Nutrition", desc: "Daily calorie & macro targets, meal logging and guided nutrition plans.", accent: colors.info, route: "/(member)/nutrition" },
+          { icon: "people", title: "Community", desc: "One room for members & coaches, plus upcoming club events.", accent: "#34D399", route: "/(member)/community" },
+          { icon: "sparkles", title: "AI Coach Check-Ins", desc: "Weekly review, target macros, training focus and friendly follow-ups.", accent: "#60A5FA", route: "/(member)/assistant" },
+          { icon: "trophy", title: "Progress Report", desc: "Your Week 1 → Week 12 transformation, ready to view and share.", accent: "#FBBF24", route: "/report" },
         ].map((s) => (
-          <Card key={s.title} testID={`showcase-${s.title.toLowerCase().replace(/\s+/g, "-")}`} onPress={() => router.push(s.route as any)}>
+          <Card key={s.title} testID={`showcase-${s.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`} onPress={() => router.push(s.route as any)}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <View style={{ width: 44, height: 44, borderRadius: radius.md, backgroundColor: s.accent + "22", alignItems: "center", justifyContent: "center" }}>
+              <View style={{ width: 46, height: 46, borderRadius: radius.md, backgroundColor: s.accent + "22", alignItems: "center", justifyContent: "center" }}>
                 <Ionicons name={s.icon as any} size={22} color={s.accent} />
               </View>
               <View style={{ flex: 1 }}>

@@ -2123,6 +2123,61 @@ async def boxing_log(body: BoxingLogIn, u: dict = Depends(current_user)):
     return {"ok": True, "week": body.week}
 
 
+# ============================ Health & Tracking (body stats + daily metrics) ============================
+class HealthTrackIn(BaseModel):
+    weight_kg: float | None = None
+    height_cm: float | None = None
+    sleep_hours: float | None = None
+    water_glasses: int | None = None
+    steps: int | None = None
+    resting_hr: int | None = None
+    date: str | None = None
+
+
+@api.get("/member/health-tracking")
+async def health_tracking(u: dict = Depends(current_user)):
+    today = _today_str()
+    logs = await db.health_logs.find({"member_id": u["id"]}, NO_ID).to_list(400)
+    by_date = {d["date"]: d for d in logs}
+    doc = by_date.get(today)
+    prof = u.get("profile") or {}
+    height = prof.get("height_cm")
+    # weight trend: most recent entries with a weight
+    weighted = sorted([d for d in logs if d.get("weight_kg")], key=lambda x: x["date"])
+    trend = [{"date": d["date"], "weight_kg": d["weight_kg"]} for d in weighted][-14:]
+    latest_weight = trend[-1]["weight_kg"] if trend else (doc.get("weight_kg") if doc else None)
+    bmi = None
+    if height and latest_weight:
+        bmi = round(latest_weight / ((height / 100) ** 2), 1)
+    metrics = {
+        "weight_kg": (doc.get("weight_kg") if doc else None),
+        "sleep_hours": (doc.get("sleep_hours") if doc else None),
+        "water_glasses": (doc.get("water_glasses") if doc else None),
+        "steps": (doc.get("steps") if doc else None),
+        "resting_hr": (doc.get("resting_hr") if doc else None),
+    }
+    return {"date": today, "logged": doc is not None, "height_cm": height,
+            "latest_weight": latest_weight, "bmi": bmi, "metrics": metrics, "trend": trend}
+
+
+@api.post("/member/health-tracking/log")
+async def health_tracking_log(body: HealthTrackIn, u: dict = Depends(current_user)):
+    day = body.date or _today_str()
+    existing = await db.health_logs.find_one({"member_id": u["id"], "date": day}, NO_ID) or {}
+    doc = {"member_id": u["id"], "date": day,
+           "weight_kg": round(body.weight_kg, 1) if body.weight_kg else existing.get("weight_kg"),
+           "sleep_hours": body.sleep_hours if body.sleep_hours is not None else existing.get("sleep_hours"),
+           "water_glasses": max(0, int(body.water_glasses)) if body.water_glasses is not None else existing.get("water_glasses"),
+           "steps": max(0, int(body.steps)) if body.steps is not None else existing.get("steps"),
+           "resting_hr": max(0, int(body.resting_hr)) if body.resting_hr is not None else existing.get("resting_hr"),
+           "updated_at": now_iso()}
+    await db.health_logs.replace_one({"member_id": u["id"], "date": day}, doc, upsert=True)
+    if body.height_cm is not None:
+        await db.users.update_one({"id": u["id"]},
+                                  {"$set": {"profile.height_cm": round(max(0, min(300, body.height_cm)), 1)}})
+    return {"ok": True, "date": day}
+
+
 # ============================ Recovery daily readiness ============================
 class RecoveryDailyIn(BaseModel):
     sleep_hours: float | None = None

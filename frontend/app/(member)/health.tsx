@@ -32,11 +32,16 @@ export default function Health() {
   const router = useRouter();
   const [nut, setNut] = useState<any>(null);
   const [rec, setRec] = useState<any>(null);
+  const [ht, setHt] = useState<any>(null);
 
   const load = useCallback(async () => {
     try {
-      const [n, r] = await Promise.all([api.get("/member/nutrition/today"), api.get("/member/recovery/daily")]);
-      setNut(n); setRec(r);
+      const [n, r, h] = await Promise.all([
+        api.get("/member/nutrition/today"),
+        api.get("/member/recovery/daily"),
+        api.get("/member/health-tracking"),
+      ]);
+      setNut(n); setRec(r); setHt(h);
     } catch {}
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -45,6 +50,13 @@ export default function Health() {
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="health-screen">
       <Header title="Health" subtitle="Fuel · recover · thrive" />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}>
+        <HubCard
+          testID="health-tracking-card" icon="fitness" accent="#F59E0B"
+          title="Health & Tracking"
+          subtitle="Weight, BMI, sleep, water, steps & HR"
+          stat={ht?.latest_weight != null ? { value: `${ht.latest_weight}`, label: "kg" } : null}
+          onPress={() => router.push("/(member)/health-tracking")}
+        />
         <HubCard
           testID="health-nutrition" icon="nutrition" accent="#34D399"
           title="Nutrition"
