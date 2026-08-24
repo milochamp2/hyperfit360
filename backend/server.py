@@ -276,6 +276,25 @@ async def reset_password(body: ResetPasswordIn):
     return {"ok": True, "message": "Password updated. You can now log in."}
 
 
+class ProfileUpdateIn(BaseModel):
+    height_cm: float | None = None
+    weight_kg: float | None = None
+
+
+@api.post("/member/profile")
+async def update_profile(body: ProfileUpdateIn, u: dict = Depends(current_user)):
+    updates = {}
+    if body.height_cm is not None:
+        updates["profile.height_cm"] = round(max(0, min(300, body.height_cm)), 1)
+    if body.weight_kg is not None:
+        updates["profile.weight_kg"] = round(max(0, min(500, body.weight_kg)), 1)
+    if updates:
+        await db.users.update_one({"id": u["id"]}, {"$set": updates})
+        await audit(u["id"], u["role"], "profile_updated", u["id"])
+    fresh = await db.users.find_one({"id": u["id"]}, NO_ID)
+    return public_user(fresh)
+
+
 @api.post("/onboarding")
 async def onboarding(body: OnboardingIn, u: dict = Depends(current_user)):
     profile = {

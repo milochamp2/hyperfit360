@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { View, ScrollView, LayoutAnimation, Platform, UIManager } from "react-native";
+import { View, ScrollView, LayoutAnimation, Platform, UIManager, TextInput } from "react-native";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import { useAuth } from "@/src/auth";
+import { api } from "@/src/api";
 import { AppText, Header, Card, Button, Avatar } from "@/src/ui";
-import { colors, space, radius } from "@/src/theme";
+import { colors, space, radius, font } from "@/src/theme";
 
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -41,10 +42,34 @@ function Line({ label, value }: any) {
 }
 
 export default function Profile() {
-  const { user, logout } = useAuth();
+  const { user, logout, refresh } = useAuth();
   const [open, setOpen] = useState<string | null>(null);
   const p = user?.profile || {};
   const isYouth = user?.role === "youth_athlete";
+
+  const [height, setHeight] = useState(p.height_cm != null ? String(p.height_cm) : "");
+  const [weight, setWeight] = useState(p.weight_kg != null ? String(p.weight_kg) : "");
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  const bmi = (() => {
+    const h = parseFloat(height), w = parseFloat(weight);
+    if (h > 0 && w > 0) return (w / ((h / 100) * (h / 100))).toFixed(1);
+    return null;
+  })();
+
+  const saveBody = async () => {
+    setSaving(true); setSaved(false);
+    try {
+      const updated = await api.post("/member/profile", {
+        height_cm: height ? parseFloat(height) : null,
+        weight_kg: weight ? parseFloat(weight) : null,
+      });
+      if (updated) await refresh();
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } catch {} finally { setSaving(false); }
+  };
 
   const expand = (k: string) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -70,6 +95,23 @@ export default function Profile() {
           <Line label="Mobile" value={user?.mobile} />
           <Line label="Emergency" value={(p.emergency_contact || {}).name} />
           {p.goals?.length ? <Line label="Goals" value={p.goals.join(", ")} /> : null}
+        </Row>
+
+        <Row icon="body-outline" title="Height & Weight" subtitle={`${p.height_cm ? p.height_cm + " cm" : "Add height"} · ${p.weight_kg ? p.weight_kg + " kg" : "Add weight"}`} open={open === "body"} onPress={() => expand("body")} testID="profile-body">
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            <View style={{ flex: 1 }}>
+              <AppText variant="label" style={{ marginBottom: 6 }}>Height (cm)</AppText>
+              <TextInput testID="profile-height" value={height} onChangeText={setHeight} keyboardType="decimal-pad" placeholder="e.g. 178" placeholderTextColor={colors.faint}
+                style={{ height: 44, textAlign: "center", backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.displaySemi, fontSize: 16 }} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText variant="label" style={{ marginBottom: 6 }}>Weight (kg)</AppText>
+              <TextInput testID="profile-weight" value={weight} onChangeText={setWeight} keyboardType="decimal-pad" placeholder="e.g. 76" placeholderTextColor={colors.faint}
+                style={{ height: 44, textAlign: "center", backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.displaySemi, fontSize: 16 }} />
+            </View>
+          </View>
+          {bmi ? <AppText variant="small" style={{ marginTop: 10, color: colors.subtle }}>BMI ≈ <AppText style={{ color: colors.brand, fontFamily: font.displaySemi }}>{bmi}</AppText> — a rough guide only.</AppText> : null}
+          <Button title={saved ? "Saved ✓" : "Save"} icon={saved ? "check" : "save"} small variant={saved ? "secondary" : "primary"} onPress={saveBody} loading={saving} testID="profile-body-save" style={{ marginTop: space.md }} />
         </Row>
 
         <Row icon="medkit-outline" title="Health & Limitations" subtitle="Injuries, warnings & consent" open={open === "health"} onPress={() => expand("health")} testID="profile-health">
