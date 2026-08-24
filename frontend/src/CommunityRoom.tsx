@@ -47,8 +47,16 @@ export function CommunityRoom({ onBack }: { onBack?: () => void }) {
   const [customMode, setCustomMode] = useState(false);
   const [customEmoji, setCustomEmoji] = useState("");
   const [showMention, setShowMention] = useState(false);
+  const [events, setEvents] = useState<any[]>([]);
+  const [eventModal, setEventModal] = useState(false);
+  const [evForm, setEvForm] = useState({ title: "", date: "", body: "" });
+  const [evSaving, setEvSaving] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   const meRef = useRef<string>("");
+
+  const loadEvents = useCallback(async () => {
+    try { const r = await api.get("/community/events"); setEvents(r.events || []); } catch {}
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -60,11 +68,26 @@ export function CommunityRoom({ onBack }: { onBack?: () => void }) {
 
   useFocusEffect(useCallback(() => {
     load();
+    loadEvents();
     api.post("/community/seen", {}).catch(() => {});
     api.get("/community/members").then((r) => setMembers(r.members || [])).catch(() => {});
     const id = setInterval(load, 5000);
     return () => clearInterval(id);
-  }, [load]));
+  }, [load, loadEvents]));
+
+  const addEvent = async () => {
+    if (!evForm.title.trim() || evSaving) return;
+    setEvSaving(true);
+    try {
+      await api.post("/community/events", { title: evForm.title.trim(), date: evForm.date.trim(), body: evForm.body.trim() });
+      setEvForm({ title: "", date: "", body: "" });
+      setEventModal(false);
+      await loadEvents();
+    } catch {} finally { setEvSaving(false); }
+  };
+  const removeEvent = async (id: string) => {
+    try { await api.del(`/community/events/${id}`); setEvents((e) => e.filter((x) => x.id !== id)); } catch {}
+  };
 
   useEffect(() => {
     const id = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
@@ -135,6 +158,44 @@ export function CommunityRoom({ onBack }: { onBack?: () => void }) {
             <AppText style={{ fontFamily: font.displaySemi, color: colors.brand }}>{data.pinned.author_name}: </AppText>
             {data.pinned.text}
           </AppText>
+        </View>
+      ) : null}
+
+      {/* Events section */}
+      {(events.length > 0 || isStaff) ? (
+        <View style={{ borderBottomWidth: 1, borderBottomColor: colors.border, paddingVertical: 10 }} testID="community-events">
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space.lg, marginBottom: events.length ? 8 : 0 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Ionicons name="megaphone" size={14} color={colors.brand} />
+              <AppText style={{ fontFamily: font.displaySemi, fontSize: 12, color: colors.brand, letterSpacing: 0.5 }}>UPCOMING EVENTS</AppText>
+            </View>
+            {isStaff ? (
+              <Pressable testID="community-add-event" onPress={() => setEventModal(true)} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <Ionicons name="add-circle" size={16} color={colors.brand} />
+                <AppText style={{ color: colors.brand, fontFamily: font.displayMed, fontSize: 12 }}>Add</AppText>
+              </Pressable>
+            ) : null}
+          </View>
+          {events.length ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: space.lg, gap: 10 }}>
+              {events.map((ev) => (
+                <View key={ev.id} testID={`event-${ev.id}`} style={{ width: 230, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: 12 }}>
+                  <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" }}>
+                    <AppText variant="h3" style={{ fontSize: 15, flex: 1 }} numberOfLines={2}>{ev.title}</AppText>
+                    {isStaff ? (
+                      <Pressable testID={`event-del-${ev.id}`} onPress={() => removeEvent(ev.id)} hitSlop={8}>
+                        <Ionicons name="close-circle" size={18} color={colors.faint} />
+                      </Pressable>
+                    ) : null}
+                  </View>
+                  {ev.date ? <AppText variant="small" style={{ color: colors.brand, marginTop: 2 }}>{ev.date}</AppText> : null}
+                  {ev.body ? <AppText variant="small" style={{ marginTop: 4 }} numberOfLines={3}>{ev.body}</AppText> : null}
+                </View>
+              ))}
+            </ScrollView>
+          ) : (
+            <AppText variant="small" style={{ paddingHorizontal: space.lg, color: colors.faint }}>No events yet — tap Add to post one.</AppText>
+          )}
         </View>
       ) : null}
 
@@ -283,6 +344,38 @@ export function CommunityRoom({ onBack }: { onBack?: () => void }) {
             ) : null}
           </Pressable>
         </Pressable>
+      </Modal>
+
+      {/* Add event modal */}
+      <Modal visible={eventModal} transparent animationType="fade" onRequestClose={() => setEventModal(false)}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "center", padding: space.xl }}>
+          <View style={{ backgroundColor: colors.panel, borderRadius: radius.xl, padding: space.xl, borderWidth: 1, borderColor: colors.border }}>
+            <AppText variant="h2">New event</AppText>
+            <AppText variant="small" style={{ marginTop: 4, marginBottom: space.lg }}>Post an upcoming event for the community.</AppText>
+            <TextInput
+              testID="event-title" value={evForm.title} onChangeText={(v) => setEvForm((f) => ({ ...f, title: v }))}
+              placeholder="Event title" placeholderTextColor={colors.faint}
+              style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 12, color: colors.onSurface, fontFamily: font.body, fontSize: 15 }}
+            />
+            <TextInput
+              testID="event-date" value={evForm.date} onChangeText={(v) => setEvForm((f) => ({ ...f, date: v }))}
+              placeholder="When (e.g. Sat 12 Jul · 9am)" placeholderTextColor={colors.faint}
+              style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 12, color: colors.onSurface, fontFamily: font.body, fontSize: 15, marginTop: space.sm }}
+            />
+            <TextInput
+              testID="event-body" value={evForm.body} onChangeText={(v) => setEvForm((f) => ({ ...f, body: v }))}
+              placeholder="Details (optional)" placeholderTextColor={colors.faint} multiline
+              style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 12, color: colors.onSurface, fontFamily: font.body, fontSize: 15, marginTop: space.sm, minHeight: 70, textAlignVertical: "top" }}
+            />
+            <Pressable testID="event-save" onPress={addEvent} disabled={!evForm.title.trim() || evSaving}
+              style={{ backgroundColor: evForm.title.trim() ? colors.brand : colors.panel2, borderRadius: radius.md, paddingVertical: 13, alignItems: "center", marginTop: space.lg }}>
+              <AppText style={{ color: evForm.title.trim() ? colors.onBrand : colors.faint, fontFamily: font.displaySemi }}>{evSaving ? "Posting…" : "Post event"}</AppText>
+            </Pressable>
+            <Pressable onPress={() => setEventModal(false)} style={{ paddingVertical: 12, alignItems: "center" }}>
+              <AppText variant="small" style={{ color: colors.subtle }}>Cancel</AppText>
+            </Pressable>
+          </View>
+        </View>
       </Modal>
 
       {/* Moderation sheet */}

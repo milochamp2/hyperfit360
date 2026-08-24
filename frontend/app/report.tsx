@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { View, ScrollView, Share, Platform, StyleSheet } from "react-native";
+import { View, ScrollView, Share, Platform, StyleSheet, Modal, TextInput, Pressable } from "react-native";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { api } from "@/src/api";
@@ -39,6 +39,11 @@ export default function ReportScreen() {
   const [sharing, setSharing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [sendModal, setSendModal] = useState(false);
+  const [recipient, setRecipient] = useState<"member" | "parent">("member");
+  const [sendEmail, setSendEmail] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sendMsg, setSendMsg] = useState("");
 
   const load = useCallback(async () => {
     setData(await api.get(memberId ? `/coach/member/${memberId}/report` : "/member/report"));
@@ -70,6 +75,18 @@ export default function ReportScreen() {
   };
 
   if (!data) return <Loading testID="report-loading" />;
+
+  const doSend = async () => {
+    setSending(true); setSendMsg("");
+    try {
+      const r = await api.post(`/coach/member/${memberId}/send-report`, {
+        recipient, ...(sendEmail.trim() ? { email: sendEmail.trim() } : {}),
+      });
+      setSendMsg(`Sent to ${r.sent_to}`);
+      setTimeout(() => { setSendModal(false); setSendMsg(""); setSendEmail(""); }, 1600);
+    } catch (e: any) { setSendMsg(e?.message || "Couldn't send."); }
+    finally { setSending(false); }
+  };
 
   const hasContent = (data.has_tests && data.tests.length) || data.lifts.length;
   const tests = data.tests.filter((t: any) => t.week12 != null);
@@ -156,9 +173,45 @@ export default function ReportScreen() {
               </AppText>
             )}
             <Button title="Share Report" icon="share-2" onPress={share} loading={sharing} testID="report-share-btn" />
+            {memberId ? (
+              <Button title="Send Report to…" icon="mail" variant="secondary" onPress={() => { setSendMsg(""); setSendModal(true); }} testID="report-send-btn" style={{ marginTop: space.sm }} />
+            ) : null}
           </View>
         </>
       )}
+
+      <Modal visible={sendModal} transparent animationType="fade" onRequestClose={() => setSendModal(false)}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "center", padding: space.xl }}>
+          <View style={{ backgroundColor: colors.panel, borderRadius: radius.xl, padding: space.xl, borderWidth: 1, borderColor: colors.border }}>
+            <AppText variant="h2">Send 12-Week Report</AppText>
+            <AppText variant="small" style={{ marginTop: 4, marginBottom: space.lg }}>Choose who receives {data.member.first_name}&rsquo;s report.</AppText>
+            <View style={{ flexDirection: "row", gap: space.sm }}>
+              {(["member", "parent"] as const).map((r) => {
+                const on = recipient === r;
+                return (
+                  <Pressable key={r} testID={`report-recipient-${r}`} onPress={() => setRecipient(r)}
+                    style={{ flex: 1, alignItems: "center", paddingVertical: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: on ? colors.brand : colors.border, backgroundColor: on ? colors.brandDim : colors.surface }}>
+                    <Feather name={r === "member" ? "user" : "users"} size={18} color={on ? colors.brand : colors.subtle} />
+                    <AppText variant="body" style={{ color: on ? colors.brand : colors.subtle, marginTop: 6, textTransform: "capitalize" }}>{r}</AppText>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <AppText variant="label" style={{ marginTop: space.lg, marginBottom: 6 }}>Email (optional — overrides on-file)</AppText>
+            <TextInput
+              testID="report-send-email" value={sendEmail} onChangeText={setSendEmail}
+              placeholder={recipient === "parent" ? "parent@email.com" : "member@email.com"} placeholderTextColor={colors.faint}
+              autoCapitalize="none" keyboardType="email-address"
+              style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 12, color: colors.onSurface, fontFamily: font.body, fontSize: 15 }}
+            />
+            {sendMsg ? <AppText variant="small" style={{ color: sendMsg.startsWith("Sent") ? colors.success : colors.error, marginTop: space.sm }} testID="report-send-msg">{sendMsg}</AppText> : null}
+            <Button title="Send Report" icon="send" onPress={doSend} loading={sending} testID="report-send-confirm" style={{ marginTop: space.lg }} />
+            <Pressable onPress={() => setSendModal(false)} style={{ paddingVertical: 12, alignItems: "center" }}>
+              <AppText variant="small" style={{ color: colors.subtle }}>Cancel</AppText>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

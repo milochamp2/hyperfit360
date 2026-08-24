@@ -34,8 +34,8 @@ export default function ClassDetail() {
           </View>
           <AppText variant="body" style={{ textAlign: "center", marginTop: space.md }}>{data.blurb}</AppText>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: space.sm, backgroundColor: colors.panel2, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6 }}>
-            <Ionicons name="heart" size={13} color={colors.error} />
-            <AppText variant="small">Log 6 pods × 3 sets of 10 + heart rate</AppText>
+            <Ionicons name="stats-chart" size={13} color={colors.brand} />
+            <AppText variant="small">Log pods × 3 sets of 10 + MEPs, effort, duration & calories</AppText>
           </View>
         </Card>
 

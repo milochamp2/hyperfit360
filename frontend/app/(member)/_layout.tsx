@@ -41,6 +41,7 @@ export default function MemberLayout() {
 
       <Tabs.Screen name="assistant" options={{ href: null }} />
       <Tabs.Screen name="strength" options={{ href: null }} />
+      <Tabs.Screen name="boxing" options={{ href: null }} />
       <Tabs.Screen name="class-detail" options={{ href: null }} />
       <Tabs.Screen name="youth" options={{ href: null }} />
       <Tabs.Screen name="train" options={{ href: null }} />

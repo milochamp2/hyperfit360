@@ -42,6 +42,11 @@ export default function SessionLog() {
   const [entries, setEntries] = useState<Record<string, EntryV>>({});
   const [avgBpm, setAvgBpm] = useState("");
   const [maxBpm, setMaxBpm] = useState("");
+  const [meps, setMeps] = useState("");
+  const [effort, setEffort] = useState("");
+  const [duration, setDuration] = useState("");
+  const [kcal, setKcal] = useState("");
+  const [sessionNotes, setSessionNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
@@ -72,6 +77,11 @@ export default function SessionLog() {
     setEntries(init);
     setAvgBpm(d.existing_log?.avg_bpm ? String(d.existing_log.avg_bpm) : "");
     setMaxBpm(d.existing_log?.max_bpm ? String(d.existing_log.max_bpm) : "");
+    setMeps(d.existing_log?.meps != null ? String(d.existing_log.meps) : "");
+    setEffort(d.existing_log?.effort != null ? String(d.existing_log.effort) : "");
+    setDuration(d.existing_log?.duration_min != null ? String(d.existing_log.duration_min) : "");
+    setKcal(d.existing_log?.kcal != null ? String(d.existing_log.kcal) : "");
+    setSessionNotes(d.existing_log?.session_notes || "");
   }, [id, week]);
 
   useEffect(() => { load().catch(() => {}); }, [load]);
@@ -101,6 +111,11 @@ export default function SessionLog() {
         session_rpe: null,
         avg_bpm: avgBpm ? parseInt(avgBpm) : null,
         max_bpm: maxBpm ? parseInt(maxBpm) : null,
+        meps: meps ? parseInt(meps) : null,
+        effort: effort ? parseFloat(effort) : null,
+        duration_min: duration ? parseInt(duration) : null,
+        kcal: kcal ? parseInt(kcal) : null,
+        session_notes: sessionNotes.trim() || null,
         entries: data.session.pods.map((pod: any) => {
           const e = entries[pod.exercise_id];
           return {
@@ -216,23 +231,39 @@ export default function SessionLog() {
           );
         })}
 
-        {/* Heart rate */}
-        <Card testID="session-heart-rate">
+        {/* Session metrics */}
+        <Card testID="session-metrics">
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Feather name="heart" size={16} color={colors.error} />
-            <AppText variant="h3" style={{ fontSize: 15 }}>Heart rate</AppText>
+            <Feather name="activity" size={16} color={colors.brand} />
+            <AppText variant="h3" style={{ fontSize: 15 }}>Session metrics</AppText>
           </View>
-          <AppText variant="small" style={{ marginTop: 2, marginBottom: space.sm }}>Enter your average and max BPM for this session.</AppText>
+          <AppText variant="small" style={{ marginTop: 2, marginBottom: space.sm }}>Log your effort and output for this session.</AppText>
           <View style={{ flexDirection: "row", gap: 12 }}>
             <View style={{ flex: 1 }}>
-              <AppText variant="label" style={{ marginBottom: 6 }}>Avg BPM</AppText>
-              <Stepper value={avgBpm} step={1} onChange={setAvgBpm} testID="hr-avg" />
+              <AppText variant="label" style={{ marginBottom: 6 }}>MEPs</AppText>
+              <TextInput testID="metric-meps" value={meps} onChangeText={setMeps} keyboardType="number-pad" placeholder="0" placeholderTextColor={colors.faint} style={styles.metricInput} />
             </View>
             <View style={{ flex: 1 }}>
-              <AppText variant="label" style={{ marginBottom: 6 }}>Max BPM</AppText>
-              <Stepper value={maxBpm} step={1} onChange={setMaxBpm} testID="hr-max" />
+              <AppText variant="label" style={{ marginBottom: 6 }}>Effort</AppText>
+              <TextInput testID="metric-effort" value={effort} onChangeText={setEffort} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={colors.faint} style={styles.metricInput} />
             </View>
           </View>
+          <View style={{ flexDirection: "row", gap: 12, marginTop: space.sm }}>
+            <View style={{ flex: 1 }}>
+              <AppText variant="label" style={{ marginBottom: 6 }}>Duration (min)</AppText>
+              <TextInput testID="metric-duration" value={duration} onChangeText={setDuration} keyboardType="number-pad" placeholder="0" placeholderTextColor={colors.faint} style={styles.metricInput} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText variant="label" style={{ marginBottom: 6 }}>KCal burned</AppText>
+              <TextInput testID="metric-kcal" value={kcal} onChangeText={setKcal} keyboardType="number-pad" placeholder="0" placeholderTextColor={colors.faint} style={styles.metricInput} />
+            </View>
+          </View>
+          <AppText variant="label" style={{ marginTop: space.md, marginBottom: 6 }}>Notes</AppText>
+          <TextInput
+            testID="metric-notes" value={sessionNotes} onChangeText={setSessionNotes}
+            placeholder="How did the session feel? Anything to note…" placeholderTextColor={colors.faint}
+            multiline style={{ minHeight: 54, backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, padding: 10, color: colors.onSurface, fontFamily: font.body, fontSize: 14, textAlignVertical: "top" }}
+          />
         </Card>
       </KeyboardAwareScrollView>
 
@@ -263,6 +294,7 @@ const styles = StyleSheet.create({
   stepBtn: { paddingHorizontal: 8, paddingVertical: 9 },
   stepInput: { flex: 1, textAlign: "center", color: colors.onSurface, fontFamily: font.displaySemi, fontSize: 16, paddingVertical: 8 },
   rpeInput: { width: 54, height: 36, textAlign: "center", backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.body },
+  metricInput: { height: 44, textAlign: "center", backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.displaySemi, fontSize: 16 },
   painRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: space.sm, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border },
   footer: { padding: space.lg, paddingBottom: 34, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface },
 });

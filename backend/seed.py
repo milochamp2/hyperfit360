@@ -3,7 +3,10 @@ from datetime import datetime, timedelta, timezone
 
 from db import db, now_iso, compute_checkin_flags
 from security import hash_password
-from content import HYROX_STATIONS, CLASS_TYPES, CLASS_SESSION_DEFS, SESSION_LOGOS
+from content import (
+    HYROX_STATIONS, CLASS_TYPES, CLASS_SESSION_DEFS, SESSION_LOGOS,
+    TWELVE_WEEK_ID, TWELVE_WEEK_SCHEDULE, TWELVE_WEEK_SESSIONS,
+)
 
 SEED_VERSION = 8
 
@@ -354,3 +357,17 @@ async def ensure_classes():
             "id": pid, "name": c["title"], "type": "class", "class_key": c["key"],
             "weeks": 8, "coach_id": "u_admin", "member_id": None, "active": True,
             "open_to_all": True, "sessions": c["sessions"]}, upsert=True)
+
+    # Remove retired Hyper Chamber session docs (boxing simplified to heart-rate only).
+    await db.sessions.delete_many({"id": {"$in": [
+        "sess_hc_tempo", "sess_hc_stride", "sess_hc_sweat", "sess_hc_skill", "sess_hc_rumble"]}})
+
+    # ---- 12-Week Performance Program: 6 sessions/week (2 strength, 2 running, 2 endurance) ----
+    for sid, (day, title, focus, category) in TWELVE_WEEK_SESSIONS.items():
+        await db.sessions.replace_one({"id": sid}, {
+            "id": sid, "program_id": TWELVE_WEEK_ID, "day": day,
+            "title": title, "focus": focus, "category": category, "pods": []}, upsert=True)
+    await db.programs.replace_one({"id": TWELVE_WEEK_ID}, {
+        "id": TWELVE_WEEK_ID, "name": "12-Week Performance", "type": "twelve_week",
+        "weeks": 12, "coach_id": "u_admin", "member_id": None, "active": True,
+        "schedule": TWELVE_WEEK_SCHEDULE}, upsert=True)

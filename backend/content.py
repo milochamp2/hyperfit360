@@ -145,14 +145,13 @@ RECOVERY_MODALITIES = [
 
 # ---- Partners drop box --------------------------------------------------
 # Directory of HYPERFIT360 partners. Detailed info/links to be provided later.
-# ---- Recovery daily readiness (per PDF) ---------------------------------
+# ---- Recovery daily readiness -------------------------------------------
+# Members mark each round done + log the time spent. `target` = number of rounds.
 RECOVERY_ACTIVITIES = [
-    {"key": "cold_plunge", "name": "Cold Plunge", "icon": "snow-outline", "accent": "#38BDF8"},
-    {"key": "sauna", "name": "Sauna", "icon": "bonfire-outline", "accent": "#F87171"},
-    {"key": "mobility", "name": "Mobility", "icon": "body-outline", "accent": "#A3E635"},
-    {"key": "hot_plunge", "name": "Hot Plunge", "icon": "flame-outline", "accent": "#FB923C"},
-    {"key": "recovery_boots", "name": "Recovery Boots", "icon": "walk-outline", "accent": "#22E4E4"},
-    {"key": "rest_day", "name": "Rest Day", "icon": "moon-outline", "accent": "#9AA5B1"},
+    {"key": "recovery_boots", "name": "Recovery Boots", "icon": "walk-outline", "accent": "#22E4E4", "target": 1},
+    {"key": "hot_plunge", "name": "Hot Plunge", "icon": "flame-outline", "accent": "#FB923C", "target": 3},
+    {"key": "cold_plunge", "name": "Cold Plunge", "icon": "snow-outline", "accent": "#38BDF8", "target": 3},
+    {"key": "sauna", "name": "Sauna", "icon": "bonfire-outline", "accent": "#F87171", "target": 1},
 ]
 
 READINESS_KEYS = ("sleep_hours", "energy", "soreness", "stress", "mood")
@@ -253,9 +252,9 @@ CLASS_TYPES = [
     {"key": "hyrox", "title": "HYROX", "tag": "12-Week Simulation", "logo": "hyrox", "accent": "#A3E635",
      "icon": "stopwatch-outline", "blurb": "15-station HYROX race simulation.",
      "route": "/hyrox", "sessions": []},
-    {"key": "boxing", "title": "Hyper Chamber Boxing", "tag": "5 Chambers", "logo": "boxing", "accent": "#F472B6",
-     "icon": "hand-left-outline", "blurb": "Boxing skills & conditioning across five chamber sessions.",
-     "sessions": ["sess_hc_tempo", "sess_hc_stride", "sess_hc_sweat", "sess_hc_skill", "sess_hc_rumble"]},
+    {"key": "boxing", "title": "Boxing", "tag": "Heart Rate", "logo": "boxing", "accent": "#F472B6",
+     "icon": "hand-left-outline", "blurb": "Boxing conditioning — track your heart rate each session.",
+     "route": "/(member)/boxing", "sessions": []},
 ]
 
 # session_id -> (title, focus, category, pods[])  where pod = (ex_id, name, machines)
@@ -276,34 +275,31 @@ CLASS_SESSION_DEFS = {
         ("ex_hyb_dead", "Deadlift", 1), ("ex_hyb_ski", "Ski Erg", 1),
         ("ex_hyb_ohp", "Overhead Press", 1), ("ex_hyb_bikeerg", "Bike Erg", 1),
         ("ex_hyb_lunge", "Walking Lunge", 1), ("ex_hyb_wallball", "Wall Balls", 1)]),
-    "sess_hc_tempo": ("TEMPO · Hyper Chamber", "Pace & rhythm rounds", "boxing", [
-        ("ex_hc_skip", "Skipping", 1), ("ex_hc_bag_tempo", "Heavy Bag Tempo Rounds", 2),
-        ("ex_hc_shadow", "Shadow Boxing", 1), ("ex_hc_assault", "Assault Bike", 2),
-        ("ex_hc_ladder", "Footwork Ladder", 1), ("ex_hc_core", "Core Circuit", 1)]),
-    "sess_hc_stride": ("STRIDE · Hyper Chamber", "Running & engine work", "boxing", [
-        ("ex_hc_run", "Treadmill Run", 1), ("ex_hc_sled", "Sled Push", 1),
-        ("ex_hc_row", "Row Erg", 2), ("ex_hc_lunge", "Walking Lunge", 1),
-        ("ex_hc_stepover", "Box Step-Overs", 1), ("ex_hc_ski", "Ski Erg", 1)]),
-    "sess_hc_sweat": ("SWEAT · Hyper Chamber", "Max-effort conditioning", "boxing", [
-        ("ex_hc_bag_rounds", "Heavy Bag Rounds", 2), ("ex_hc_ropes", "Battle Ropes", 1),
-        ("ex_hc_echo", "Echo Bike", 2), ("ex_hc_medball", "Med Ball Slams", 1),
-        ("ex_hc_burpee", "Burpees", 1), ("ex_hc_kbswing", "Kettlebell Swings", 1)]),
-    "sess_hc_skill": ("SKILL · Hyper Chamber", "Technique & reaction", "boxing", [
-        ("ex_hc_pads", "Pad Work", 1), ("ex_hc_speedbag", "Speed Bag", 2),
-        ("ex_hc_doubleend", "Double-End Bag", 1), ("ex_hc_shadow2", "Shadow Boxing", 1),
-        ("ex_hc_slip", "Slip Rope Defence", 1), ("ex_hc_reaction", "Reaction Ball", 1)]),
-    "sess_hc_rumble": ("RUMBLE · Hyper Chamber", "Power rounds", "boxing", [
-        ("ex_hc_bag_power", "Heavy Bag Power Rounds", 2), ("ex_hc_uppercut", "Uppercut Bag", 1),
-        ("ex_hc_pushup", "Push-Ups", 1), ("ex_hc_mbthrow", "Med Ball Throws", 1),
-        ("ex_hc_sledge", "Sledgehammer Tyre", 1), ("ex_hc_plank", "Plank Circuit", 1)]),
 }
 
-# Per-session logo keys (Hyper Chamber). Mapped to images in frontend/src/class-logos.ts.
-SESSION_LOGOS = {
-    "sess_hc_tempo": "hc_tempo",
-    "sess_hc_stride": "hc_stride",
-    "sess_hc_sweat": "hc_sweat",
-    "sess_hc_skill": "hc_skill",
-    "sess_hc_rumble": "hc_rumble",
-}
+# Per-session logo keys. Mapped to images in frontend/src/class-logos.ts.
+SESSION_LOGOS = {}
 
+
+
+# ---- 12-Week Performance Program -----------------------------------------
+# 6 sessions per week: 2 Strength (reuse Upper/Lower pods), 2 Running, 2 Endurance.
+# Running & Endurance are tracked via session metrics (MEPs / Effort / Duration / KCal + notes),
+# so they carry no pods.
+TWELVE_WEEK_ID = "prog_12wk"
+TWELVE_WEEK_SCHEDULE = [
+    {"day": "monday", "session_id": "sess_upper"},
+    {"day": "tuesday", "session_id": "sess_12_run_1"},
+    {"day": "wednesday", "session_id": "sess_12_end_1"},
+    {"day": "thursday", "session_id": "sess_lower"},
+    {"day": "friday", "session_id": "sess_12_run_2"},
+    {"day": "saturday", "session_id": "sess_12_end_2"},
+]
+
+# id -> (day, title, focus, category)  — pods are empty (metrics-based logging)
+TWELVE_WEEK_SESSIONS = {
+    "sess_12_run_1": ("tuesday", "Running · Tempo", "Steady tempo run", "running"),
+    "sess_12_run_2": ("friday", "Running · Intervals", "Interval speed work", "running"),
+    "sess_12_end_1": ("wednesday", "Endurance · Long", "Long steady endurance", "endurance"),
+    "sess_12_end_2": ("saturday", "Endurance · Mixed", "Mixed-modal endurance", "endurance"),
+}

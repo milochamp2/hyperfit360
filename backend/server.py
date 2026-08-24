@@ -90,6 +90,11 @@ class WorkoutLogIn(BaseModel):
     session_rpe: float | None = None
     avg_bpm: int | None = None
     max_bpm: int | None = None
+    meps: int | None = None
+    effort: float | None = None
+    duration_min: int | None = None
+    kcal: int | None = None
+    session_notes: str | None = None
 
 
 class CheckinIn(BaseModel):
@@ -459,7 +464,10 @@ async def log_workout(body: WorkoutLogIn, u: dict = Depends(current_user)):
     doc = {"id": f"log_{u['id']}_{body.session_id}_{body.week}", "member_id": u["id"], "session_id": body.session_id,
            "session_title": body.session_title, "week": body.week, "day": body.day, "date": now_iso(),
            "entries": entries, "volume": round(volume), "session_rpe": body.session_rpe,
-           "avg_bpm": body.avg_bpm, "max_bpm": body.max_bpm, "created_at": now_iso()}
+           "avg_bpm": body.avg_bpm, "max_bpm": body.max_bpm,
+           "meps": body.meps, "effort": body.effort, "duration_min": body.duration_min,
+           "kcal": body.kcal, "session_notes": (body.session_notes or "").strip() or None,
+           "created_at": now_iso()}
     await db.workout_logs.replace_one({"id": doc["id"]}, doc, upsert=True)
     pain = any(e.get("pain_flag") for e in entries)
     if pain:
@@ -769,6 +777,74 @@ async def coach_member_report(member_id: str, u: dict = Depends(require_roles("c
     existing = await db.shared_reports.find_one({"member_id": member_id}, NO_ID)
     report["share_token"] = existing["token"] if existing else None
     return report
+
+
+class SendReportIn(BaseModel):
+    recipient: str = "member"  # "member" | "parent"
+    email: str | None = None
+
+
+@api.post("/coach/member/{member_id}/send-report")
+async def coach_send_report(member_id: str, body: SendReportIn, u: dict = Depends(require_roles("coach", "admin"))):
+    from email_service import send_email, EMAIL_FROM_NAME
+    from html import escape
+    await _resolve_report_target(u, member_id)
+    m = await db.users.find_one({"id": member_id}, NO_ID)
+    if not m:
+        raise HTTPException(404, "Member not found")
+    prof = m.get("profile") or {}
+    to = (body.email or "").strip() or None
+    if not to:
+        if body.recipient == "parent":
+            to = ((m.get("guardian_info") or {}).get("email")
+                  or (prof.get("guardian") or {}).get("email")
+                  or (prof.get("emergency_contact") or {}).get("email"))
+            if not to and m.get("guardian_id"):
+                g = await db.users.find_one({"id": m["guardian_id"]}, NO_ID)
+                to = g.get("email") if g else None
+        else:
+            to = m.get("email")
+    if not to:
+        raise HTTPException(400, "No email on file for that recipient. Enter one to send.")
+    report = await _report_data(member_id)
+    # Ensure a public share token exists so recipient can open the full report.
+    existing = await db.shared_reports.find_one({"member_id": member_id}, NO_ID)
+    import uuid
+    token = existing["token"] if existing else uuid.uuid4().hex[:16]
+    await db.shared_reports.replace_one({"member_id": member_id}, {
+        "token": token, "member_id": member_id, "snapshot": _public_snapshot(report),
+        "created_at": existing["created_at"] if existing else now_iso(), "updated_at": now_iso(),
+        "created_by": u["id"]}, upsert=True)
+    import os
+    base = (os.environ.get("EXPO_BACKEND_URL") or os.environ.get("PUBLIC_BASE_URL") or "").rstrip("/")
+    link = f"{base}/api/share/report/{token}" if base else None
+    name = m.get("name") or "Your athlete"
+    stats = report.get("stats", {})
+    link_html = (f'<p style="margin:16px 0"><a href="{escape(link)}" '
+                 f'style="background:#22E4E4;color:#04110F;text-decoration:none;padding:11px 20px;'
+                 f'border-radius:8px;font-weight:bold;font-size:14px">View full report</a></p>') if link else ""
+    html = (
+        f'<table role="presentation" width="100%" style="background:#080B0D"><tr><td align="center" style="padding:28px 16px">'
+        f'<table role="presentation" width="100%" style="max-width:460px;background:#10151A;border:1px solid #1E293B;border-radius:14px">'
+        f'<tr><td style="padding:28px;font-family:Arial,sans-serif;color:#E5E7EB">'
+        f'<div style="font-weight:bold;font-size:22px;font-style:italic;color:#fff">HYPERFIT<span style="color:#22E4E4">360</span></div>'
+        f'<div style="color:#22E4E4;letter-spacing:3px;font-size:11px;margin-top:2px">SELF. CARE. CLUB.</div>'
+        f'<h1 style="font-size:19px;color:#fff;margin:22px 0 10px">{escape(name)}&rsquo;s 12-Week Report</h1>'
+        f'<p style="margin:0 0 8px;color:#9AA5B1;font-size:14px">Program: {escape(report.get("program") or "HYPERFIT360")}</p>'
+        f'<p style="margin:0 0 8px;color:#9AA5B1;font-size:14px">Sessions: {stats.get("sessions", 0)} &bull; '
+        f'Weeks trained: {stats.get("weeks", 0)}</p>'
+        f'{link_html}'
+        f'<p style="margin:16px 0 0;color:#5B6672;font-size:12px">Sent by your coach via the {escape(EMAIL_FROM_NAME)} app.</p>'
+        f'</td></tr></table></td></tr></table>'
+    )
+    try:
+        await send_email(to=to, subject=f"{name}'s HYPERFIT360 12-Week Report", html=html)
+    except Exception as e:
+        logger.error(f"Coach report email failed: {e}")
+        raise HTTPException(502, "Couldn't send the email right now. Please try again in a moment.")
+    await audit(u["id"], u["role"], "report_sent", member_id, {"recipient": body.recipient})
+    masked = to[:2] + "***" + to[to.find("@"):] if "@" in to else "***"
+    return {"ok": True, "sent_to": masked, "recipient": body.recipient}
 
 
 @api.post("/report/share")
@@ -1408,15 +1484,30 @@ async def twelve_week(u: dict = Depends(current_user)):
 
     done = sum(1 for s in stages if s["status"] == "complete")
     pct = round(current_week / 12 * 100) if enrolled else 0
+
+    # This week's training sessions (2 strength, 2 running, 2 endurance)
+    week_sessions = []
+    if enrolled and program:
+        for entry in program.get("schedule", []):
+            s = await db.sessions.find_one({"id": entry["session_id"]}, NO_ID)
+            if not s:
+                continue
+            logged = any(l["session_id"] == s["id"] and l["week"] == current_week for l in logs)
+            week_sessions.append({"session_id": s["id"], "title": s["title"],
+                                  "focus": s.get("focus"), "day": entry["day"],
+                                  "category": s.get("category", "strength"),
+                                  "logged": logged})
     return {"enrolled": enrolled, "current_week": current_week, "total_weeks": 12,
             "phase": phase, "today_session": today_title, "checkin_due": checkin_due,
             "stages": stages, "stages_done": done, "stages_total": len(stages),
+            "week_sessions": week_sessions,
             "progress_pct": pct, "program": program["name"] if program else None}
 
 
 @api.post("/member/twelve-week/enroll")
 async def twelve_week_enroll(u: dict = Depends(current_user)):
-    await db.users.update_one({"id": u["id"]}, {"$set": {"twelve_week_enrolled": True}})
+    await db.users.update_one({"id": u["id"]},
+                              {"$set": {"twelve_week_enrolled": True, "program_id": "prog_12wk"}})
     await audit(u["id"], u["role"], "twelve_week_enrolled", u["id"])
     return {"ok": True}
 
@@ -1491,6 +1582,28 @@ async def _member_context(u: dict) -> str:
     logs = await db.workout_logs.find({"member_id": u["id"]}, NO_ID).to_list(300)
     if logs:
         parts.append(f"Training: around week {max(l['week'] for l in logs)}, {len(logs)} sessions logged.")
+    # ---- Attendance / follow-up signals ----
+    program = await db.programs.find_one({"id": u.get("program_id", "prog_8wk")}, NO_ID)
+    weekly_target = len(program.get("schedule", [])) if program else 0
+    if logs:
+        cur_week = max(l["week"] for l in logs)
+        done_this_week = len({l["day"] for l in logs if l["week"] == cur_week})
+        if weekly_target:
+            missed = max(0, weekly_target - done_this_week)
+            parts.append(f"This week (week {cur_week}) they have logged {done_this_week} of "
+                         f"{weekly_target} planned sessions" + (f" — {missed} still missed/outstanding." if missed else " — fully on track."))
+        # days since last session
+        try:
+            from datetime import datetime as _dt, timezone as _tz
+            last_date = max(l.get("date", "") for l in logs)
+            days_since = (_dt.now(_tz.utc) - _dt.fromisoformat(last_date)).days
+            parts.append(f"Last logged session was about {days_since} day(s) ago.")
+            if days_since >= 4:
+                parts.append("They have been INACTIVE for several days — gently follow up on what got in the way.")
+        except Exception:
+            pass
+    else:
+        parts.append("They have NOT logged any training yet — encourage them to start and check what support they need.")
     # HYROX progress
     hlogs = await db.hyrox_logs.find({"member_id": u["id"]}, NO_ID).to_list(100)
     if hlogs:
@@ -1573,6 +1686,10 @@ async def assistant_send(body: AssistantIn, u: dict = Depends(current_user)):
         "fats and a rough daily calorie range) matched to their goal and training load. (4) Set the EXERCISE focus "
         "for the next 7 days (movement priorities, session structure, intensity and recovery guidance). "
         "(5) Finish with 1-2 short check-in questions to keep them accountable for next week. "
+        "PROACTIVE FOLLOW-UPS: use the attendance signals above. If they missed planned sessions or have "
+        "been inactive for several days, gently and non-judgementally ask what happened (for example 'How's "
+        "your program going?' or 'I noticed you missed a session this week — what got in the way?') and help "
+        "them get back on track. If they are on track, acknowledge it and reinforce the habit. "
         + ("Keep every number realistic and conservative for a growing youth athlete. " if is_youth else "")
         + "You can also answer any questions about their program, training, recovery, nutrition and check-ins like "
         "an elite coach would. "
@@ -1955,6 +2072,38 @@ async def member_class_detail(key: str, u: dict = Depends(current_user)):
             "logo": cls["logo"], "icon": cls["icon"], "blurb": cls["blurb"], "sessions": sessions}
 
 
+# ============================ Boxing (heart-rate only) ============================
+class BoxingLogIn(BaseModel):
+    week: int
+    avg_bpm: int | None = None
+    max_bpm: int | None = None
+    notes: str | None = None
+
+
+@api.get("/member/boxing")
+async def boxing_overview(week: int = 0, u: dict = Depends(current_user)):
+    logs = await db.boxing_logs.find({"member_id": u["id"]}, NO_ID).to_list(200)
+    weeks = sorted({l["week"] for l in logs})
+    current_week = (max(weeks) + 1) if weeks else 1
+    if week == 0:
+        week = current_week
+    existing = next((l for l in logs if l["week"] == week), None)
+    history = [{"week": l["week"], "avg_bpm": l.get("avg_bpm"), "max_bpm": l.get("max_bpm"),
+                "notes": l.get("notes"), "date": l.get("date")}
+               for l in sorted(logs, key=lambda x: x["week"], reverse=True)]
+    return {"week": week, "current_week": current_week, "existing": existing,
+            "sessions_logged": len(weeks), "history": history}
+
+
+@api.post("/member/boxing/log")
+async def boxing_log(body: BoxingLogIn, u: dict = Depends(current_user)):
+    doc = {"id": f"box_{u['id']}_{body.week}", "member_id": u["id"], "week": body.week,
+           "avg_bpm": body.avg_bpm, "max_bpm": body.max_bpm,
+           "notes": (body.notes or "").strip() or None, "date": now_iso(), "created_at": now_iso()}
+    await db.boxing_logs.replace_one({"id": doc["id"]}, doc, upsert=True)
+    return {"ok": True, "week": body.week}
+
+
 # ============================ Recovery daily readiness ============================
 class RecoveryDailyIn(BaseModel):
     sleep_hours: float | None = None
@@ -1963,6 +2112,7 @@ class RecoveryDailyIn(BaseModel):
     stress: int | None = None
     mood: int | None = None
     activities: list[str] = []
+    activity_log: dict = {}  # {activity_key: {"rounds": int, "minutes": int}}
     notes: str | None = None
     date: str | None = None
 
@@ -1984,15 +2134,23 @@ async def recovery_daily(u: dict = Depends(current_user)):
     return {"activities_catalog": RECOVERY_ACTIVITIES, "date": today, "logged": doc is not None,
             "metrics": metrics, "readiness": readiness, "band": readiness_band(readiness),
             "activities": (doc.get("activities") if doc else []) or [],
+            "activity_log": (doc.get("activity_log") if doc else {}) or {},
             "notes": (doc.get("notes") if doc else "") or "", "trend": trend}
 
 
 @api.post("/member/recovery/daily-log")
 async def recovery_daily_log(body: RecoveryDailyIn, u: dict = Depends(current_user)):
     day = body.date or _today_str()
+    valid = {a["key"] for a in RECOVERY_ACTIVITIES}
+    activity_log = {}
+    for k, v in (body.activity_log or {}).items():
+        if k in valid and isinstance(v, dict):
+            activity_log[k] = {"rounds": max(0, int(v.get("rounds") or 0)),
+                               "minutes": max(0, int(v.get("minutes") or 0))}
+    activities = [k for k, v in activity_log.items() if v.get("rounds") or v.get("minutes")]
     doc = {"member_id": u["id"], "date": day, "sleep_hours": body.sleep_hours,
            "energy": body.energy, "soreness": body.soreness, "stress": body.stress,
-           "mood": body.mood, "activities": body.activities or [],
+           "mood": body.mood, "activities": activities, "activity_log": activity_log,
            "notes": (body.notes or "").strip(), "updated_at": now_iso()}
     await db.recovery_daily.replace_one({"member_id": u["id"], "date": day}, doc, upsert=True)
     return {"ok": True, "readiness": compute_readiness(doc), "date": day}
@@ -2051,6 +2209,12 @@ class CommunityMsgIn(BaseModel):
 
 class ReactIn(BaseModel):
     emoji: str
+
+
+class CommunityEventIn(BaseModel):
+    title: str
+    body: str | None = None
+    date: str | None = None  # display date string e.g. "Sat 12 Jul · 9am"
 
 
 def _detect_mention_all(text: str) -> bool:
@@ -2158,6 +2322,37 @@ async def community_unread(u: dict = Depends(current_user)):
         {"deleted": {"$ne": True}, "created_at": {"$gt": last}, "author_id": {"$ne": u["id"]},
          "$or": [{"mentions_all": True}, {"mention_ids": u["id"]}]})
     return {"unread_mentions": cnt}
+
+
+# ---- Community events (coach/admin post upcoming events) ----
+@api.get("/community/events")
+async def community_events(u: dict = Depends(current_user)):
+    events = await db.community_events.find({"deleted": {"$ne": True}}, NO_ID).sort("created_at", -1).to_list(100)
+    return {"events": events, "is_staff": u.get("role") in STAFF_ROLES}
+
+
+@api.post("/community/events")
+async def community_add_event(body: CommunityEventIn, u: dict = Depends(current_user)):
+    if u.get("role") not in STAFF_ROLES:
+        raise HTTPException(403, "Only coaches can post events")
+    import uuid
+    title = (body.title or "").strip()
+    if not title:
+        raise HTTPException(400, "Event title is required")
+    doc = {"id": "ev_" + uuid.uuid4().hex[:10], "title": title[:120],
+           "body": (body.body or "").strip()[:1000], "date": (body.date or "").strip()[:80],
+           "author_id": u["id"], "author_name": u.get("name") or "Coach",
+           "created_at": now_iso()}
+    await db.community_events.insert_one(dict(doc))
+    return {"event": doc}
+
+
+@api.delete("/community/events/{eid}")
+async def community_delete_event(eid: str, u: dict = Depends(current_user)):
+    if u.get("role") not in STAFF_ROLES:
+        raise HTTPException(403, "Only coaches can remove events")
+    await db.community_events.update_one({"id": eid}, {"$set": {"deleted": True}})
+    return {"ok": True, "id": eid}
 
 
 # ============================ App wiring ============================

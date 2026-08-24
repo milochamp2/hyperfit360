@@ -173,6 +173,29 @@ export default function Home() {
           </View>
           <ProgressBar value={weekPct} />
         </Card>
+
+        {/* Explore showcase */}
+        <AppText variant="label" style={{ marginTop: space.sm }}>Explore HYPERFIT360</AppText>
+        {[
+          { icon: "grid", title: "Programs", desc: "Engine, Hybrid, Strength, HYROX & Boxing — pick a class and track it.", accent: colors.brand, route: "/(member)/programs" },
+          { icon: "ribbon", title: "12-Week Program", desc: "Coached journey: 6 sessions a week across strength, running & endurance.", accent: "#A78BFA", route: "/(member)/twelve-week" },
+          { icon: "people", title: "Community", desc: "One room for members & coaches, plus upcoming events.", accent: "#34D399", route: "/(member)/community" },
+          { icon: "pulse", title: "Recovery", desc: "Log recovery boots, plunges & sauna — rounds and time spent.", accent: "#22E4E4", route: "/(member)/recovery" },
+          { icon: "nutrition", title: "Nutrition", desc: "Daily targets, meal logging and guided plans.", accent: colors.info, route: "/(member)/nutrition" },
+        ].map((s) => (
+          <Card key={s.title} testID={`showcase-${s.title.toLowerCase().replace(/\s+/g, "-")}`} onPress={() => router.push(s.route as any)}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <View style={{ width: 44, height: 44, borderRadius: radius.md, backgroundColor: s.accent + "22", alignItems: "center", justifyContent: "center" }}>
+                <Ionicons name={s.icon as any} size={22} color={s.accent} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <AppText variant="h3" style={{ fontSize: 15 }}>{s.title}</AppText>
+                <AppText variant="small" style={{ marginTop: 2 }}>{s.desc}</AppText>
+              </View>
+              <Feather name="chevron-right" size={18} color={colors.faint} />
+            </View>
+          </Card>
+        ))}
       </ScrollView>
     </View>
   );

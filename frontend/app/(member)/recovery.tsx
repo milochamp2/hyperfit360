@@ -19,7 +19,7 @@ export default function Recovery() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
   const [m, setM] = useState<any>({ sleep_hours: 8, energy: 3, soreness: 2, stress: 2, mood: 4 });
-  const [acts, setActs] = useState<string[]>([]);
+  const [actLog, setActLog] = useState<Record<string, { rounds: number; minutes: string }>>({});
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -33,16 +33,26 @@ export default function Recovery() {
         sleep_hours: mm.sleep_hours ?? 8, energy: mm.energy ?? 3,
         soreness: mm.soreness ?? 2, stress: mm.stress ?? 2, mood: mm.mood ?? 4,
       });
-      setActs(d.activities || []);
+      const al: Record<string, { rounds: number; minutes: string }> = {};
+      Object.entries(d.activity_log || {}).forEach(([k, v]: any) => {
+        al[k] = { rounds: v.rounds || 0, minutes: v.minutes ? String(v.minutes) : "" };
+      });
+      setActLog(al);
       setNotes(d.notes || "");
     } catch {}
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  const toggleAct = (k: string) => {
+  const setRounds = (k: string, target: number, delta: number) => {
     if (Platform.OS !== "web") Haptics.selectionAsync().catch(() => {});
-    setActs((a) => a.includes(k) ? a.filter((x) => x !== k) : [...a, k]);
+    setActLog((a) => {
+      const cur = a[k] || { rounds: 0, minutes: "" };
+      const rounds = Math.max(0, Math.min(target, cur.rounds + delta));
+      return { ...a, [k]: { ...cur, rounds } };
+    });
   };
+  const setMinutes = (k: string, v: string) =>
+    setActLog((a) => ({ ...a, [k]: { rounds: a[k]?.rounds || 0, minutes: v.replace(/[^0-9]/g, "") } }));
   const bumpSleep = (d: number) => setM((cur: any) => ({ ...cur, sleep_hours: Math.max(0, Math.min(14, +(cur.sleep_hours + d).toFixed(1))) }));
 
   const readiness = (() => {
@@ -57,7 +67,11 @@ export default function Recovery() {
   const save = async () => {
     setSaving(true); setSaved(false);
     try {
-      await api.post("/member/recovery/daily-log", { ...m, activities: acts, notes });
+      const activity_log: Record<string, { rounds: number; minutes: number }> = {};
+      Object.entries(actLog).forEach(([k, v]) => {
+        if (v.rounds || v.minutes) activity_log[k] = { rounds: v.rounds, minutes: parseInt(v.minutes) || 0 };
+      });
+      await api.post("/member/recovery/daily-log", { ...m, activity_log, notes });
       if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setSaved(true);
       await load();
@@ -112,21 +126,47 @@ export default function Recovery() {
           ))}
         </Card>
 
-        {/* Activities */}
+        {/* Recovery activities: mark rounds done + log time */}
         <Card>
-          <AppText variant="label" style={{ marginBottom: space.md }}>Recovery tools used</AppText>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-            {data.activities_catalog.map((a: any) => {
-              const on = acts.includes(a.key);
-              return (
-                <Pressable key={a.key} testID={`rec-act-${a.key}`} onPress={() => toggleAct(a.key)}
-                  style={{ width: "31%", alignItems: "center", paddingVertical: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: on ? a.accent : colors.border, backgroundColor: on ? a.accent + "22" : colors.panel2, gap: 6 }}>
-                  <Ionicons name={a.icon} size={22} color={on ? a.accent : colors.subtle} />
-                  <AppText variant="small" style={{ color: on ? colors.onSurface : colors.subtle, textAlign: "center", fontSize: 11 }}>{a.name}</AppText>
-                </Pressable>
-              );
-            })}
-          </View>
+          <AppText variant="label" style={{ marginBottom: 4 }}>Recovery tools</AppText>
+          <AppText variant="small" style={{ color: colors.faint, marginBottom: space.md }}>Mark each round done and log the time you spent.</AppText>
+          {data.activities_catalog.map((a: any) => {
+            const entry = actLog[a.key] || { rounds: 0, minutes: "" };
+            const complete = entry.rounds >= a.target;
+            return (
+              <View key={a.key} testID={`rec-act-${a.key}`} style={{ paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <View style={{ width: 36, height: 36, borderRadius: radius.sm, backgroundColor: (complete ? a.accent : colors.panel2), alignItems: "center", justifyContent: "center" }}>
+                    <Ionicons name={a.icon} size={18} color={complete ? "#04110F" : a.accent} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="body" style={{ color: colors.onSurface }}>{a.name}</AppText>
+                    <AppText variant="small" style={{ color: colors.faint }}>{`Target: ${a.target}× round${a.target > 1 ? "s" : ""}`}</AppText>
+                  </View>
+                  {complete ? <Feather name="check-circle" size={18} color={a.accent} /> : null}
+                </View>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 10 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                    <Pressable testID={`rec-round-minus-${a.key}`} onPress={() => setRounds(a.key, a.target, -1)} style={{ width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: colors.borderStrong, alignItems: "center", justifyContent: "center" }}>
+                      <Feather name="minus" size={14} color={colors.onSurface} />
+                    </Pressable>
+                    <AppText style={{ fontFamily: font.displaySemi, fontSize: 15, color: colors.onSurface, width: 44, textAlign: "center" }}>{entry.rounds}/{a.target}</AppText>
+                    <Pressable testID={`rec-round-plus-${a.key}`} onPress={() => setRounds(a.key, a.target, 1)} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: a.accent, alignItems: "center", justifyContent: "center" }}>
+                      <Feather name="plus" size={14} color="#04110F" />
+                    </Pressable>
+                  </View>
+                  <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <TextInput
+                      testID={`rec-min-${a.key}`} value={entry.minutes} onChangeText={(v) => setMinutes(a.key, v)}
+                      keyboardType="number-pad" placeholder="0" placeholderTextColor={colors.faint}
+                      style={{ flex: 1, height: 40, textAlign: "center", backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.displaySemi, fontSize: 15 }}
+                    />
+                    <AppText variant="small" style={{ color: colors.faint }}>min</AppText>
+                  </View>
+                </View>
+              </View>
+            );
+          })}
         </Card>
 
         {/* Notes */}

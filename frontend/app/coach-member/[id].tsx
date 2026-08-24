@@ -72,6 +72,21 @@ export default function CoachMemberDetail() {
           {summary ? <AppText variant="body" style={{ marginTop: space.md, fontStyle: "italic" }}>{summary}</AppText> : null}
         </Card>
 
+        {/* Progress report — always available */}
+        <Card testID="detail-report-card">
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <View style={{ width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
+              <Feather name="award" size={20} color={colors.brand} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText variant="h3" style={{ fontSize: 15 }}>12-Week Progress Report</AppText>
+              <AppText variant="small">View, share or send to the member or parent.</AppText>
+            </View>
+          </View>
+          <Button title="Open Report" icon="arrow-right" small variant="secondary"
+                  onPress={() => router.push(`/report?memberId=${id}`)} testID="open-member-report-main" style={{ marginTop: space.md }} />
+        </Card>
+
         {/* Respond to open check-in */}
         {openCheckin ? (
           <Card testID="respond-card" style={{ borderColor: colors.brand }}>

@@ -120,6 +120,32 @@ export default function TwelveWeek() {
           <ProgressBar value={data.progress_pct} color={colors.info} style={{ marginTop: space.md }} />
         </Card>
 
+        {/* This week's training (6 sessions) */}
+        {data.week_sessions?.length ? (
+          <>
+            <AppText variant="label" style={{ marginTop: space.sm }}>Week {data.current_week} training · log your sessions</AppText>
+            {data.week_sessions.map((ws: any) => {
+              const icon = ws.category === "running" ? "walk" : ws.category === "endurance" ? "pulse" : "barbell";
+              const tint = ws.category === "running" ? "#34D399" : ws.category === "endurance" ? "#22E4E4" : "#60A5FA";
+              return (
+                <Card key={ws.session_id} testID={`tw-session-${ws.session_id}`} onPress={() => router.push(`/session/${ws.session_id}?week=${data.current_week}`)}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                    <View style={{ width: 42, height: 42, borderRadius: radius.md, backgroundColor: tint + "22", alignItems: "center", justifyContent: "center" }}>
+                      <Ionicons name={icon} size={20} color={tint} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <AppText variant="label" style={{ textTransform: "capitalize" }}>{ws.day}</AppText>
+                      <AppText variant="h3" style={{ fontSize: 15 }}>{ws.title}</AppText>
+                      <AppText variant="small">{ws.focus}</AppText>
+                    </View>
+                    {ws.logged ? <Feather name="check-circle" size={20} color={colors.success} /> : <Feather name="chevron-right" size={18} color={colors.faint} />}
+                  </View>
+                </Card>
+              );
+            })}
+          </>
+        ) : null}
+
         {/* Program journey */}
         <AppText variant="label" style={{ marginTop: space.sm }}>Program journey</AppText>
         {data.stages.map((s: any, i: number) => {

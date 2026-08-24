@@ -82,7 +82,7 @@ export default function Programs() {
 
         <View style={{ flexDirection: "row", gap: 10, alignItems: "flex-start", marginTop: space.sm, paddingHorizontal: 4 }}>
           <Feather name="info" size={14} color={colors.faint} style={{ marginTop: 2 }} />
-          <AppText variant="small" style={{ flex: 1, color: colors.faint }}>Every class tracks 6 pods × 3 working sets of 10 reps, plus your heart rate. Nutrition, Recovery & Partners live under the Health tab.</AppText>
+          <AppText variant="small" style={{ flex: 1, color: colors.faint }}>Engine, Hybrid, Strength & HYROX track MEPs, effort, duration and calories per session. Boxing tracks heart rate only. Nutrition, Recovery & Partners live under the Health tab.</AppText>
         </View>
       </ScrollView>
     </View>

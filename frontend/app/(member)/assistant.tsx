@@ -8,10 +8,11 @@ import { AppText } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
 const QUICK = [
+  "How's my program going?",
+  "I missed a session this week",
   "Give me a full progress report",
   "Assess my target macros",
   "What should I train next block?",
-  "How am I tracking toward my goals?",
   "Help me complete my weekly check-in",
 ];
 
