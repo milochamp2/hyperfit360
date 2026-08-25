@@ -336,3 +336,37 @@ LOWER_BODY_SESSION = {
          "notes": "30 sec ON / 30 sec OFF.\n3 rounds of each exercise."},
     ],
 }
+
+# ---- Strength Lab · Upper Body (6-week block) ----------------------------
+# Overall: 6-week progression, 7 pods, 4 working sets, 5 min/pod, 8 reps/set.
+UPPER_BODY_SESSION = {
+    "id": "sess_upper", "program_id": "prog_8wk", "day": "thursday", "title": "Upper Body",
+    "focus": "6-Week Upper Body Strength Block",
+    "block": {"weeks": 6, "station_minutes": 5, "changeover_sec": 30, "sets": 4, "reps": 8},
+    "pods": [
+        {"pod": 1, "exercise_id": "ex_bb_row", "exercise_name": "Bent Over Barbell Row",
+         "sets": 4, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
+         "notes": "Pull elbows towards your hips.\nKeep your chest up and spine neutral."},
+        {"pod": 2, "exercise_id": "ex_incline_bench", "exercise_name": "Incline Barbell Bench Press",
+         "sets": 4, "reps": "8", "tempo": "2-1-1", "rest_sec": 30, "target_rpe": 8,
+         "notes": "Control the bar to the upper chest.\nDrive through your feet and press straight up."},
+        {"pod": 3, "exercise_id": "ex_pecfly_pulldown", "exercise_name": "Chest Pec Fly + Lat Pulldown (Superset)",
+         "sets": 4, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
+         "machines": ["Chest Pec Fly", "Lat Pulldown"],
+         "notes": "8 pec fly + 8 lat pulldown reps per set.\nSqueeze the chest on every rep.\nPull elbows down with control."},
+        {"pod": 4, "exercise_id": "ex_arnold", "exercise_name": "Arnold Press",
+         "sets": 4, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
+         "notes": "Rotate throughout the press.\nFinish with biceps beside your ears."},
+        {"pod": 5, "exercise_id": "ex_lat_front_raise", "exercise_name": "Lateral Raise + Front Raise (Superset)",
+         "sets": 4, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
+         "machines": ["Lateral Raise", "Front Raise"],
+         "notes": "8 lateral raises + 8 front raises per set.\nLift to shoulder height.\nControl every rep."},
+        {"pod": 6, "exercise_id": "ex_bb_curl", "exercise_name": "Barbell Bicep Curl",
+         "sets": 4, "reps": "8", "tempo": "2-0-2", "rest_sec": 30, "target_rpe": 8,
+         "notes": "Keep elbows tucked by your sides.\nControl the lowering phase."},
+        {"pod": 7, "exercise_id": "ex_core_upper", "exercise_name": "Core Finisher",
+         "sets": 3, "reps": "30s", "tempo": "—", "rest_sec": 30, "target_rpe": 7,
+         "machines": ["Plate Pass Crunches", "Plate Twists"],
+         "notes": "30 sec plate pass crunches / 30 sec plate twists.\nBrace your core.\nRotate through the torso."},
+    ],
+}

@@ -176,3 +176,8 @@ User provided HYPERFIT360_Final_App_Build_Structure.pdf + H360_UI_Layouts_PDF.pd
 - Applied non-destructively in seed.ensure_classes (replace sess_lower + upsert exercises); LOWER_PODS untouched (ensure overrides on startup). No user/log wipe.
 - session/[id].tsx: now renders per-pod coaching cues (pod.notes bullets) + a 6-Week Strength Block banner (block chips).
 - Verified via API + screenshots (banner, cues, Pod5 dual machine).
+
+## Update (Jun 2026) — Strength Lab Upper Body rebuilt to coach 6-week block
+- content.py UPPER_BODY_SESSION: 7 pods (Bent Over Barbell Row, Incline Barbell Bench Press, Chest Pec Fly + Lat Pulldown superset [dual], Arnold Press, Lateral + Front Raise superset [dual], Barbell Bicep Curl, Core Finisher [Plate Pass Crunches/Plate Twists dual]). 4 working sets x 8 reps, 5 min/pod, 6-week block.
+- ensure_classes now applies BOTH LOWER_BODY_SESSION and UPPER_BODY_SESSION non-destructively + upserts exercises (removed obsolete ex_pulldown machine tweak).
+- Reuses existing session logger cues + block banner + dual-machine rendering. Verified via API + screenshot.
