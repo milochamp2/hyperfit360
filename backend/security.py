@@ -59,6 +59,20 @@ def decode_token(token: str, expected_type: str = "access") -> dict:
 async def current_user(token: str | None = Depends(oauth2)) -> dict:
     if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    # Emergent-managed Google sign-in: opaque session_token stored in user_sessions.
+    sess = await db.user_sessions.find_one({"session_token": token}, NO_ID)
+    if sess:
+        exp = sess.get("expires_at")
+        if exp is not None and exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        if exp is not None and exp < datetime.now(timezone.utc):
+            raise HTTPException(status_code=401, detail="Session expired",
+                                headers={"WWW-Authenticate": "Bearer"})
+        u = await db.users.find_one({"id": sess["user_id"], "disabled": {"$ne": True}}, NO_ID)
+        if not u:
+            raise HTTPException(status_code=401, detail="User not found or disabled")
+        return u
+    # Otherwise: custom JWT (email/password auth).
     p = decode_token(token)
     u = await db.users.find_one({"id": p["sub"], "disabled": {"$ne": True}}, NO_ID)
     if not u:

@@ -213,6 +213,57 @@ async def me(u: dict = Depends(current_user)):
     return public_user(u)
 
 
+# ---- Emergent-managed Google sign-in --------------------------------------
+class GoogleSessionIn(BaseModel):
+    session_id: str
+
+
+@api.post("/auth/session")
+async def google_session(body: GoogleSessionIn):
+    """Exchange a one-time Emergent session_id for an app session_token + user."""
+    import httpx
+    import uuid
+    from datetime import datetime, timezone, timedelta
+    sid = (body.session_id or "").strip()
+    if not sid:
+        raise HTTPException(400, "Missing session_id")
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            r = await client.get(
+                "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
+                headers={"X-Session-ID": sid})
+    except Exception as e:
+        logger.error(f"Google session exchange failed: {e}")
+        raise HTTPException(502, "Couldn't reach Google sign-in. Please try again.")
+    if r.status_code != 200:
+        raise HTTPException(401, "Google sign-in failed or the session expired. Please try again.")
+    d = r.json()
+    email = (d.get("email") or "").strip().lower()
+    session_token = d.get("session_token")
+    if not email or not session_token:
+        raise HTTPException(401, "Google sign-in did not return an account.")
+    name = d.get("name") or email.split("@")[0]
+    picture = d.get("picture")
+    u = await db.users.find_one({"email": email}, NO_ID)
+    if not u:
+        uid = "u_" + uuid.uuid4().hex[:12]
+        u = {"id": uid, "email": email, "name": name, "role": "member",
+             "auth_provider": "google", "avatar": picture, "onboarded": False,
+             "app_unlocked": False, "unlocked_programs": [], "program_id": "prog_8wk",
+             "twelve_week_enrolled": False, "created_at": now_iso()}
+        await db.users.insert_one(dict(u))
+        await audit(uid, "member", "google_signup", uid)
+    elif picture and not u.get("avatar"):
+        await db.users.update_one({"id": u["id"]}, {"$set": {"avatar": picture}})
+        u["avatar"] = picture
+    now = datetime.now(timezone.utc)
+    await db.user_sessions.insert_one({
+        "session_token": session_token, "user_id": u["id"],
+        "created_at": now, "expires_at": now + timedelta(days=7)})
+    await audit(u["id"], u["role"], "google_login", u["id"])
+    return {"session_token": session_token, "user": public_user(u)}
+
+
 class ForgotPasswordIn(BaseModel):
     email: EmailStr
 
@@ -2648,6 +2699,9 @@ app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"],
 @app.on_event("startup")
 async def _startup():
     await db.users.create_index("email", unique=True)
+    await db.user_sessions.create_index("session_token", unique=True)
+    await db.user_sessions.create_index("user_id")
+    await db.user_sessions.create_index("expires_at", expireAfterSeconds=0)
     await seed()
     await ensure_classes()
     logger.info("HyperFit backend ready.")

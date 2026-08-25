@@ -164,3 +164,9 @@ User provided HYPERFIT360_Final_App_Build_Structure.pdf + H360_UI_Layouts_PDF.pd
 - Home: confirmed no Complete check-in (removed prior update).
 - Verified: testing agent iteration 11 — 5/5 backend pytest + all frontend flows PASS.
 - Note: full brief governance (guardian consent, clinical/safeguarding sign-off, live timetable/pricing knowledge base, voice I/O) intentionally OUT OF SCOPE — needs human/legal/clinical review before real youth launch.
+
+## Update (Jun 2026) — Emergent-managed Google sign-in
+- Backend: POST /api/auth/session exchanges Emergent session_id (X-Session-ID -> demobackend.emergentagent.com) for a 7-day session_token; upserts user by email (reuses id, no dupes); new users role=member/app_unlocked=false/onboarded=false. security.current_user now accepts BOTH JWT and Google session_token (user_sessions lookup, tz-aware expiry). Startup creates user_sessions indexes (session_token unique, user_id, expires_at TTL).
+- Frontend: auth.tsx adds loginWithGoogle() (platform-aware redirect: WebBrowser.openAuthSessionAsync on native, window.location on web), cold-start + hot deep-link + web-hash handling, single-use session_id dedupe, token stored via storage.secureSet under TOKEN_KEY. login.tsx adds "Continue with Google" button under an or-divider.
+- Coexists with existing email/password JWT auth; logout clears the token for both.
+- Verified: invalid session_id -> 401; dual-auth (valid Google token -> /auth/me OK, expired -> 401); login button renders. Full Google round-trip must be tested on preview/device (cannot be automated).

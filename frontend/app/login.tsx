@@ -2,18 +2,20 @@ import { useState } from "react";
 import { View, Image, Pressable, ImageBackground } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useAuth } from "@/src/auth";
 import { AppText, Button, Field, Logo, Motto } from "@/src/ui";
 import { colors, space } from "@/src/theme";
 
 export default function Login() {
-  const { login } = useAuth();
+  const { login, loginWithGoogle } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   const onSubmit = async () => {
     setError("");
@@ -25,6 +27,19 @@ export default function Login() {
       setError(e?.message || "Login failed");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const onGoogle = async () => {
+    setError("");
+    setGoogleLoading(true);
+    try {
+      await loginWithGoogle();
+      // AuthGate handles redirect once the user is set.
+    } catch (e: any) {
+      setError(e?.message || "Google sign-in failed");
+    } finally {
+      setGoogleLoading(false);
     }
   };
 
@@ -73,6 +88,24 @@ export default function Login() {
         {error ? <AppText variant="small" style={{ color: colors.error, marginBottom: space.sm }} testID="login-error">{error}</AppText> : null}
 
         <Button title="Log In" onPress={onSubmit} loading={loading} testID="login-submit" style={{ marginTop: space.sm }} />
+
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginVertical: space.lg }}>
+          <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+          <AppText variant="small" style={{ color: colors.faint }}>or</AppText>
+          <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+        </View>
+
+        <Pressable
+          onPress={onGoogle}
+          disabled={googleLoading}
+          testID="login-google"
+          style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, backgroundColor: "#fff", borderRadius: 12, paddingVertical: 13, opacity: googleLoading ? 0.7 : 1 }}
+        >
+          <Ionicons name="logo-google" size={18} color="#EA4335" />
+          <AppText style={{ color: "#1F1F1F", fontFamily: "DMSans", fontWeight: "600", fontSize: 15 }}>
+            {googleLoading ? "Connecting…" : "Continue with Google"}
+          </AppText>
+        </Pressable>
 
         <Pressable onPress={() => router.push("/forgot-password")} style={{ marginTop: space.md, alignItems: "center" }} testID="go-forgot">
           <AppText variant="small" style={{ color: colors.brand }}>Forgot your password?</AppText>
