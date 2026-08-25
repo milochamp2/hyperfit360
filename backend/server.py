@@ -1314,6 +1314,10 @@ class HyroxEntry(BaseModel):
 class HyroxLogIn(BaseModel):
     week: int
     entries: list[HyroxEntry]
+    meps: int | None = None
+    effort: int | None = None
+    duration_min: int | None = None
+    kcal: int | None = None
 
 
 @api.get("/member/hyrox")
@@ -1336,6 +1340,8 @@ async def hyrox_overview(week: int = 0, u: dict = Depends(current_user)):
     return {"program": prog["name"] if prog else "HYROX Simulation", "description": prog.get("description") if prog else "",
             "week": week, "current_week": current_week, "total_weeks": 12,
             "target_sec": target_sec, "target": fmt_mmss(target_sec),
+            "metrics": {"meps": (existing or {}).get("meps"), "effort": (existing or {}).get("effort"),
+                        "duration_min": (existing or {}).get("duration_min"), "kcal": (existing or {}).get("kcal")},
             "stations": stations, "logged_weeks": weeks_logged, "has_log": existing is not None}
 
 
@@ -1345,7 +1351,9 @@ async def hyrox_log(body: HyroxLogIn, u: dict = Depends(current_user)):
     entries = [{"n": e.n, "name": stmap[e.n]["name"], "type": stmap[e.n]["type"],
                 "unit": stmap[e.n]["unit"], "value": e.value} for e in body.entries if e.n in stmap]
     doc = {"id": f"hyrox_{u['id']}_{body.week}", "member_id": u["id"], "program_id": "prog_hyrox",
-           "week": body.week, "entries": entries, "date": now_iso(), "created_at": now_iso()}
+           "week": body.week, "entries": entries,
+           "meps": body.meps, "effort": body.effort, "duration_min": body.duration_min, "kcal": body.kcal,
+           "date": now_iso(), "created_at": now_iso()}
     await db.hyrox_logs.replace_one({"id": doc["id"]}, doc, upsert=True)
     return {"ok": True, "week": body.week, "stations_logged": len(entries)}
 
@@ -2355,8 +2363,10 @@ async def member_class_detail(key: str, u: dict = Depends(current_user)):
 # ============================ Boxing (heart-rate only) ============================
 class BoxingLogIn(BaseModel):
     week: int
-    avg_bpm: int | None = None
-    max_bpm: int | None = None
+    meps: int | None = None
+    effort: int | None = None
+    duration_min: int | None = None
+    kcal: int | None = None
     notes: str | None = None
 
 
@@ -2368,7 +2378,8 @@ async def boxing_overview(week: int = 0, u: dict = Depends(current_user)):
     if week == 0:
         week = current_week
     existing = next((l for l in logs if l["week"] == week), None)
-    history = [{"week": l["week"], "avg_bpm": l.get("avg_bpm"), "max_bpm": l.get("max_bpm"),
+    history = [{"week": l["week"], "meps": l.get("meps"), "effort": l.get("effort"),
+                "duration_min": l.get("duration_min"), "kcal": l.get("kcal"),
                 "notes": l.get("notes"), "date": l.get("date")}
                for l in sorted(logs, key=lambda x: x["week"], reverse=True)]
     return {"week": week, "current_week": current_week, "existing": existing,
@@ -2378,7 +2389,7 @@ async def boxing_overview(week: int = 0, u: dict = Depends(current_user)):
 @api.post("/member/boxing/log")
 async def boxing_log(body: BoxingLogIn, u: dict = Depends(current_user)):
     doc = {"id": f"box_{u['id']}_{body.week}", "member_id": u["id"], "week": body.week,
-           "avg_bpm": body.avg_bpm, "max_bpm": body.max_bpm,
+           "meps": body.meps, "effort": body.effort, "duration_min": body.duration_min, "kcal": body.kcal,
            "notes": (body.notes or "").strip() or None, "date": now_iso(), "created_at": now_iso()}
     await db.boxing_logs.replace_one({"id": doc["id"]}, doc, upsert=True)
     return {"ok": True, "week": body.week}

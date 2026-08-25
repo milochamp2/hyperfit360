@@ -7,6 +7,7 @@ import * as Haptics from "expo-haptics";
 import { Platform } from "react-native";
 import { api } from "@/src/api";
 import { AppText, Header, Button, Loading, Card } from "@/src/ui";
+import { MyZoneMetrics, MyZoneValues, emptyMyZone, myZoneFromLog, myZonePayload } from "@/src/myzone";
 import { colors, space, radius, font } from "@/src/theme";
 
 type SetV = { load: string; reps: string; rpe: string; machine: string | null };
@@ -42,10 +43,7 @@ export default function SessionLog() {
   const [entries, setEntries] = useState<Record<string, EntryV>>({});
   const [avgBpm, setAvgBpm] = useState("");
   const [maxBpm, setMaxBpm] = useState("");
-  const [meps, setMeps] = useState("");
-  const [effort, setEffort] = useState("");
-  const [duration, setDuration] = useState("");
-  const [kcal, setKcal] = useState("");
+  const [mz, setMz] = useState<MyZoneValues>(emptyMyZone());
   const [sessionNotes, setSessionNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -77,10 +75,7 @@ export default function SessionLog() {
     setEntries(init);
     setAvgBpm(d.existing_log?.avg_bpm ? String(d.existing_log.avg_bpm) : "");
     setMaxBpm(d.existing_log?.max_bpm ? String(d.existing_log.max_bpm) : "");
-    setMeps(d.existing_log?.meps != null ? String(d.existing_log.meps) : "");
-    setEffort(d.existing_log?.effort != null ? String(d.existing_log.effort) : "");
-    setDuration(d.existing_log?.duration_min != null ? String(d.existing_log.duration_min) : "");
-    setKcal(d.existing_log?.kcal != null ? String(d.existing_log.kcal) : "");
+    setMz(myZoneFromLog(d.existing_log));
     setSessionNotes(d.existing_log?.session_notes || "");
   }, [id, week]);
 
@@ -111,10 +106,7 @@ export default function SessionLog() {
         session_rpe: null,
         avg_bpm: avgBpm ? parseInt(avgBpm) : null,
         max_bpm: maxBpm ? parseInt(maxBpm) : null,
-        meps: meps ? parseInt(meps) : null,
-        effort: effort ? parseFloat(effort) : null,
-        duration_min: duration ? parseInt(duration) : null,
-        kcal: kcal ? parseInt(kcal) : null,
+        ...myZonePayload(mz),
         session_notes: sessionNotes.trim() || null,
         entries: data.session.pods.map((pod: any) => {
           const e = entries[pod.exercise_id];
@@ -262,34 +254,10 @@ export default function SessionLog() {
           );
         })}
 
-        {/* Session metrics */}
-        <Card testID="session-metrics">
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Feather name="activity" size={16} color={colors.brand} />
-            <AppText variant="h3" style={{ fontSize: 15 }}>Session metrics</AppText>
-          </View>
-          <AppText variant="small" style={{ marginTop: 2, marginBottom: space.sm }}>Log your effort and output for this session.</AppText>
-          <View style={{ flexDirection: "row", gap: 12 }}>
-            <View style={{ flex: 1 }}>
-              <AppText variant="label" style={{ marginBottom: 6 }}>MEPs</AppText>
-              <TextInput testID="metric-meps" value={meps} onChangeText={setMeps} keyboardType="number-pad" placeholder="0" placeholderTextColor={colors.faint} style={styles.metricInput} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <AppText variant="label" style={{ marginBottom: 6 }}>Effort</AppText>
-              <TextInput testID="metric-effort" value={effort} onChangeText={setEffort} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={colors.faint} style={styles.metricInput} />
-            </View>
-          </View>
-          <View style={{ flexDirection: "row", gap: 12, marginTop: space.sm }}>
-            <View style={{ flex: 1 }}>
-              <AppText variant="label" style={{ marginBottom: 6 }}>Duration (min)</AppText>
-              <TextInput testID="metric-duration" value={duration} onChangeText={setDuration} keyboardType="number-pad" placeholder="0" placeholderTextColor={colors.faint} style={styles.metricInput} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <AppText variant="label" style={{ marginBottom: 6 }}>KCal burned</AppText>
-              <TextInput testID="metric-kcal" value={kcal} onChangeText={setKcal} keyboardType="number-pad" placeholder="0" placeholderTextColor={colors.faint} style={styles.metricInput} />
-            </View>
-          </View>
-          <AppText variant="label" style={{ marginTop: space.md, marginBottom: 6 }}>Notes</AppText>
+        {/* MyZone tracking */}
+        <MyZoneMetrics values={mz} onChange={setMz} testID="session-myzone" />
+        <Card testID="session-notes-card">
+          <AppText variant="label" style={{ marginBottom: 6 }}>Session notes</AppText>
           <TextInput
             testID="metric-notes" value={sessionNotes} onChangeText={setSessionNotes}
             placeholder="How did the session feel? Anything to note…" placeholderTextColor={colors.faint}

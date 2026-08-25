@@ -181,3 +181,11 @@ User provided HYPERFIT360_Final_App_Build_Structure.pdf + H360_UI_Layouts_PDF.pd
 - content.py UPPER_BODY_SESSION: 7 pods (Bent Over Barbell Row, Incline Barbell Bench Press, Chest Pec Fly + Lat Pulldown superset [dual], Arnold Press, Lateral + Front Raise superset [dual], Barbell Bicep Curl, Core Finisher [Plate Pass Crunches/Plate Twists dual]). 4 working sets x 8 reps, 5 min/pod, 6-week block.
 - ensure_classes now applies BOTH LOWER_BODY_SESSION and UPPER_BODY_SESSION non-destructively + upserts exercises (removed obsolete ex_pulldown machine tweak).
 - Reuses existing session logger cues + block banner + dual-machine rendering. Verified via API + screenshot.
+
+## Update (Jun 2026) — MyZone tracking (shared card) on Engine/Hybrid/Strength, HYROX & Boxing
+- Added MyZone logo asset frontend/assets/images/myzone.png (user-supplied red-circle logo).
+- New reusable src/myzone.tsx MyZoneMetrics component (branded black card + logo): MEPs, Effort (%), Duration (min input, shows Xh Ym), Kcal. Members manually enter belt data. Helpers emptyMyZone/myZoneFromLog/myZonePayload.
+- session/[id].tsx: replaced the old Session metrics card with MyZoneMetrics (covers Engine/Hybrid/Strength classes + Strength Lab Upper/Lower). Notes kept in a separate card.
+- hyrox.tsx: MyZoneMetrics card added at top; backend HyroxLogIn + hyrox_logs now store meps/effort/duration_min/kcal, hyrox_overview returns metrics.
+- boxing.tsx: replaced heart-rate card with MyZoneMetrics; BoxingLogIn + boxing_logs now store the 4 MyZone metrics (dropped avg/max BPM). History shows MEPs/Effort/Kcal.
+- Verified: all 3 endpoints persist + reload metrics; card renders per MyZone reference. No new programs added.
