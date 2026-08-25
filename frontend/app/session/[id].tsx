@@ -165,6 +165,26 @@ export default function SessionLog() {
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="session-screen">
       <Header title={data.session.title} subtitle={`Week ${data.week} · ${data.session.focus}`} onBack={() => router.back()} />
       <KeyboardAwareScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 120, gap: space.md }} bottomOffset={90} keyboardShouldPersistTaps="handled">
+        {data.session.block ? (
+          <Card testID="session-block" style={{ borderColor: colors.brand }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Feather name="layers" size={16} color={colors.brand} />
+              <AppText variant="h3" style={{ fontSize: 15 }}>{data.session.block.weeks}-Week Strength Block</AppText>
+            </View>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: space.sm }}>
+              {[
+                `${data.session.block.station_minutes} min / station`,
+                `${data.session.block.changeover_sec}s change-over`,
+                `${data.session.block.sets} working sets`,
+                `${data.session.block.reps} reps / set`,
+              ].map((t) => (
+                <View key={t} style={{ backgroundColor: colors.panel2, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 5 }}>
+                  <AppText variant="small" style={{ color: colors.onSurface }}>{t}</AppText>
+                </View>
+              ))}
+            </View>
+          </Card>
+        ) : null}
         {data.session.pods.map((pod: any) => {
           const e = entries[pod.exercise_id];
           if (!e) return null;
@@ -186,6 +206,17 @@ export default function SessionLog() {
                   <Feather name={e.completed ? "check-circle" : "circle"} size={26} color={e.completed ? colors.success : colors.faint} />
                 </Pressable>
               </View>
+
+              {pod.notes ? (
+                <View style={{ marginTop: 8, gap: 3 }}>
+                  {String(pod.notes).split("\n").map((c: string, ci: number) => (
+                    <View key={ci} style={{ flexDirection: "row", gap: 6 }}>
+                      <AppText variant="small" style={{ color: colors.brand }}>•</AppText>
+                      <AppText variant="small" style={{ flex: 1 }}>{c}</AppText>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
 
               {pod.previous ? (
                 <View style={styles.prevBadge}>

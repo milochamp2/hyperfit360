@@ -303,3 +303,36 @@ TWELVE_WEEK_SESSIONS = {
     "sess_12_end_1": ("wednesday", "Endurance · Long", "Long steady endurance", "endurance"),
     "sess_12_end_2": ("saturday", "Endurance · Mixed", "Mixed-modal endurance", "endurance"),
 }
+
+# ---- Strength Lab · Lower Body (6-week block) ----------------------------
+# Overall: 6-week strength block, 5 min/station, 30s change-over, 4 working sets, 8 reps/set.
+LOWER_BODY_SESSION = {
+    "id": "sess_lower", "program_id": "prog_8wk", "day": "tuesday", "title": "Lower Body",
+    "focus": "6-Week Lower Body Strength Block",
+    "block": {"weeks": 6, "station_minutes": 5, "changeover_sec": 30, "sets": 4, "reps": 8},
+    "pods": [
+        {"pod": 1, "exercise_id": "ex_trapbar_dl", "exercise_name": "Trap Bar Deadlifts",
+         "sets": 4, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
+         "notes": "Run tall with a slight forward lean.\nLand softly under your hips and maintain a steady pace."},
+        {"pod": 2, "exercise_id": "ex_hipthrust", "exercise_name": "Barbell Hip Thrust",
+         "sets": 4, "reps": "8", "tempo": "2-1-1", "rest_sec": 30, "target_rpe": 8,
+         "notes": "Drive through your heels.\nSqueeze your glutes for 2 seconds at the top."},
+        {"pod": 3, "exercise_id": "ex_split", "exercise_name": "Bulgarian Split Squats",
+         "sets": 4, "reps": "8", "tempo": "3-0-1", "rest_sec": 30, "target_rpe": 8,
+         "notes": "8 reps each leg.\nStay tall through your torso.\nControl the lowering phase."},
+        {"pod": 4, "exercise_id": "ex_goblet_sq", "exercise_name": "Heel-Elevated Goblet Squats",
+         "sets": 4, "reps": "8", "tempo": "3-0-1", "rest_sec": 30, "target_rpe": 8,
+         "notes": "Keep your chest tall and the kettlebell close to your body.\nDrive your knees over your toes and push through your heels to stand."},
+        {"pod": 5, "exercise_id": "ex_legpress_ham", "exercise_name": "Leg Press & Hamstring Curl",
+         "sets": 4, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
+         "machines": ["Leg Press", "Hamstring Curl"],
+         "notes": "8 leg press + 8 hamstring curls per set.\nDrive through your heels on the leg press.\nControl every rep — avoid locking out."},
+        {"pod": 6, "exercise_id": "ex_calf", "exercise_name": "Standing Calf Raises",
+         "sets": 4, "reps": "8", "tempo": "2-1-2", "rest_sec": 30, "target_rpe": 8,
+         "notes": "Pause for 2 seconds at the top.\nLower slowly to a full stretch."},
+        {"pod": 7, "exercise_id": "ex_core_lower", "exercise_name": "Core",
+         "sets": 3, "reps": "30s", "tempo": "—", "rest_sec": 30, "target_rpe": 7,
+         "machines": ["Bicycle Abs", "Russian Twists"],
+         "notes": "30 sec ON / 30 sec OFF.\n3 rounds of each exercise."},
+    ],
+}

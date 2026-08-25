@@ -5,7 +5,7 @@ from db import db, now_iso, compute_checkin_flags
 from security import hash_password
 from content import (
     HYROX_STATIONS, CLASS_TYPES, CLASS_SESSION_DEFS, SESSION_LOGOS,
-    TWELVE_WEEK_ID, TWELVE_WEEK_SCHEDULE, TWELVE_WEEK_SESSIONS,
+    TWELVE_WEEK_ID, TWELVE_WEEK_SCHEDULE, TWELVE_WEEK_SESSIONS, LOWER_BODY_SESSION,
 )
 
 SEED_VERSION = 8
@@ -342,9 +342,13 @@ async def ensure_classes():
     for ex in exercises.values():
         await db.exercises.update_one({"id": ex["id"]}, {"$setOnInsert": ex}, upsert=True)
 
-    # Add 2-machine spots to existing Strength pods (Leg Press, Lat Pulldown) as examples.
-    await db.sessions.update_one({"id": "sess_lower", "pods.exercise_id": "ex_legpress"},
-                                 {"$set": {"pods.$.machines": ["Machine 1", "Machine 2"]}})
+    # ---- Strength Lab · Lower Body: apply the current 6-week block (non-destructive) ----
+    await db.sessions.replace_one({"id": LOWER_BODY_SESSION["id"]}, dict(LOWER_BODY_SESSION), upsert=True)
+    for p in LOWER_BODY_SESSION["pods"]:
+        await db.exercises.update_one({"id": p["exercise_id"]}, {"$setOnInsert": {
+            "id": p["exercise_id"], "name": p["exercise_name"], "category": "lower",
+            "cues": p.get("notes", "See coaching notes."), "video": None, "alternatives": []}}, upsert=True)
+    # Upper body keeps a 2-machine example spot on Lat Pulldown.
     await db.sessions.update_one({"id": "sess_upper", "pods.exercise_id": "ex_pulldown"},
                                  {"$set": {"pods.$.machines": ["Machine 1", "Machine 2"]}})
 

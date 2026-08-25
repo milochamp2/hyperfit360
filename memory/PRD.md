@@ -170,3 +170,9 @@ User provided HYPERFIT360_Final_App_Build_Structure.pdf + H360_UI_Layouts_PDF.pd
 - Frontend: auth.tsx adds loginWithGoogle() (platform-aware redirect: WebBrowser.openAuthSessionAsync on native, window.location on web), cold-start + hot deep-link + web-hash handling, single-use session_id dedupe, token stored via storage.secureSet under TOKEN_KEY. login.tsx adds "Continue with Google" button under an or-divider.
 - Coexists with existing email/password JWT auth; logout clears the token for both.
 - Verified: invalid session_id -> 401; dual-auth (valid Google token -> /auth/me OK, expired -> 401); login button renders. Full Google round-trip must be tested on preview/device (cannot be automated).
+
+## Update (Jun 2026) — Strength Lab Lower Body rebuilt to coach 6-week block
+- content.py LOWER_BODY_SESSION: 7 pods (Trap Bar Deadlifts, Barbell Hip Thrust, Bulgarian Split Squats, Heel-Elevated Goblet Squats, Leg Press & Hamstring Curl [dual machine], Standing Calf Raises, Core [Bicycle Abs/Russian Twists 30s ON-OFF x3]). 4 working sets x 8 reps; block meta {weeks6, station 5min, 30s change-over}.
+- Applied non-destructively in seed.ensure_classes (replace sess_lower + upsert exercises); LOWER_PODS untouched (ensure overrides on startup). No user/log wipe.
+- session/[id].tsx: now renders per-pod coaching cues (pod.notes bullets) + a 6-Week Strength Block banner (block chips).
+- Verified via API + screenshots (banner, cues, Pod5 dual machine).
