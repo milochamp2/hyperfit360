@@ -1968,9 +1968,52 @@ def _persona_system(u: dict, ctx: str, is_youth: bool, risk) -> str:
     return identity + f"CONTEXT: {ctx} " + weekly + followup + safety + risk_line + shared_style
 
 
+@api.get("/member/home-coach")
+async def home_coach(u: dict = Depends(current_user)):
+    """Account-aware proactive coach line for the Home page (also seeds a chat nudge)."""
+    await _maybe_proactive_nudge(u)
+    is_youth = u.get("role") == "youth_athlete"
+    coach_name = "Hyperfit Youth Coach" if is_youth else "Hyperfit Coach"
+    first = (u.get("name") or "there").split(" ")[0]
+    missed, days_since, target, week = await _attendance_signals(u)
+    today = _today_str()
+    # nutrition logged today?
+    nut_plan = u.get("nutrition_plan")
+    nut_doc = await db.nutrition_daily.find_one({"member_id": u["id"], "date": today}, NO_ID)
+    nut_logged = bool(nut_doc and sum(((nut_doc.get("meals") or {}) or {}).values()))
+    # recovery/readiness logged today?
+    rec_today = await db.recovery_daily.find_one({"member_id": u["id"], "date": today}, NO_ID)
+    # open check-in?
+    ci = await db.checkins.find_one({"member_id": u["id"], "week": week}, NO_ID) if week else None
+    # unread proactive/assistant messages
+    unread = await db.ai_messages.count_documents({"member_id": u["id"], "role": "assistant", "seen": {"$ne": True}})
+
+    if days_since is not None and days_since >= 4:
+        tone, msg = "followup", (f"Hey {first}, it's been about {days_since} days since your last session. "
+                                 "How are you going? Tell me what's happening and we'll find your next step.")
+    elif missed and target:
+        tone, msg = "followup", (f"Hey {first}, you've got {missed} session{'s' if missed != 1 else ''} "
+                                 "outstanding this week. What got in the way? Let's get your week back on track.")
+    elif nut_plan and not nut_logged:
+        tone, msg = "nutrition", (f"{first}, you haven't logged any food today. Want me to check your meals "
+                                  "against your targets and suggest an easy win?")
+    elif ci is None and week:
+        tone, msg = "checkin", (f"{first}, your weekly check-in is due. It takes under a minute and helps me "
+                                "coach you better — shall we do it now?")
+    elif not rec_today:
+        tone, msg = "recovery", (f"How are you recovering, {first}? Log today's sleep and recovery so I can "
+                                 "keep your training dialled in.")
+    else:
+        tone, msg = "progress", (f"Nice work staying on track this week, {first}. Ask me anything about your "
+                                 "training, nutrition or recovery — I'm here 24/7.")
+    return {"coach_name": coach_name, "tone": tone, "message": msg, "unread": unread, "is_youth": is_youth}
+
+
 @api.get("/member/assistant")
 async def assistant_history(u: dict = Depends(current_user)):
     await _maybe_proactive_nudge(u)
+    await db.ai_messages.update_many({"member_id": u["id"], "role": "assistant", "seen": {"$ne": True}},
+                                     {"$set": {"seen": True}})
     msgs = await db.ai_messages.find({"member_id": u["id"]}, NO_ID).sort("created_at", 1).to_list(300)
     return {"messages": msgs}
 

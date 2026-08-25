@@ -19,10 +19,14 @@ export default function Home() {
   const { user } = useAuth();
   const router = useRouter();
   const [data, setData] = useState<any>(null);
+  const [coach, setCoach] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
-    try { setData(await api.get("/member/home")); } catch {}
+    try {
+      const [h, c] = await Promise.all([api.get("/member/home"), api.get("/member/home-coach")]);
+      setData(h); setCoach(c);
+    } catch {}
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -49,12 +53,44 @@ export default function Home() {
           </Pressable>
         </View>
 
+        {/* AI coach — 24/7, account-aware */}
+        {coach ? (
+          <Pressable testID="home-coach" onPress={() => router.push("/(member)/assistant")}>
+            <Card style={{ borderColor: colors.brand }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                <View style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
+                  <Ionicons name="sparkles" size={22} color={colors.brand} />
+                  {coach.unread > 0 ? (
+                    <View style={{ position: "absolute", top: -3, right: -3, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: colors.error, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 }}>
+                      <AppText style={{ color: "#fff", fontSize: 10, fontFamily: font.displaySemi }}>{coach.unread}</AppText>
+                    </View>
+                  ) : null}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <AppText variant="h3" style={{ fontSize: 15 }}>{coach.coach_name}</AppText>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.success }} />
+                      <AppText variant="small" style={{ color: colors.success, fontSize: 10 }}>24/7</AppText>
+                    </View>
+                  </View>
+                </View>
+              </View>
+              <AppText variant="body" style={{ marginTop: space.sm, color: colors.onSurface }}>{coach.message}</AppText>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: space.md }}>
+                <Feather name="message-circle" size={14} color={colors.brand} />
+                <AppText variant="small" style={{ color: colors.brand, fontFamily: font.displaySemi }}>Reply to your coach</AppText>
+              </View>
+            </Card>
+          </Pressable>
+        ) : null}
+
         {/* What we provide */}
         <AppText variant="label" style={{ marginTop: space.sm }}>What we provide</AppText>
         {[
           { icon: "grid", title: "Programs & Classes", desc: "Engine, Hybrid, Strength & HYROX — pick a class and track MEPs, effort, duration & calories.", accent: colors.brand, route: "/(member)/programs" },
           { icon: "ribbon", title: "12-Week Program", desc: "Coached journey with 6 sessions a week across strength, running & endurance.", accent: "#A78BFA", route: "/(member)/twelve-week" },
-          { icon: "hand-left", title: "Boxing", desc: "Boxing conditioning tracked by heart rate — log your Avg & Max BPM.", accent: "#F472B6", route: "/(member)/boxing" },
+          { icon: "hand-left", title: "Boxing", desc: "Boxing conditioning tracked with MyZone — MEPs, effort, duration & calories.", accent: "#F472B6", route: "/(member)/boxing" },
           { icon: "fitness", title: "Health & Tracking", desc: "Log weight, height & BMI plus daily sleep, water, steps and resting heart rate.", accent: "#F59E0B", route: "/(member)/health-tracking" },
           { icon: "pulse", title: "Recovery", desc: "Track recovery boots, hot & cold plunges and sauna — rounds done and time spent.", accent: "#22E4E4", route: "/(member)/recovery" },
           { icon: "nutrition", title: "Nutrition", desc: "Daily calorie & macro targets, meal logging and guided nutrition plans.", accent: colors.info, route: "/(member)/nutrition" },

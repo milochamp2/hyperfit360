@@ -189,3 +189,9 @@ User provided HYPERFIT360_Final_App_Build_Structure.pdf + H360_UI_Layouts_PDF.pd
 - hyrox.tsx: MyZoneMetrics card added at top; backend HyroxLogIn + hyrox_logs now store meps/effort/duration_min/kcal, hyrox_overview returns metrics.
 - boxing.tsx: replaced heart-rate card with MyZoneMetrics; BoxingLogIn + boxing_logs now store the 4 MyZone metrics (dropped avg/max BPM). History shows MEPs/Effort/Kcal.
 - Verified: all 3 endpoints persist + reload metrics; card renders per MyZone reference. No new programs added.
+
+## Update (Jun 2026) — 24/7 AI coach card on Home
+- GET /api/member/home-coach: account-aware proactive line prioritised as missed/inactive > nutrition-not-logged > check-in due > recovery-not-logged > positive progress; returns coach_name (youth/member), message, unread count. Also seeds a chat nudge via _maybe_proactive_nudge.
+- assistant_history now marks assistant messages seen (clears Home unread badge).
+- index.tsx: Home coach card (sparkles avatar + unread badge + 24/7 status + contextual message) taps to /(member)/assistant. Fixed Boxing showcase description to MyZone.
+- Verified backend (contextual follow-up + unread) and on-screen.
