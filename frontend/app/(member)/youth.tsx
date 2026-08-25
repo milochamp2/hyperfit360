@@ -83,7 +83,7 @@ export default function Youth() {
               <Ionicons name="sparkles" size={22} color={colors.brand} />
             </View>
             <View style={{ flex: 1 }}>
-              <AppText variant="h3" style={{ fontSize: 16 }}>Coach Check Ins</AppText>
+              <AppText variant="h3" style={{ fontSize: 16 }}>Coach Check-Ins</AppText>
               <AppText variant="small">Get a progress report + target macros & training focus</AppText>
             </View>
             <Feather name="chevron-right" size={20} color={colors.faint} />
