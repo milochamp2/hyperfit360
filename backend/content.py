@@ -308,8 +308,8 @@ TWELVE_WEEK_SESSIONS = {
 # Overall: 6-week strength block, 5 min/station, 30s change-over, 4 working sets, 8 reps/set.
 LOWER_BODY_SESSION = {
     "id": "sess_lower", "program_id": "prog_8wk", "day": "tuesday", "title": "Lower Body",
-    "focus": "6-Week Lower Body Strength Block",
-    "block": {"weeks": 6, "station_minutes": 5, "changeover_sec": 30, "sets": 4, "reps": 8},
+    "focus": "8-Week Lower Body Strength Block",
+    "block": {"weeks": 8, "station_minutes": 5, "changeover_sec": 30, "sets": 4, "reps": 8},
     "pods": [
         {"pod": 1, "exercise_id": "ex_trapbar_dl", "exercise_name": "Trap Bar Deadlifts",
          "sets": 4, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
@@ -341,8 +341,8 @@ LOWER_BODY_SESSION = {
 # Overall: 6-week progression, 7 pods, 4 working sets, 5 min/pod, 8 reps/set.
 UPPER_BODY_SESSION = {
     "id": "sess_upper", "program_id": "prog_8wk", "day": "thursday", "title": "Upper Body",
-    "focus": "6-Week Upper Body Strength Block",
-    "block": {"weeks": 6, "station_minutes": 5, "changeover_sec": 30, "sets": 4, "reps": 8},
+    "focus": "8-Week Upper Body Strength Block",
+    "block": {"weeks": 8, "station_minutes": 5, "changeover_sec": 30, "sets": 4, "reps": 8},
     "pods": [
         {"pod": 1, "exercise_id": "ex_bb_row", "exercise_name": "Bent Over Barbell Row",
          "sets": 4, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
