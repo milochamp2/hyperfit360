@@ -4,7 +4,7 @@ import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { api } from "@/src/api";
-import { AppText, Header, Card, Button, Ring, Rating, Loading } from "@/src/ui";
+import { AppText, Header, Card, Button, Ring, Loading } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
 function fmtSleep(h: number) {
@@ -18,7 +18,7 @@ const DOW = ["S", "M", "T", "W", "T", "F", "S"];
 export default function Recovery() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
-  const [m, setM] = useState<any>({ sleep_hours: 8, energy: 3, soreness: 2, stress: 2, mood: 4 });
+  const [m, setM] = useState<any>({ sleep_hours: 8 });
   const [actLog, setActLog] = useState<Record<string, { rounds: number; minutes: string }>>({});
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
@@ -29,10 +29,7 @@ export default function Recovery() {
       const d = await api.get("/member/recovery/daily");
       setData(d);
       const mm = d.metrics || {};
-      setM({
-        sleep_hours: mm.sleep_hours ?? 8, energy: mm.energy ?? 3,
-        soreness: mm.soreness ?? 2, stress: mm.stress ?? 2, mood: mm.mood ?? 4,
-      });
+      setM({ sleep_hours: mm.sleep_hours ?? 8 });
       const al: Record<string, { rounds: number; minutes: string }> = {};
       Object.entries(d.activity_log || {}).forEach(([k, v]: any) => {
         al[k] = { rounds: v.rounds || 0, minutes: v.minutes ? String(v.minutes) : "" };
@@ -56,12 +53,7 @@ export default function Recovery() {
   const bumpSleep = (d: number) => setM((cur: any) => ({ ...cur, sleep_hours: Math.max(0, Math.min(14, +(cur.sleep_hours + d).toFixed(1))) }));
 
   const readiness = (() => {
-    const sleep = Math.min((m.sleep_hours || 0) / 8, 1) * 100;
-    const energy = (m.energy || 0) / 5 * 100;
-    const mood = (m.mood || 0) / 5 * 100;
-    const sore = (6 - (m.soreness || 3)) / 5 * 100;
-    const stress = (6 - (m.stress || 3)) / 5 * 100;
-    return Math.round((sleep + energy + mood + sore + stress) / 5);
+    return Math.round(Math.min((m.sleep_hours || 0) / 8, 1) * 100);
   })();
 
   const save = async () => {
@@ -94,14 +86,14 @@ export default function Recovery() {
             <AppText variant="h2" style={{ color: readiness >= 65 ? colors.success : colors.warning, marginTop: 2 }}>
               {readiness >= 80 ? "Great" : readiness >= 65 ? "Good" : readiness >= 45 ? "Fair" : "Low"}
             </AppText>
-            <AppText variant="small" style={{ marginTop: 4 }}>Based on your sleep, energy, soreness, stress and mood.</AppText>
+            <AppText variant="small" style={{ marginTop: 4 }}>Based on your sleep.</AppText>
           </View>
         </Card>
 
         {/* Metrics */}
         <Card>
           <AppText variant="label" style={{ marginBottom: space.md }}>How are you feeling?</AppText>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: space.md }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
             <AppText variant="body" style={{ color: colors.onSurface }}>Sleep</AppText>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
               <Pressable testID="sleep-minus" onPress={() => bumpSleep(-0.5)} style={{ width: 38, height: 38, borderRadius: 19, borderWidth: 1, borderColor: colors.borderStrong, alignItems: "center", justifyContent: "center" }}>
@@ -113,17 +105,6 @@ export default function Recovery() {
               </Pressable>
             </View>
           </View>
-          {[
-            { k: "energy", label: "Energy" },
-            { k: "soreness", label: "Soreness" },
-            { k: "stress", label: "Stress" },
-            { k: "mood", label: "Mood" },
-          ].map((row) => (
-            <View key={row.k} style={{ marginBottom: space.md }}>
-              <AppText variant="body" style={{ color: colors.onSurface, marginBottom: 8 }}>{row.label}</AppText>
-              <Rating value={m[row.k]} onChange={(v: number) => setM((cur: any) => ({ ...cur, [row.k]: v }))} testID={`rec-${row.k}`} />
-            </View>
-          ))}
         </Card>
 
         {/* Recovery activities: mark rounds done + log time */}

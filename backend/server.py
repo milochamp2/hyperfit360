@@ -1484,9 +1484,10 @@ async def twelve_week(u: dict = Depends(current_user)):
         stages = []
     else:
         stages = [
-            stage("consult", "Consult", "complete", "Goals, history and screening captured with your coach."),
-            stage("program_design", "Program Design", "complete" if program else "current",
-                  f"Your plan: {program['name']}." if program else "Your coach is building your plan."),
+            stage("consult_design", "Consult / Program Design",
+                  "complete" if program else "current",
+                  f"Goals & screening captured; your plan: {program['name']}." if program
+                  else "Your coach is capturing goals and building your plan."),
             stage("testing", "Testing", "complete", "Baseline assessments recorded before Week 1."),
             stage("week_current", f"Week {current_week}", "current", "In progress this week.",
                   cta="Log training", route="/(member)/strength"),

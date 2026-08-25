@@ -147,3 +147,9 @@ User provided HYPERFIT360_Final_App_Build_Structure.pdf + H360_UI_Layouts_PDF.pd
 - **Home redesign (index.tsx):** removed the 4 quick-action tiles; kept greeting + Today + At-a-glance + check-in/coach/latest-progress + weekly consistency, then a "What we provide" list of 9 larger service cards (icon+name+one-line desc, tappable): Programs & Classes, 12-Week Program, Boxing, Health & Tracking, Recovery, Nutrition, Community, AI Coach Check-Ins, Progress Report. Fixed Ionicons name (trophy) + testID slug regex to keep digits.
 - Verified: testing agent iteration 10 — 8/8 backend pytest + all frontend flows PASS (partial-merge, BMI, trend, water=0, auth guard; home 9-card nav; health-tab hub). Data safety: 3 real users + temp QA member preserved.
 
+
+## Update (Jun 2026) — UI trims
+- Recovery: removed Energy/Soreness/Stress/Mood ratings (Sleep only; readiness now sleep-based). recovery.tsx.
+- HYROX (hyrox.tsx): removed Log/Progress tabs, week-chip row and Current Work Interval card; screen opens at Weekly Progression. Progress tab dropped.
+- 12-Week (server.py twelve_week): merged Consult + Program Design into one stage "Consult / Program Design".
+- Home (index.tsx): removed Today/Start Session card, At-a-glance, check-in/coach, latest progress and weekly consistency — only greeting + "What we provide" list remains.
