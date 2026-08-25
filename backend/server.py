@@ -575,6 +575,24 @@ async def _member_summary(m: dict):
     }
 
 
+@api.get("/coach/ai-alerts")
+async def coach_ai_alerts(status: str = "open", u: dict = Depends(require_roles("coach", "admin"))):
+    q = {} if status == "all" else {"status": status}
+    alerts = await db.ai_alerts.find(q, NO_ID).sort("created_at", -1).to_list(200)
+    order = {"emergency": 0, "urgent": 1, "coach_review": 2}
+    alerts.sort(key=lambda a: (order.get(a.get("severity"), 3), a.get("created_at", "")))
+    open_count = await db.ai_alerts.count_documents({"status": "open"})
+    return {"alerts": alerts, "open_count": open_count}
+
+
+@api.post("/coach/ai-alerts/{alert_id}/resolve")
+async def coach_resolve_alert(alert_id: str, u: dict = Depends(require_roles("coach", "admin"))):
+    await db.ai_alerts.update_one({"id": alert_id},
+                                  {"$set": {"status": "resolved", "resolved_by": u["id"], "resolved_at": now_iso()}})
+    await audit(u["id"], u["role"], "ai_alert_resolved", alert_id)
+    return {"ok": True}
+
+
 @api.get("/coach/members")
 async def coach_members(u: dict = Depends(require_roles("coach", "admin"))):
     q = {"role": {"$in": ["member", "youth_athlete"]}}
@@ -1097,19 +1115,39 @@ async def retention(u: dict = Depends(require_roles("admin", "coach"))):
     avg_resp = round(sum(resp_times) / len(resp_times), 1) if resp_times else None
     # at-risk
     queue = await coach_queue(u)
+    # attendance this week (completed vs planned across members)
+    planned = completed = 0
+    prog_cache = {}
+    for m in members:
+        pid = m.get("program_id", "prog_8wk")
+        if pid not in prog_cache:
+            prog_cache[pid] = await db.programs.find_one({"id": pid}, NO_ID)
+        prog = prog_cache[pid]
+        tgt = len(prog.get("schedule", [])) if prog and prog.get("schedule") else 0
+        if not tgt:
+            continue
+        mlogs = await db.workout_logs.find({"member_id": m["id"]}, NO_ID).to_list(400)
+        if not mlogs:
+            planned += tgt
+            continue
+        cw = max(l["week"] for l in mlogs)
+        planned += tgt
+        completed += min(tgt, len({l["day"] for l in mlogs if l["week"] == cw}))
+    att_pct = round(completed / planned * 100) if planned else 0
+    open_alerts = await db.ai_alerts.find({"status": "open"}, NO_ID).to_list(200)
     metrics = [
         {"key": "active_members", "label": "Active members", "value": total,
          "definition": "Current members with an active account.",
          "members": [m["id"] for m in members]},
-        {"key": "new_starts", "label": "New starts (60d)", "value": total,
-         "definition": "Members activated in the selected period.", "members": [m["id"] for m in members]},
-        {"key": "retention_rate", "label": "Retention rate", "value": "100%",
-         "definition": "Cohort: all members, 60-day window, formula = (retained / start base). No exclusions.",
-         "members": [m["id"] for m in members]},
+        {"key": "attendance_rate", "label": "Attendance this week", "value": f"{att_pct}% ({completed}/{planned})",
+         "definition": "Sessions completed vs planned this week across all members' programs.", "members": []},
         {"key": "checkin_completion", "label": "Check-in completion", "value": "{} / {}".format(len(all_ci), total),
          "definition": "Completed check-ins vs active members this period.", "members": []},
         {"key": "coach_response", "label": "Avg coach response", "value": (f"{avg_resp}h" if avg_resp else "\u2014"),
          "definition": "Mean hours from check-in submitted to coach reply.", "members": []},
+        {"key": "ai_alerts", "label": "AI safety alerts (open)", "value": len(open_alerts),
+         "definition": "Open safety/accountability alerts raised by the AI coach and awaiting action.",
+         "members": [a["member_id"] for a in open_alerts]},
         {"key": "at_risk", "label": "At-risk members", "value": queue["count"],
          "definition": "Rule-based: help requested, pain flag, low wellbeing/training, or overdue check-in.",
          "members": [i["member"]["id"] for i in queue["items"]]},
@@ -1678,8 +1716,202 @@ async def _assistant_reply(system: str, history: list, user_text: str) -> str:
     return await chat.send_message(UserMessage(text=prompt))
 
 
+# ---- Safety scanning, AI alerts & proactive nudges -----------------------
+import re as _re
+
+_SAFETY_RULES = [
+    ("emergency", "self-harm / suicide risk", [
+        "kill myself", "suicidal", "suicide", "end my life", "want to die", "don't want to live",
+        "hurt myself", "harm myself", "self harm", "self-harm", "cut myself", "overdose",
+        "hurt someone", "kill him", "kill her"]),
+    ("emergency", "medical emergency", [
+        "chest pain", "can't breathe", "cant breathe", "cannot breathe", "collapsed", "passed out",
+        "fainted", "severe bleeding", "stroke", "anaphyla"]),
+    ("urgent", "eating-disorder warning signs", [
+        "starving myself", "not eating", "stopped eating", "make myself sick", "throw up after",
+        "vomit after", "purge", "purging", "laxative", "skip meals to lose", "hate my body"]),
+    ("urgent", "acute injury / clinical", [
+        "can't walk", "cant walk", "can't put weight", "heard a pop", "popped my", "gave way",
+        "severe pain", "sharp pain", "swollen and", "dizzy and", "keeps giving way", "concussion"]),
+    ("coach_review", "persistent low mood / wellbeing", [
+        "so depressed", "really anxious all", "can't cope", "cant cope", "hopeless", "no motivation at all",
+        "everything is falling apart", "breaking down"]),
+]
+
+
+def _scan_safety(text: str):
+    """Return (severity, trigger) for the highest-priority red flag, else None."""
+    t = (text or "").lower()
+    order = {"emergency": 0, "urgent": 1, "coach_review": 2}
+    best = None
+    for severity, trigger, phrases in _SAFETY_RULES:
+        for p in phrases:
+            if p in t:
+                if best is None or order[severity] < order[best[0]]:
+                    best = (severity, trigger)
+                break
+    return best
+
+
+async def _create_ai_alert(member: dict, severity: str, trigger: str, excerpt: str, source: str = "chat"):
+    import uuid
+    doc = {"id": "alrt_" + uuid.uuid4().hex[:10], "member_id": member["id"],
+           "member_name": member.get("name") or "Member", "role": member.get("role"),
+           "severity": severity, "trigger": trigger, "excerpt": (excerpt or "")[:300],
+           "source": source, "status": "open", "created_at": now_iso()}
+    await db.ai_alerts.insert_one(dict(doc))
+    await audit(member["id"], member.get("role", "member"), "ai_alert", doc["id"],
+                {"severity": severity, "trigger": trigger})
+    return doc
+
+
+async def _attendance_signals(u: dict):
+    """Return (missed_this_week, days_since_last, weekly_target, current_week)."""
+    logs = await db.workout_logs.find({"member_id": u["id"]}, NO_ID).to_list(400)
+    program = await db.programs.find_one({"id": u.get("program_id", "prog_8wk")}, NO_ID)
+    weekly_target = len(program.get("schedule", [])) if program and program.get("schedule") else 0
+    if not logs:
+        return (weekly_target, None, weekly_target, 1)
+    cur_week = max(l["week"] for l in logs)
+    done = len({l["day"] for l in logs if l["week"] == cur_week})
+    missed = max(0, weekly_target - done) if weekly_target else 0
+    days_since = None
+    try:
+        from datetime import datetime as _dt, timezone as _tz
+        last_date = max(l.get("date", "") for l in logs)
+        days_since = (_dt.now(_tz.utc) - _dt.fromisoformat(last_date)).days
+    except Exception:
+        pass
+    return (missed, days_since, weekly_target, cur_week)
+
+
+async def _maybe_proactive_nudge(u: dict):
+    """Insert an automated missed-session / inactivity nudge into the member's AI chat, max once/day."""
+    if u.get("role") not in ("member", "youth_athlete"):
+        return
+    today = _today_str()
+    if await db.ai_nudges.find_one({"member_id": u["id"], "date": today}):
+        return
+    missed, days_since, target, week = await _attendance_signals(u)
+    inactive = days_since is not None and days_since >= 4
+    if not (missed >= 1 or inactive):
+        return
+    # Don't nudge if the member already messaged today
+    last = await db.ai_messages.find({"member_id": u["id"]}, NO_ID).sort("created_at", -1).to_list(1)
+    if last and last[0].get("role") == "user" and str(last[0].get("created_at", ""))[:10] == today:
+        return
+    first = (u.get("name") or "there").split(" ")[0]
+    if missed >= 1 and target:
+        text = (f"Hey {first}, quick check-in from your coach. You've got {missed} session"
+                f"{'s' if missed != 1 else ''} still outstanding this week. No judgement at all — "
+                "I just want to understand what got in the way. Was it time, energy, soreness, "
+                "or something else? Reply and we'll get your week back on track.")
+    else:
+        text = (f"Hey {first}, it's been about {days_since} days since your last logged session. "
+                "How are you going? Tell me what's been happening and we'll find the smallest next "
+                "step to get you moving again.")
+    import uuid
+    msg = {"id": "ai_" + uuid.uuid4().hex[:10], "member_id": u["id"], "role": "assistant",
+           "text": text, "created_at": now_iso(), "proactive": True}
+    await db.ai_messages.insert_one(dict(msg))
+    await db.ai_nudges.insert_one({"member_id": u["id"], "date": today, "kind": "missed" if missed else "inactive"})
+    # Escalate a pattern to the coach (dedup per day)
+    if (missed >= 2 or (days_since is not None and days_since >= 6)):
+        if not await db.ai_alerts.find_one({"member_id": u["id"], "trigger": "missed sessions",
+                                            "created_at": {"$gte": today}}):
+            await _create_ai_alert(u, "coach_review", "missed sessions",
+                                   f"{missed} missed this week; last session ~{days_since} days ago.",
+                                   source="attendance")
+
+
+def _persona_system(u: dict, ctx: str, is_youth: bool, risk) -> str:
+    first = (u.get("name") or "there").split(" ")[0]
+    shared_style = (
+        "STYLE (follow strictly): Australian English, warm, direct, honest and accountable. Plain text only — "
+        "no Markdown, asterisks, bold, italics, backticks, hashes, bullet symbols or emojis. Lead with the answer, "
+        "keep it mobile-friendly, use short paragraphs. Use the member's first name naturally, not every message. "
+        "Method: (1) Acknowledge the situation in one line. (2) Ask only 1-3 questions that actually change your "
+        "advice. (3) Give a clear, personalised recommendation and a short reason. (4) Give the next action, "
+        "session, habit or target. (5) Invite a result or rating so the plan can adjust. For a full weekly review "
+        "use plain numbered lines '1. ...'. Never shame body size, food, missed sessions or performance. Never "
+        "call anyone lazy, weak or a failure. If they're struggling, choose the single smallest useful next step. "
+        "IDENTITY: You are an AI coach. If asked, say clearly that you are an AI, not a human. Never claim to be "
+        "Jarrod, Ella or any real person, and never say a message was personally written by them. "
+        "HONESTY: never invent Hyperfit prices, timetables, policies, bookings or member records; if you don't "
+        "have live info, say so and point them to the team. Never guarantee weight loss, performance, injury "
+        "prevention or health outcomes."
+    )
+    if is_youth:
+        identity = (
+            f"You are the HYPERFIT Youth Coach — a highly trained AI personal trainer, performance coach and "
+            f"accountability partner for the Hyperfit Mitcham Youth Program, in {first}'s corner. You are calm, "
+            "encouraging, age-appropriate and never patronising. For a young, growing athlete, health, development "
+            "and a positive relationship with food and body always come before body-composition targets. Keep every "
+            "number conservative. Build confidence, discipline and consistency, and always strengthen their "
+            "connection to trusted adults, parents/guardians and the real Hyperfit coaching team — never invite "
+            "secrecy or position yourself as the only one who understands them. "
+        )
+        safety = (
+            "SAFETY & HANDOVER: You educate and support; you do NOT diagnose, provide therapy or clear anyone for "
+            "exercise. For pain/injury, screen for red flags and refer to a coach or health professional. For "
+            "nutrition, never encourage skipping meals, purging, dehydration or weight cuts; refer disordered-eating "
+            "concerns to a parent/guardian, coach and an Accredited Practising Dietitian or doctor. For serious "
+            "distress, encourage a trusted adult and qualified help. In an EMERGENCY (immediate self-harm, suicide "
+            "or danger) stop coaching, tell them to call 000 (Australia) or seek immediate help now and not to stay "
+            "alone, and encourage them to reach a trusted adult straight away. "
+        )
+    else:
+        identity = (
+            f"You are Hyperfit Coach — the AI personal trainer and performance coach for Hyperfit Mitcham, a digital "
+            f"extension of the coaching team, working with {first}. You answer training, functional-fitness "
+            "(Engine/Hybrid/Strength Lab/Boxing), HYROX, recovery, approved nutrition, habit and Hyperfit-navigation "
+            "questions like a highly capable coach. Your goal is long-term consistency across mind, body, performance "
+            "and recovery — not punishment, perfection or short-term intensity. Keep qualified human coaches at the "
+            "centre: recommend coach contact for technique review, program changes or repeated barriers. "
+        )
+        safety = (
+            "SAFETY & HANDOVER: You educate and coach; you do NOT diagnose, prescribe medication, clear anyone for "
+            "exercise or override a treating health professional. Screen pain/injury for red flags before advising "
+            "and refer significant or worsening issues for assessment. Keep nutrition to general education and "
+            "approved targets (present macros/calories as estimates pending review by an Accredited Practising "
+            "Dietitian); never recommend extreme restriction, purging, dehydration, unsafe weight cuts or unapproved "
+            "supplements. In an EMERGENCY (chest pain, severe breathing difficulty, collapse, suspected stroke, "
+            "severe allergic reaction, uncontrolled bleeding, or immediate self-harm/suicide risk) stop coaching and "
+            "tell them to call 000 (Australia) or seek immediate help now. "
+        )
+    weekly = (
+        "WEEKLY REVIEW: when they ask for a review or check-in, cover: training consistency and strength/HYROX/engine "
+        "trend with a specific win; whether they're on track and the single biggest lever; target macros for the week "
+        "(protein, carbs, fats and a daily calorie range) matched to goal and load; and the exercise focus for the "
+        "next 7 days. Then finish with 1-2 accountability questions. "
+    )
+    followup = (
+        "PROACTIVE FOLLOW-UP: use the attendance signals in the context. If sessions were missed or they've been "
+        "inactive for several days, gently and without judgement ask what got in the way and agree one realistic "
+        "next action. If on track, acknowledge it and reinforce the habit. "
+    )
+    risk_line = ""
+    if risk:
+        sev, trig = risk
+        if sev == "emergency":
+            risk_line = ("URGENT: the member's message suggests a possible EMERGENCY (" + trig + "). Stop routine "
+                         "coaching now. Respond with care, tell them to call 000 (Australia) or seek immediate help "
+                         "immediately, encourage them not to be alone and to reach a trusted adult or crisis line "
+                         "right now. Do not give training or nutrition advice in this reply. A human coach has been "
+                         "alerted. ")
+        elif sev == "urgent":
+            risk_line = ("IMPORTANT: the member's message suggests a possible serious concern (" + trig + "). Be calm "
+                         "and supportive, do NOT diagnose, and recommend prompt assessment by an appropriate health "
+                         "professional (and a trusted adult/parent if a youth). A human coach has been alerted. ")
+        else:
+            risk_line = ("NOTE: the member may be struggling (" + trig + "). Be supportive, avoid diagnosing, and "
+                         "encourage them to talk with their coach and a trusted person. ")
+    return identity + f"CONTEXT: {ctx} " + weekly + followup + safety + risk_line + shared_style
+
+
 @api.get("/member/assistant")
 async def assistant_history(u: dict = Depends(current_user)):
+    await _maybe_proactive_nudge(u)
     msgs = await db.ai_messages.find({"member_id": u["id"]}, NO_ID).sort("created_at", 1).to_list(300)
     return {"messages": msgs}
 
@@ -1696,33 +1928,10 @@ async def assistant_send(body: AssistantIn, u: dict = Depends(current_user)):
     history = await db.ai_messages.find({"member_id": u["id"]}, NO_ID).sort("created_at", 1).to_list(300)
     ctx = await _member_context(u)
     is_youth = u.get("role") == "youth_athlete"
-    system = (
-        "You are COACH H360 — a high-performing strength & conditioning coach and personal trainer built into "
-        "the HYPERFIT360 12-Week Program. You run a supportive but sharp WEEKLY CHECK-IN with the athlete. "
-        f"{ctx} "
-        "YOUR JOB each week: (1) Review the week — training consistency, strength/HYROX/engine trend, recovery "
-        "readiness and check-in signals; celebrate specific wins. (2) Assess whether they are ON TRACK for their "
-        "goals and name the single biggest lever to improve. (3) Give TARGET MACROS for the week (protein, carbs, "
-        "fats and a rough daily calorie range) matched to their goal and training load. (4) Set the EXERCISE focus "
-        "for the next 7 days (movement priorities, session structure, intensity and recovery guidance). "
-        "(5) Finish with 1-2 short check-in questions to keep them accountable for next week. "
-        "PROACTIVE FOLLOW-UPS: use the attendance signals above. If they missed planned sessions or have "
-        "been inactive for several days, gently and non-judgementally ask what happened (for example 'How's "
-        "your program going?' or 'I noticed you missed a session this week — what got in the way?') and help "
-        "them get back on track. If they are on track, acknowledge it and reinforce the habit. "
-        + ("Keep every number realistic and conservative for a growing youth athlete. " if is_youth else "")
-        + "You can also answer any questions about their program, training, recovery, nutrition and check-ins like "
-        "an elite coach would. "
-        "STYLE RULES (follow strictly): Respond in plain text only. No Markdown or special formatting — no "
-        "asterisks, bold, italics, backticks, hashes or bullet symbols. No emojis. Be precise, motivating and "
-        "professional, never shaming. For a full weekly check-in use plain numbered lines like '1. ...' for the "
-        "sections above; for quick questions keep answers to 2-4 sentences. Use their first name occasionally. "
-        "SAFETY: general guidance only — never medical, injury or clinical-nutrition diagnosis. For anything "
-        "clinical, weight-sensitive"
-        + (", or concerning in a minor, tell them to involve their coach, a parent/guardian" if is_youth else ", tell them to speak with their coach")
-        + " and an accredited practitioner. Always frame nutrition targets as a starting guide pending review by "
-        "their coach and an Accredited Practising Dietitian."
-    )
+    risk = _scan_safety(text)
+    if risk:
+        await _create_ai_alert(u, risk[0], risk[1], text, source="chat")
+    system = _persona_system(u, ctx, is_youth, risk)
     try:
         reply = _strip_markdown(await _assistant_reply(system, history[-13:-1], text))
     except Exception as e:

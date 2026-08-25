@@ -153,3 +153,14 @@ User provided HYPERFIT360_Final_App_Build_Structure.pdf + H360_UI_Layouts_PDF.pd
 - HYROX (hyrox.tsx): removed Log/Progress tabs, week-chip row and Current Work Interval card; screen opens at Weekly Progression. Progress tab dropped.
 - 12-Week (server.py twelve_week): merged Consult + Program Design into one stage "Consult / Program Design".
 - Home (index.tsx): removed Today/Start Session card, At-a-glance, check-in/coach, latest progress and weekly consistency — only greeting + "What we provide" list remains.
+
+## Update (Jun 2026) — AI coaches (Youth + Member), safety escalation, alerts, owner dashboard
+- TWO AI personas in _persona_system() by role: Hyperfit Youth Coach (youth_athlete) vs Hyperfit Coach (member). Both always identify as AI, use Acknowledge->Clarify->Coach->Act->Check voice, weekly-review + proactive follow-up, plain-text style, honesty (no invented business data), and role-specific safety/handover wording.
+- Safety scanner _scan_safety(): emergency (self-harm/suicide, chest pain/breathing/collapse/overdose), urgent (eating-disorder signs, acute injury/clinical), coach_review (persistent low mood). On flag: assistant_send switches reply to safe pathway (000 for emergencies) via risk_line in system prompt AND auto-creates db.ai_alerts via _create_ai_alert().
+- AI Alerts feed: GET /api/coach/ai-alerts (severity-sorted + open_count), POST /api/coach/ai-alerts/{id}/resolve. Surfaced as AI SAFETY ALERTS section on Coach Queue ((coach)/index.tsx) with Open member + Mark resolved.
+- Automated nudges: _maybe_proactive_nudge() on GET /member/assistant inserts a missed-session/inactivity message (proactive=true) once/day (db.ai_nudges dedup); escalates coach alert on 2+ misses / 6+ inactive days.
+- Owner dashboard = admin/retention now includes attendance_rate (completed/planned this week) and ai_alerts (open count) metrics (admin.tsx Owner console). Owner reuses admin login.
+- assistant.tsx: header shows persona name by role + explicit AI-identity/000 disclaimer.
+- Home: confirmed no Complete check-in (removed prior update).
+- Verified: testing agent iteration 11 — 5/5 backend pytest + all frontend flows PASS.
+- Note: full brief governance (guardian consent, clinical/safeguarding sign-off, live timetable/pricing knowledge base, voice I/O) intentionally OUT OF SCOPE — needs human/legal/clinical review before real youth launch.

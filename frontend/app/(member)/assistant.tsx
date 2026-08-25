@@ -4,6 +4,7 @@ import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import { api } from "@/src/api";
+import { useAuth } from "@/src/auth";
 import { AppText } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
@@ -18,6 +19,9 @@ const QUICK = [
 
 export default function Assistant() {
   const router = useRouter();
+  const { user } = useAuth();
+  const isYouth = user?.role === "youth_athlete";
+  const coachName = isYouth ? "Hyperfit Youth Coach" : "Hyperfit Coach";
   const [messages, setMessages] = useState<any[]>([]);
   const [ctx, setCtx] = useState<any>(null);
   const [text, setText] = useState("");
@@ -102,8 +106,8 @@ export default function Assistant() {
             <Ionicons name="chevron-back" size={24} color={colors.onSurface} />
           </Pressable>
           <View style={{ flex: 1 }}>
-            <AppText variant="h2">Coach Check Ins</AppText>
-            <AppText variant="small">12-Week Youth Program · weekly progress & targets</AppText>
+            <AppText variant="h2">{coachName}</AppText>
+            <AppText variant="small">AI coach · training, recovery, nutrition & check-ins</AppText>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: colors.success + "22", borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 }}>
             <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: colors.success }} />
@@ -189,7 +193,7 @@ export default function Assistant() {
         </ScrollView>
 
         <View style={{ paddingHorizontal: space.md, paddingTop: 4 }}>
-          <AppText variant="small" style={{ fontSize: 10, color: colors.faint, textAlign: "center", marginBottom: 6 }}>AI summaries and escalations are reviewable by coaches/admins.</AppText>
+          <AppText variant="small" style={{ fontSize: 10, color: colors.faint, textAlign: "center", marginBottom: 6 }}>This is an AI coach, not a human. Chats, summaries and safety escalations are reviewable by coaches/admins. In an emergency call 000.</AppText>
         </View>
         <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10, padding: space.md, paddingBottom: Platform.OS === "ios" ? 28 : 14, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface }}>
           <TextInput
