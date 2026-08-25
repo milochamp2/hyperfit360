@@ -95,7 +95,6 @@ export default function Home() {
           { icon: "pulse", title: "Recovery", desc: "Track recovery boots, hot & cold plunges and sauna — rounds done and time spent.", accent: "#22E4E4", route: "/(member)/recovery" },
           { icon: "nutrition", title: "Nutrition", desc: "Daily calorie & macro targets, meal logging and guided nutrition plans.", accent: colors.info, route: "/(member)/nutrition" },
           { icon: "people", title: "Community", desc: "One room for members & coaches, plus upcoming club events.", accent: "#34D399", route: "/(member)/community" },
-          { icon: "sparkles", title: "AI Coach Check-Ins", desc: "Weekly review, target macros, training focus and friendly follow-ups.", accent: "#60A5FA", route: "/(member)/assistant" },
           { icon: "trophy", title: "Progress Report", desc: "Your Week 1 → Week 12 transformation, ready to view and share.", accent: "#FBBF24", route: "/report" },
         ].map((s) => (
           <Card key={s.title} testID={`showcase-${s.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`} onPress={() => router.push(s.route as any)}>
