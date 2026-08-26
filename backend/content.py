@@ -241,20 +241,26 @@ PARTNER_FILTERS = ["all", "osteo", "nutrition", "coaching"]
 # A pod can have 2 machines -> the member logs a separate set-group per machine.
 CLASS_TYPES = [
     {"key": "engine", "title": "Engine", "tag": "Cardio", "logo": "engine", "accent": "#F97316",
-     "icon": "speedometer-outline", "blurb": "Conditioning & cardio capacity work.",
-     "sessions": ["sess_engine_a", "sess_engine_b"]},
+     "icon": "speedometer-outline", "info_only": True,
+     "blurb": "Conditioning & cardio-capacity class built to grow your engine.",
+     "about": "Engine is our conditioning class — rowers, bikes, ski ergs and runs mixed with bodyweight work to build aerobic capacity and stamina. Coach-led, scalable to any level, and a great complement to your strength training.",
+     "sessions": []},
     {"key": "hybrid", "title": "Hybrid", "tag": "Strength + Cardio", "logo": "hybrid", "accent": "#22E4E4",
-     "icon": "flash-outline", "blurb": "Mixed strength and conditioning.",
-     "sessions": ["sess_hybrid_a", "sess_hybrid_b"]},
+     "icon": "flash-outline", "info_only": True,
+     "blurb": "Mixed strength and conditioning in one high-energy session.",
+     "about": "Hybrid blends barbell and dumbbell strength with high-output conditioning, so you build muscle and stamina in the same class. Expect varied, coach-programmed sessions that keep training fun and challenging.",
+     "sessions": []},
     {"key": "strength", "title": "Strength", "tag": "Upper & Lower", "logo": "strength", "accent": "#60A5FA",
      "icon": "barbell-outline", "blurb": "Upper & lower strength progression.",
      "sessions": ["sess_upper", "sess_lower"]},
     {"key": "hyrox", "title": "HYROX", "tag": "12-Week Simulation", "logo": "hyrox", "accent": "#A3E635",
      "icon": "stopwatch-outline", "blurb": "15-station HYROX race simulation.",
      "route": "/hyrox", "sessions": []},
-    {"key": "boxing", "title": "Boxing", "tag": "Heart Rate", "logo": "boxing", "accent": "#F472B6",
-     "icon": "hand-left-outline", "blurb": "Boxing conditioning — track your heart rate each session.",
-     "route": "/(member)/boxing", "sessions": []},
+    {"key": "boxing", "title": "Boxing", "tag": "Class", "logo": "boxing", "accent": "#F472B6",
+     "icon": "hand-left-outline", "info_only": True,
+     "blurb": "Boxing conditioning — skills, pads and heavy-bag rounds.",
+     "about": "Boxing is our skills-and-conditioning class covering footwork, combinations, pad and heavy-bag work. A brilliant full-body, stress-busting workout for all levels — no experience needed.",
+     "sessions": []},
 ]
 
 # session_id -> (title, focus, category, pods[])  where pod = (ex_id, name, machines)

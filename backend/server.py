@@ -2371,8 +2371,8 @@ async def member_classes(u: dict = Depends(current_user)):
             logged_total += n
         out.append({"key": c["key"], "title": c["title"], "tag": c["tag"], "logo": c["logo"],
                     "accent": c["accent"], "icon": c["icon"], "blurb": c["blurb"],
-                    "route": c.get("route"), "session_count": len(sessions),
-                    "logged_total": logged_total})
+                    "route": c.get("route"), "info_only": c.get("info_only", False),
+                    "session_count": len(sessions), "logged_total": logged_total})
     enrolled = bool(u.get("twelve_week_enrolled"))
     pathways = [
         {"key": "twelve", "title": "12-Week Personalised", "sub": "Coach-led performance program",
