@@ -2,6 +2,8 @@ import logging
 from collections import defaultdict
 from datetime import datetime, timezone
 
+import os
+
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 from starlette.middleware.cors import CORSMiddleware
@@ -3147,8 +3149,19 @@ async def delete_account(body: DeleteAccountIn, u: dict = Depends(current_user))
 
 # ============================ App wiring ============================
 app.include_router(api)
-app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"],
-                   allow_methods=["*"], allow_headers=["*"])
+# Auth is a Bearer header, never a cookie, so credentials must be off: pairing
+# allow_credentials with "*" is rejected by browsers and would let any origin
+# make credentialed requests if a client ever opted in. Origins stay open by
+# default because native apps send no Origin at all; set CORS_ORIGINS to a
+# comma-separated list to lock the web build down to known hosts.
+_cors = os.environ.get("CORS_ORIGINS", "*")
+app.add_middleware(
+    CORSMiddleware,
+    allow_credentials=False,
+    allow_origins=["*"] if _cors.strip() == "*" else [o.strip() for o in _cors.split(",") if o.strip()],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.on_event("startup")

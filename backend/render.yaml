@@ -37,6 +37,10 @@ services:
         sync: false
       - key: APP_WEB_URL         # where OAuth bounces members back to
         sync: false
+      # Native apps send no Origin, so "*" is fine to launch on. Once the web
+      # build has a fixed home, set this to a comma-separated list of origins.
+      - key: CORS_ORIGINS
+        value: "*"
 
       # --- email: password resets, reports, parent updates ---
       - key: EMERGENT_EMAIL_KEY
