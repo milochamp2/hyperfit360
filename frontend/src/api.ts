@@ -58,8 +58,14 @@ export const api = {
     });
     return handle(res);
   },
-  async del(path: string) {
-    const res = await fetch(`${BASE}${path}`, { method: "DELETE", headers: await authHeaders() });
+  // DELETE carries a body for account deletion, which needs a typed confirmation
+  // and a password. Omitted entirely when there is nothing to send.
+  async del(path: string, body?: any) {
+    const res = await fetch(`${BASE}${path}`, {
+      method: "DELETE",
+      headers: await authHeaders(),
+      body: body ? JSON.stringify(body) : undefined,
+    });
     return handle(res);
   },
 };

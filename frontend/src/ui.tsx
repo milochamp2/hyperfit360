@@ -6,6 +6,12 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { BlurView } from "expo-blur";
+
+// Rounding lives here because the blur layer has to carry it too:
+// backdrop-filter makes its own containing block, so a rounded parent
+// with overflow:hidden still renders square corners behind it.
+const GLASS_RADIUS = 34;
 import Svg, { Circle } from "react-native-svg";
 import { colors, space, radius, font, severityColor } from "@/src/theme";
 
@@ -59,14 +65,19 @@ export function Header({ title, subtitle, right, onBack, testID }: any) {
 }
 
 // ---------------- Logo ----------------
-const HF_LOGO = require("../assets/images/hf360-app.png");
+const HF_LOGO = require("../assets/images/hf360-wordmark.png");
+// The wordmark's own proportions, measured from the asset (900 x 133).
+const LOGO_ASPECT = 900 / 133;
 
-export function Logo({ size = 30 }: { size?: number }) {
+export function Logo({ size = 24 }: { size?: number }) {
+  // `size` is the mark's height; width follows from its aspect ratio. No corner
+  // rounding - this is a transparent-backed wordmark, not a square app tile.
+  // maxWidth stops it overflowing on narrow screens at the larger sizes.
   return (
     <Image
       source={HF_LOGO}
       resizeMode="contain"
-      style={{ height: size * 1.6, width: size * 1.6, borderRadius: size * 0.32 }}
+      style={{ height: size, width: size * LOGO_ASPECT, maxWidth: "100%" }}
     />
   );
 }
@@ -89,12 +100,47 @@ export function Card({ children, style, onPress, testID }: any) {
   );
 }
 
+// ---------------- Glass ----------------
+// A frosted panel for content sitting on photography. Real backdrop blur does
+// most of the legibility work, so the tint underneath can stay far lighter than
+// an opaque card would need to be - the picture still reads through it.
+export function Glass({ children, style, contentStyle, onPress, testID, intensity = 32 }: any) {
+  // Only Pressable resolves a function style. Handing one to a View silently
+  // drops it, which is how the non-tappable panels lost their border and radius.
+  const inner = (
+    <>
+      <BlurView intensity={intensity} tint="dark"
+        style={[StyleSheet.absoluteFill, { borderRadius: GLASS_RADIUS }]} />
+      <View style={[styles.glassInner, contentStyle]}>{children}</View>
+    </>
+  );
+  if (onPress) {
+    return (
+      <Pressable
+        testID={testID}
+        onPress={onPress}
+        style={({ pressed }: any) => [styles.glass, style, pressed ? { opacity: 0.9 } : null]}
+      >
+        {inner}
+      </Pressable>
+    );
+  }
+  return <View testID={testID} style={[styles.glass, style]}>{inner}</View>;
+}
+
 // ---------------- Button ----------------
 export function Button({
   title, onPress, variant = "primary", icon, loading, disabled, style, testID, small,
 }: any) {
-  const bg = variant === "primary" ? colors.brand : variant === "ghost" ? "transparent" : colors.panel2;
-  const fg = variant === "primary" ? colors.onBrand : colors.onSurface;
+  // "danger" exists so a destructive action cannot be mistaken for a neutral one;
+  // without it such a button falls through to the plain secondary styling.
+  const bg = variant === "primary" ? colors.brand
+    : variant === "danger" ? colors.error
+    : variant === "ghost" ? "transparent"
+    : colors.panel2;
+  const fg = variant === "primary" ? colors.onBrand
+    : variant === "danger" ? "#fff"
+    : colors.onSurface;
   return (
     <Pressable
       testID={testID}
@@ -303,6 +349,16 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.panel, borderRadius: radius.lg, padding: space.lg,
     borderWidth: 1, borderColor: colors.border,
+  },
+  glass: {
+    borderRadius: GLASS_RADIUS, overflow: "hidden",
+    borderWidth: 1, borderColor: "rgba(255,255,255,0.16)",
+  },
+  glassInner: {
+    borderRadius: GLASS_RADIUS,
+    // panel2 rather than panel, at a lower alpha: a lighter, more transparent
+    // frost. The edge is lifted to match, or it disappears against the fill.
+    padding: space.xl, backgroundColor: "rgba(26,33,41,0.42)",
   },
   btn: {
     height: 52, borderRadius: radius.md, alignItems: "center", justifyContent: "center",

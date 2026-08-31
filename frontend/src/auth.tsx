@@ -40,6 +40,7 @@ type AuthState = {
   refresh: () => Promise<void>;
   setUser: (u: User) => void;
   loginWithGoogle: () => Promise<void>;
+  loginWithApple: (identityToken: string | null, fullName?: any) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthState>({} as AuthState);
@@ -123,6 +124,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await exchangeSession(sid);
   }, [exchangeSession]);
 
+  // Apple verifies on-device and hands back an identity token; the server checks
+  // its signature against Apple's keys before trusting anything inside it.
+  const loginWithApple = useCallback(async (identityToken: string | null, fullName?: any) => {
+    if (!identityToken) throw new Error("Apple sign-in did not return a token.");
+    const res = await api.post("/auth/apple", { identity_token: identityToken, full_name: fullName ?? null });
+    await storage.secureSet(TOKEN_KEY, res.access_token);
+    setUser(res.user);
+  }, []);
+
   const login = useCallback(async (email: string, password: string) => {
     const res = await api.post("/auth/login", { email, password });
     await storage.secureSet(TOKEN_KEY, res.access_token);
@@ -146,7 +156,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refresh: loadMe, setUser, loginWithGoogle }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, refresh: loadMe, setUser, loginWithGoogle, loginWithApple }}>
       {children}
     </AuthContext.Provider>
   );

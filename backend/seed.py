@@ -1,4 +1,5 @@
-"""Idempotent rich demo seed for HyperFit Mitcham."""
+"""Idempotent seed for HyperFit Mitcham."""
+import os
 from datetime import datetime, timedelta, timezone
 
 from db import db, now_iso, compute_checkin_flags
@@ -84,11 +85,24 @@ async def seed():
     if meta and meta.get("version") == SEED_VERSION:
         return
 
-    # Wipe demo/content collections (keeps re-seed clean on version bump).
-    for c in ("users", "plans", "programs", "sessions", "exercises", "workout_logs",
-              "checkins", "assessments", "test_batteries", "audit_events", "announcements",
-              "access_codes", "hyrox_logs", "habit_logs", "messages", "recovery_logs", "ai_messages"):
+    # App content: regenerated from content.py every time, so resetting it is safe.
+    CONTENT = ("plans", "programs", "sessions", "exercises", "test_batteries", "announcements")
+
+    # Everything members create. Wiping this in production would delete the whole
+    # membership and its training history on a SEED_VERSION bump, so it only
+    # happens when explicitly allowed - set SEED_ALLOW_WIPE=1 for a dev database.
+    MEMBER_DATA = ("users", "workout_logs", "checkins", "assessments", "audit_events",
+                   "access_codes", "hyrox_logs", "habit_logs", "messages",
+                   "recovery_logs", "ai_messages")
+
+    for c in CONTENT:
         await db[c].delete_many({})
+
+    if os.environ.get("SEED_ALLOW_WIPE") == "1":
+        for c in MEMBER_DATA:
+            await db[c].delete_many({})
+    else:
+        print("seed: member data preserved (set SEED_ALLOW_WIPE=1 to reset it)")
 
     # Plans
     await db.plans.insert_many(PLANS)
@@ -103,9 +117,9 @@ async def seed():
                           "video": None, "alternatives": []})
     await db.exercises.insert_many(exercises)
 
-    # 8-week program + Tue Lower / Thu Upper six-pod sessions
+    # 5-week strength block + Tue Lower / Thu Upper six-pod sessions
     program = {"id": "prog_8wk", "name": "Hyperfit Strength \u2013 Block A", "type": "self_guided",
-               "weeks": 8, "coach_id": "u_coach", "member_id": None, "active": True,
+               "weeks": 5, "coach_id": "u_coach", "member_id": None, "active": True,
                "schedule": [{"day": "tuesday", "session_id": "sess_lower"},
                             {"day": "thursday", "session_id": "sess_upper"}]}
     await db.programs.insert_one(program)
@@ -140,10 +154,16 @@ async def seed():
         base.update(kw)
         return base
 
-    users = [
-        mk("u_admin", "admin@hyperfit.com.au", "Hyperfit Admin", "admin", pw="Hyperfit9#", mfa=False),
-    ]
-    await db.users.insert_many(users)
+    # Upsert rather than insert: when member data is preserved the admin already
+    # exists, and insert_many would collide with the unique email index.
+    admin = mk("u_admin", "admin@hyperfit.com.au", "Hyperfit Admin", "admin", pw="Hyperfit9#", mfa=False)
+    existing = await db.users.find_one({"email": admin["email"]})
+    if existing:
+        # Never reset a live admin's password on a redeploy.
+        admin.pop("hashed_password", None)
+        await db.users.update_one({"email": admin["email"]}, {"$set": admin})
+    else:
+        await db.users.insert_one(admin)
 
     # HYROX simulation program (stations from content.py; open to all members)
     await db.programs.insert_one({
@@ -342,7 +362,18 @@ async def ensure_classes():
     for ex in exercises.values():
         await db.exercises.update_one({"id": ex["id"]}, {"$setOnInsert": ex}, upsert=True)
 
-    # ---- Strength Lab · Lower & Upper Body: apply current 6-week blocks (non-destructive) ----
+    # Engine retired — drop its program, sessions and class exercises so it stops
+    # appearing for members who were seeded before it was removed.
+    await db.programs.delete_many({"id": "prog_engine"})
+    await db.sessions.delete_many({"id": {"$in": ["sess_engine_a", "sess_engine_b"]}})
+    await db.exercises.delete_many({"id": {"$regex": "^ex_eng_"}})
+
+    # Hybrid and Boxing are classes you book, not tracked programs — drop their
+    # program and session docs so they stop appearing for existing members.
+    await db.programs.delete_many({"id": {"$in": ["prog_hybrid", "prog_boxing"]}})
+    await db.sessions.delete_many({"id": {"$in": ["sess_hybrid_a", "sess_hybrid_b"]}})
+
+    # ---- Strength Lab · Lower & Upper Body: apply current 5-week blocks (non-destructive) ----
     for sess in (LOWER_BODY_SESSION, UPPER_BODY_SESSION):
         await db.sessions.replace_one({"id": sess["id"]}, dict(sess), upsert=True)
         cat = "lower" if sess is LOWER_BODY_SESSION else "upper"
@@ -350,6 +381,10 @@ async def ensure_classes():
             await db.exercises.update_one({"id": p["exercise_id"]}, {"$setOnInsert": {
                 "id": p["exercise_id"], "name": p["exercise_name"], "category": cat,
                 "cues": p.get("notes", "See coaching notes."), "video": None, "alternatives": []}}, upsert=True)
+
+    # Strength block is now 5 weeks; keep the program doc in step so the progress
+    # percentage in /member/programs matches the block length.
+    await db.programs.update_one({"id": "prog_8wk"}, {"$set": {"weeks": 5}})
 
     # Class programs. strength=prog_8wk, hyrox=prog_hyrox already exist.
     for c in CLASS_TYPES:

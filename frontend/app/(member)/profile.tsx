@@ -44,6 +44,21 @@ function Line({ label, value }: any) {
 export default function Profile() {
   const { user, logout, refresh } = useAuth();
   const [open, setOpen] = useState<string | null>(null);
+  const [delConfirm, setDelConfirm] = useState("");
+  const [delPassword, setDelPassword] = useState("");
+  const [delError, setDelError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const deleteAccount = async () => {
+    setDeleting(true); setDelError(null);
+    try {
+      await api.del("/member/account", { confirm: delConfirm, password: delPassword || undefined });
+      await logout();                       // no account left to stay signed in to
+    } catch (e: any) {
+      setDelError(e?.message || "Couldn't delete the account.");
+    } finally { setDeleting(false); }
+  };
+
   const p = user?.profile || {};
   const isYouth = user?.role === "youth_athlete";
 
@@ -153,6 +168,48 @@ export default function Profile() {
         </Row>
 
         <Button title="Sign Out" variant="ghost" icon="log-out" onPress={logout} testID="profile-logout" style={{ marginTop: space.sm }} />
+
+        {/* Deleting the account has to be possible from inside the app
+            (App Store guideline 5.1.1(v)), and has to be hard to do by accident. */}
+        <Row icon="trash-outline" title="Delete Account" subtitle="Permanently remove your account and data"
+          open={open === "delete"} onPress={() => expand("delete")} testID="profile-delete">
+          <AppText variant="small" style={{ color: colors.subtle, lineHeight: 19 }}>
+            This erases your profile, training history, check-ins, nutrition and recovery
+            logs, and disconnects Strava. Your posts in Community stay but are shown as
+            "Former member". This cannot be undone.
+          </AppText>
+          <TextInput
+            testID="delete-confirm"
+            value={delConfirm}
+            onChangeText={setDelConfirm}
+            placeholder="Type DELETE to confirm"
+            placeholderTextColor={colors.faint}
+            autoCapitalize="characters"
+            style={{ marginTop: space.md, height: 44, paddingHorizontal: 12, backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.body }}
+          />
+          <TextInput
+            testID="delete-password"
+            value={delPassword}
+            onChangeText={setDelPassword}
+            placeholder="Your password"
+            placeholderTextColor={colors.faint}
+            secureTextEntry
+            style={{ marginTop: space.sm, height: 44, paddingHorizontal: 12, backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.body }}
+          />
+          {delError ? (
+            <AppText testID="delete-error" variant="small" style={{ color: colors.error, marginTop: space.sm }}>{delError}</AppText>
+          ) : null}
+          <Button
+            title="Delete my account"
+            variant="danger"
+            icon="trash-2"
+            disabled={delConfirm !== "DELETE" || deleting}
+            loading={deleting}
+            onPress={deleteAccount}
+            testID="delete-submit"
+            style={{ marginTop: space.md }}
+          />
+        </Row>
       </ScrollView>
     </View>
   );

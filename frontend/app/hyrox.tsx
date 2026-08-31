@@ -6,7 +6,6 @@ import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { api } from "@/src/api";
 import { AppText, Header, Card, Button, Loading, Tag } from "@/src/ui";
-import { MyZoneMetrics, MyZoneValues, emptyMyZone, myZoneFromLog, myZonePayload } from "@/src/myzone";
 import { colors, space, radius, font } from "@/src/theme";
 
 function StationIcon({ type }: { type: string }) {
@@ -19,7 +18,6 @@ export default function Hyrox() {
   const [data, setData] = useState<any>(null);
   const [week, setWeek] = useState<number>(0);
   const [values, setValues] = useState<Record<number, string>>({});
-  const [mz, setMz] = useState<MyZoneValues>(emptyMyZone());
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
@@ -31,7 +29,6 @@ export default function Hyrox() {
       const v: Record<number, string> = {};
       d.stations.forEach((s: any) => { if (s.value != null) v[s.n] = String(s.value); });
       setValues(v);
-      setMz(myZoneFromLog(d.metrics));
     } catch {}
   }, []);
 
@@ -44,7 +41,7 @@ export default function Hyrox() {
       .filter(([, v]) => v !== "" && v != null)
       .map(([n, v]) => ({ n: Number(n), value: Number(v) }));
     try {
-      await api.post("/member/hyrox/log", { week, entries, ...myZonePayload(mz) });
+      await api.post("/member/hyrox/log", { week, entries });
       if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setSaved(true);
       await load(week);
@@ -61,7 +58,6 @@ export default function Hyrox() {
       <Header title="HYROX Simulation" subtitle={`15 stations · ${data.target} per station`} onBack={() => router.back()} />
 
       <KeyboardAwareScrollView bottomOffset={90} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.sm, paddingBottom: 130 }}>
-            <MyZoneMetrics values={mz} onChange={setMz} testID="hyrox-myzone" />
             {/* Weekly progression grid */}
             <Card testID="hyrox-progression">
               <AppText variant="label" style={{ marginBottom: space.md }}>Weekly progression</AppText>

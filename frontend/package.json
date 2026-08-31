@@ -3,7 +3,7 @@
   "main": "expo-router/entry",
   "version": "1.0.0",
   "scripts": {
-    "preinstall": "./scripts/cmd-guard.js --preinstall",
+    "preinstall": "node ./scripts/cmd-guard.js --preinstall",
     "start": "expo start",
     "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",
@@ -19,6 +19,7 @@
     "date-fns": "4.1.0",
     "dayjs": "1.11.13",
     "expo": "54.0.36",
+    "expo-apple-authentication": "~8.0.8",
     "expo-blur": "15.0.8",
     "expo-camera": "~17.0.10",
     "expo-clipboard": "~8.0.8",

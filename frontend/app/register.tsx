@@ -41,7 +41,7 @@ export default function Register() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={{ alignItems: "center", marginBottom: space.xl }}>
-          <Logo size={34} />
+          <Logo size={26} />
         </View>
         <AppText variant="body" style={{ marginBottom: space.lg }}>
           Sign up with your email and mobile. You'll complete a short screening and consent next.

@@ -38,3 +38,7 @@ yarn-error.*
 *.tsbuildinfo
 
 app-example
+
+# Store submission credentials (referenced by eas.json > submit.production)
+play-service-account.json
+*-service-account.json

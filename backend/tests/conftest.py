@@ -18,10 +18,22 @@ def s():
     return sess
 
 
+# The preview backend and a freshly seeded local database were created with
+# different passwords (seed.py's defaults vs. the preview accounts). Try the
+# preview password first, then the seed default, so the same suite runs against
+# either target without editing.
+SEED_FALLBACKS = ["Hyperfit#1", "Hyperfit9#"]
+
+
 def _login(sess, email, password):
-    r = sess.post(f"{API}/auth/login", json={"email": email, "password": password}, timeout=30)
-    assert r.status_code == 200, f"login failed for {email}: {r.status_code} {r.text}"
-    return r.json()["access_token"], r.json()["user"]
+    attempts = [password] + [p for p in SEED_FALLBACKS if p != password]
+    last = None
+    for pw in attempts:
+        r = sess.post(f"{API}/auth/login", json={"email": email, "password": pw}, timeout=30)
+        if r.status_code == 200:
+            return r.json()["access_token"], r.json()["user"]
+        last = r
+    raise AssertionError(f"login failed for {email}: {last.status_code} {last.text}")
 
 
 @pytest.fixture(scope="session")

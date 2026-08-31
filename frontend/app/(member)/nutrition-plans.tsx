@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { View, ScrollView, Pressable, LayoutAnimation, Platform, UIManager } from "react-native";
+import { View, ScrollView, Pressable, TextInput, LayoutAnimation, Platform, UIManager } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import { api } from "@/src/api";
@@ -15,6 +15,8 @@ export default function NutritionPlans() {
   const [data, setData] = useState<any>(null);
   const [openGoal, setOpenGoal] = useState<string | null>(null);
   const [openPlan, setOpenPlan] = useState<string | null>(null);
+  // Per-plan custom calorie entry, keyed by plan so switching plans keeps each value.
+  const [custom, setCustom] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     try { setData(await api.get("/member/nutrition-plans")); } catch {}
@@ -71,6 +73,40 @@ export default function NutritionPlans() {
                               </Pressable>
                             ))}
                           </View>
+
+                          <AppText variant="label" style={{ marginTop: space.md, marginBottom: 8 }}>Or set your own</AppText>
+                          <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+                            <View style={{ flex: 1, flexDirection: "row", alignItems: "center", backgroundColor: colors.panel2, borderRadius: radius.md, borderWidth: 1, borderColor: colors.borderStrong, paddingHorizontal: 12 }}>
+                              <TextInput
+                                testID={`cal-custom-${p.key}`}
+                                value={custom[p.key] ?? ""}
+                                onChangeText={(t) => setCustom((c) => ({ ...c, [p.key]: t.replace(/[^0-9]/g, "").slice(0, 4) }))}
+                                placeholder={`${data.calorie_min}–${data.calorie_max}`}
+                                placeholderTextColor={colors.faint}
+                                keyboardType="number-pad"
+                                style={{ flex: 1, height: 44, color: colors.onSurface, fontFamily: font.displaySemi, fontSize: 16 }}
+                              />
+                              <AppText variant="small" style={{ color: colors.faint }}>kcal</AppText>
+                            </View>
+                            {(() => {
+                              const n = parseInt(custom[p.key] || "", 10);
+                              const ok = !isNaN(n) && n >= data.calorie_min && n <= data.calorie_max;
+                              return (
+                                <Pressable
+                                  testID={`cal-custom-go-${p.key}`}
+                                  disabled={!ok}
+                                  onPress={() => router.push(`/(member)/nutrition-plan?plan=${p.key}&goal=${g.key}&cal=${n}`)}
+                                  style={{ paddingHorizontal: 18, height: 44, justifyContent: "center", borderRadius: radius.md, backgroundColor: ok ? colors.brand : colors.panel2, borderWidth: 1, borderColor: ok ? colors.brand : colors.border }}>
+                                  <AppText style={{ fontFamily: font.displaySemi, fontSize: 13, color: ok ? colors.onBrand : colors.faint }}>Use</AppText>
+                                </Pressable>
+                              );
+                            })()}
+                          </View>
+                          {custom[p.key] && !(parseInt(custom[p.key], 10) >= data.calorie_min && parseInt(custom[p.key], 10) <= data.calorie_max) ? (
+                            <AppText variant="small" testID={`cal-custom-err-${p.key}`} style={{ color: colors.warning, marginTop: 6 }}>
+                              Enter a target between {data.calorie_min.toLocaleString()} and {data.calorie_max.toLocaleString()} kcal.
+                            </AppText>
+                          ) : null}
                         </View>
                       ) : null}
                     </Card>

@@ -15,11 +15,23 @@ function fmtSleep(h: number) {
 }
 const DOW = ["S", "M", "T", "W", "T", "F", "S"];
 
+const FIELD_LABEL = {
+  fontFamily: font.displaySemi, fontSize: 10, letterSpacing: 1,
+  color: colors.faint,
+} as const;
+
+const FIELD_INPUT = {
+  height: 40, textAlign: "center", backgroundColor: colors.panel2,
+  borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border,
+  color: colors.onSurface, fontFamily: font.displaySemi, fontSize: 15,
+} as const;
+
 export default function Recovery() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
   const [m, setM] = useState<any>({ sleep_hours: 8 });
-  const [actLog, setActLog] = useState<Record<string, { rounds: number; minutes: string }>>({});
+  // temp_c is only set for the plunges and sauna; the boots have no temperature.
+  const [actLog, setActLog] = useState<Record<string, { rounds: number; minutes: string; temp_c?: string }>>({});
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -30,9 +42,13 @@ export default function Recovery() {
       setData(d);
       const mm = d.metrics || {};
       setM({ sleep_hours: mm.sleep_hours ?? 8 });
-      const al: Record<string, { rounds: number; minutes: string }> = {};
+      const al: Record<string, { rounds: number; minutes: string; temp_c: string }> = {};
       Object.entries(d.activity_log || {}).forEach(([k, v]: any) => {
-        al[k] = { rounds: v.rounds || 0, minutes: v.minutes ? String(v.minutes) : "" };
+        al[k] = {
+          rounds: v.rounds || 0,
+          minutes: v.minutes ? String(v.minutes) : "",
+          temp_c: v.temp_c || v.temp_c === 0 ? String(v.temp_c) : "",
+        };
       });
       setActLog(al);
       setNotes(d.notes || "");
@@ -50,6 +66,8 @@ export default function Recovery() {
   };
   const setMinutes = (k: string, v: string) =>
     setActLog((a) => ({ ...a, [k]: { rounds: a[k]?.rounds || 0, minutes: v.replace(/[^0-9]/g, "") } }));
+  const setTemp = (key: string, v: string) =>
+    setActLog((cur: any) => ({ ...cur, [key]: { ...(cur[key] || { rounds: 0, minutes: "" }), temp_c: v.replace(/[^0-9]/g, "") } }));
   const bumpSleep = (d: number) => setM((cur: any) => ({ ...cur, sleep_hours: Math.max(0, Math.min(14, +(cur.sleep_hours + d).toFixed(1))) }));
 
   const readiness = (() => {
@@ -59,9 +77,12 @@ export default function Recovery() {
   const save = async () => {
     setSaving(true); setSaved(false);
     try {
-      const activity_log: Record<string, { rounds: number; minutes: number }> = {};
-      Object.entries(actLog).forEach(([k, v]) => {
-        if (v.rounds || v.minutes) activity_log[k] = { rounds: v.rounds, minutes: parseInt(v.minutes) || 0 };
+      const activity_log: Record<string, any> = {};
+      Object.entries(actLog).forEach(([k, v]: any) => {
+        if (v.rounds || v.minutes || v.temp_c) {
+          activity_log[k] = { rounds: v.rounds, minutes: parseInt(v.minutes) || 0 };
+          if (v.temp_c !== "" && v.temp_c != null) activity_log[k].temp_c = parseInt(v.temp_c);
+        }
       });
       await api.post("/member/recovery/daily-log", { ...m, activity_log, notes });
       if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -112,7 +133,7 @@ export default function Recovery() {
           <AppText variant="label" style={{ marginBottom: 4 }}>Recovery tools</AppText>
           <AppText variant="small" style={{ color: colors.faint, marginBottom: space.md }}>Mark each round done and log the time you spent.</AppText>
           {data.activities_catalog.map((a: any) => {
-            const entry = actLog[a.key] || { rounds: 0, minutes: "" };
+            const entry = actLog[a.key] || { rounds: 0, minutes: "", temp_c: "" };
             const complete = entry.rounds >= a.target;
             return (
               <View key={a.key} testID={`rec-act-${a.key}`} style={{ paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: colors.border }}>
@@ -122,28 +143,51 @@ export default function Recovery() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <AppText variant="body" style={{ color: colors.onSurface }}>{a.name}</AppText>
-                    <AppText variant="small" style={{ color: colors.faint }}>{`Target: ${a.target}× round${a.target > 1 ? "s" : ""}`}</AppText>
+                    <AppText variant="small" style={{ color: colors.faint }}>
+                      {`Target: ${a.target}× round${a.target > 1 ? "s" : ""}`}{a.temp_hint ? ` · usually ${a.temp_hint}` : ""}
+                    </AppText>
                   </View>
                   {complete ? <Feather name="check-circle" size={18} color={a.accent} /> : null}
                 </View>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 10 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                    <Pressable testID={`rec-round-minus-${a.key}`} onPress={() => setRounds(a.key, a.target, -1)} style={{ width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: colors.borderStrong, alignItems: "center", justifyContent: "center" }}>
-                      <Feather name="minus" size={14} color={colors.onSurface} />
-                    </Pressable>
-                    <AppText style={{ fontFamily: font.displaySemi, fontSize: 15, color: colors.onSurface, width: 44, textAlign: "center" }}>{entry.rounds}/{a.target}</AppText>
-                    <Pressable testID={`rec-round-plus-${a.key}`} onPress={() => setRounds(a.key, a.target, 1)} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: a.accent, alignItems: "center", justifyContent: "center" }}>
-                      <Feather name="plus" size={14} color="#04110F" />
-                    </Pressable>
+                {/* Three labelled columns. The old row put two identical boxes
+                    side by side with only a trailing "min" / "°C" to tell them
+                    apart, which is exactly the thing you had to stop and decode. */}
+                <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10, marginTop: 12 }}>
+                  <View style={{ gap: 5 }}>
+                    <AppText style={FIELD_LABEL}>ROUNDS</AppText>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 40 }}>
+                      <Pressable testID={`rec-round-minus-${a.key}`} onPress={() => setRounds(a.key, a.target, -1)} style={{ width: 30, height: 30, borderRadius: 15, borderWidth: 1, borderColor: colors.borderStrong, alignItems: "center", justifyContent: "center" }}>
+                        <Feather name="minus" size={13} color={colors.onSurface} />
+                      </Pressable>
+                      <AppText style={{ fontFamily: font.displaySemi, fontSize: 15, color: colors.onSurface, width: 34, textAlign: "center" }}>{entry.rounds}/{a.target}</AppText>
+                      <Pressable testID={`rec-round-plus-${a.key}`} onPress={() => setRounds(a.key, a.target, 1)} style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: a.accent, alignItems: "center", justifyContent: "center" }}>
+                        <Feather name="plus" size={13} color="#04110F" />
+                      </Pressable>
+                    </View>
                   </View>
-                  <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }}>
+
+                  <View style={{ flex: 1, gap: 5 }}>
+                    <AppText style={FIELD_LABEL}>MINUTES</AppText>
                     <TextInput
                       testID={`rec-min-${a.key}`} value={entry.minutes} onChangeText={(v) => setMinutes(a.key, v)}
                       keyboardType="number-pad" placeholder="0" placeholderTextColor={colors.faint}
-                      style={{ flex: 1, height: 40, textAlign: "center", backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.displaySemi, fontSize: 15 }}
+                      style={FIELD_INPUT}
                     />
-                    <AppText variant="small" style={{ color: colors.faint }}>min</AppText>
                   </View>
+
+                  {/* Temperature is part of the dose for the plunges and sauna. */}
+                  {a.temp_c ? (
+                    <View style={{ flex: 1, gap: 5 }}>
+                      <AppText style={[FIELD_LABEL, { color: a.accent }]}>TEMP °C</AppText>
+                      <TextInput
+                        testID={`rec-temp-${a.key}`} value={entry.temp_c} onChangeText={(v) => setTemp(a.key, v)}
+                        keyboardType="number-pad"
+                        placeholder={a.temp_hint ? a.temp_hint.replace(/[^0-9–-]/g, "").split(/[–-]/)[0] : ""}
+                        placeholderTextColor={colors.faint}
+                        style={[FIELD_INPUT, { borderColor: entry.temp_c ? a.accent + "66" : colors.border }]}
+                      />
+                    </View>
+                  ) : null}
                 </View>
               </View>
             );

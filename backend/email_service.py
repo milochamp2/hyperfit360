@@ -17,9 +17,18 @@ logger = logging.getLogger("hyperfit.email")
 
 # Emergent managed email proxy. CONSTANT — never read from env (survives deploy).
 EMAIL_BASE_URL = "https://integrations.emergentagent.com"
-EMAIL_KEY = os.environ["EMERGENT_EMAIL_KEY"]
-EMAIL_FROM_NAME = os.environ["EMAIL_FROM_NAME"]      # this app's OWN brand (G1)
+# Read lazily, not with os.environ[...]: importing this module must never raise, or
+# callers that import it inside a request handler turn a missing key into an
+# unhandled 500 (which also strips CORS headers, so the browser just sees
+# "Failed to fetch" instead of a real message).
+EMAIL_KEY = os.environ.get("EMERGENT_EMAIL_KEY")
+EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "HYPERFIT360")  # this app's OWN brand (G1)
 EMAIL_REPLY_TO = os.environ.get("EMAIL_REPLY_TO")
+
+# Local dev with no email provider: log the message instead of sending it, so flows
+# like password reset can be finished offline. Leave this OFF in production — it puts
+# reset codes in your server log.
+EMAIL_DEV_ECHO = os.environ.get("EMAIL_DEV_ECHO", "").strip().lower() in ("1", "true", "yes")
 
 _SHORTENERS = ("bit.ly", "tinyurl.com", "t.co", "is.gd", "cutt.ly", "goo.gl", "rebrand.ly")
 _CRED_ASK = ("reply with your password", "reply with the code", "send your password", "cvv",
@@ -96,6 +105,13 @@ def _assert_safe_email(subject: str, html: str) -> None:
 
 async def send_email(*, to: str, subject: str, html: str, reply_to: str | None = None) -> str | None:
     _assert_safe_email(subject, html)
+    if not EMAIL_KEY:
+        if EMAIL_DEV_ECHO:
+            body = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
+            logger.warning("EMAIL_DEV_ECHO (not sent) to=%s subject=%s\n  %s", to, subject, body)
+            return "dev-echo"
+        # HTTPException, not a bare raise: callers catch it and degrade gracefully.
+        raise HTTPException(status_code=503, detail="Email is not configured on this server")
     payload = {"to": [to], "subject": subject, "html": html, "from_name": EMAIL_FROM_NAME}
     if reply_to or EMAIL_REPLY_TO:
         payload["contact_email"] = reply_to or EMAIL_REPLY_TO

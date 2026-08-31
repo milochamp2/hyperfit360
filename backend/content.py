@@ -75,6 +75,28 @@ NUTRITION_DISCLAIMER = (
 # ---- Nutrition plan catalog (goal -> style -> calorie level) -------------
 CALORIE_LEVELS = [1500, 1700, 1900, 2100, 2300, 2500, 2700, 3000]
 
+# Members can also type their own daily target. Bounded on purpose:
+#  - 1200 is the conventional floor for self-directed intake; below that belongs
+#    under medical supervision, not in an app.
+#  - rounded to 50 so the generated-plan cache stays small and because calorie
+#    precision finer than that is meaningless anyway.
+CALORIE_MIN = 1200
+CALORIE_MAX = 4000
+CALORIE_STEP = 50
+
+
+def normalise_calories(value) -> int:
+    """Clamp and round a member-entered calorie target. Raises ValueError if not a number."""
+    n = int(round(float(value) / CALORIE_STEP) * CALORIE_STEP)
+    return max(CALORIE_MIN, min(CALORIE_MAX, n))
+
+
+def calories_in_range(value) -> bool:
+    try:
+        return CALORIE_MIN <= float(value) <= CALORIE_MAX
+    except (TypeError, ValueError):
+        return False
+
 # split = [protein%, carb%, fat%] of total calories
 NUTRITION_GOALS = [
     {"key": "fat_loss", "name": "Fat Loss", "icon": "flame-outline", "blurb": "Lose body fat while keeping strength.", "plans": [
@@ -147,11 +169,17 @@ RECOVERY_MODALITIES = [
 # Directory of HYPERFIT360 partners. Detailed info/links to be provided later.
 # ---- Recovery daily readiness -------------------------------------------
 # Members mark each round done + log the time spent. `target` = number of rounds.
+# `temp_c` marks the activities where temperature is part of the dose. Ranges are
+# sanity bounds, not targets - they stop a typo (a 5 degree sauna) being stored,
+# while still allowing whatever the tub is actually set to on the day.
 RECOVERY_ACTIVITIES = [
     {"key": "recovery_boots", "name": "Recovery Boots", "icon": "walk-outline", "accent": "#22E4E4", "target": 1},
-    {"key": "hot_plunge", "name": "Hot Plunge", "icon": "flame-outline", "accent": "#FB923C", "target": 3},
-    {"key": "cold_plunge", "name": "Cold Plunge", "icon": "snow-outline", "accent": "#38BDF8", "target": 3},
-    {"key": "sauna", "name": "Sauna", "icon": "bonfire-outline", "accent": "#F87171", "target": 1},
+    {"key": "hot_plunge", "name": "Hot Plunge", "icon": "flame-outline", "accent": "#FB923C", "target": 3,
+     "temp_c": True, "temp_range": [30, 45], "temp_hint": "38-40 C"},
+    {"key": "cold_plunge", "name": "Cold Plunge", "icon": "snow-outline", "accent": "#38BDF8", "target": 3,
+     "temp_c": True, "temp_range": [0, 20], "temp_hint": "8-12 C"},
+    {"key": "sauna", "name": "Sauna", "icon": "bonfire-outline", "accent": "#F87171", "target": 1,
+     "temp_c": True, "temp_range": [40, 120], "temp_hint": "70-90 C"},
 ]
 
 READINESS_KEYS = ("sleep_hours", "energy", "soreness", "stress", "mood")
@@ -236,43 +264,83 @@ PARTNERS = [
 PARTNER_FILTERS = ["all", "osteo", "nutrition", "coaching"]
 
 
+# ---- Business info shown on the member Home page -------------------------
+# Sourced from hyperfit.com.au. Kept server-side on purpose: hours, phone and
+# service copy change, and a backend edit takes effect immediately whereas
+# frontend copy needs a new app build and store review.
+GYM_INFO = {
+    "name": "HYPERFIT360",
+    "tagline": "Train Different",
+    "sub_tagline": "Self. Care. Club.",
+    "positioning": "Mitcham's premier all-in-one functional training hub — "
+                   "built for performance, recovery and results.",
+    "address": "3/636 Whitehorse Road, Mitcham VIC 3132",
+    "maps_query": "3/636 Whitehorse Road, Mitcham VIC 3132",
+    "phone": "+61421327425",
+    "phone_display": "0421 327 425",
+    "email": "admin@hyperfit.com.au",
+    "hours": [
+        {"label": "Gym · ground floor", "value": "Open 24/7", "always": True},
+        {"label": "Boxing · The Hyper Chamber", "value": "5:00am – 9:00pm"},
+        {"label": "Recovery Hub", "value": "5:00am – 9:00pm"},
+    ],
+}
+
+# The Home page opener: who HYPERFIT360 is, then the programs we run. Written
+# rather than listed, and served from here so the copy can be reworded without
+# an app store release. Hybrid and Boxing are classes, not programs, so they're
+# described under `facilities` instead of sitting in the program list.
+HOME_WELCOME = {
+    "heading": "Welcome to HYPERFIT360",
+    "intro": "We're Mitcham's all-in-one functional training hub — a gym built around coaching rather "
+             "than just equipment. Ground-floor access twenty-four hours a day, a dedicated sprint track, "
+             "a full strength floor, a HYROX rig, a boxing chamber and a private recovery hub, all under "
+             "one roof. Whatever you're training for, there's a program behind it and a coach who knows "
+             "your name.",
+    "programs_lead": "The programs we run",
+    "programs": [
+        {"key": "strength", "title": "Strength", "icon": "barbell", "accent": "#60A5FA",
+         "desc": "Upper and lower body blocks on a five-week progression, logged set by set. Seven pods a "
+                 "session on a timed rotation, so the weight goes up as you do and the app remembers "
+                 "exactly where you got to. Best if you want to get measurably stronger and see it in "
+                 "the numbers."},
+        {"key": "hyrox", "title": "HYROX", "icon": "stopwatch", "accent": "#A3E635",
+         "desc": "The full 15-station race simulation at competition weights — eight runs interleaved "
+                 "with ski, row, sled, sandbag lunges, burpee broad jumps, farmers carry and wall balls. "
+                 "A 12-week progression with a target time on every week. Best if you're racing, or you "
+                 "want the engine of someone who does."},
+        {"key": "twelve", "title": "12-Week Program", "icon": "ribbon", "accent": "#A78BFA",
+         "desc": "A fully coached journey of six sessions a week across strength, running and endurance, "
+                 "with check-ins from your coach the whole way through. Finishes with a Week 1 to Week 12 "
+                 "report showing exactly what changed. Best if you want structure and someone holding you "
+                 "to it."},
+        {"key": "pt", "title": "Personal Training", "icon": "person", "accent": "#34D399",
+         "desc": "One-on-one coaching with a program built around you and nobody else — strength, fat "
+                 "loss, rehab or sport-specific performance. Your coach adjusts the plan as you progress "
+                 "and keeps you accountable between sessions. Best if you're working around an injury, a "
+                 "deadline, or a goal that's yours alone."},
+    ],
+    "facilities_lead": "Also included",
+    "facilities": "Your membership also covers 24/7 open gym access on the ground floor, coach-led boxing "
+                  "classes in The Hyper Chamber, and the Recovery Hub — hot and cold baths plus an "
+                  "infrared sauna in a private room for up to four people.",
+}
+
+
 # ---- Class types (pod/station tracked classes) --------------------------
 # Each class is tracked like Strength: pods with 3 working sets x 10 reps by default.
 # A pod can have 2 machines -> the member logs a separate set-group per machine.
 CLASS_TYPES = [
-    {"key": "engine", "title": "Engine", "tag": "Cardio", "logo": "engine", "accent": "#F97316",
-     "icon": "speedometer-outline", "info_only": True,
-     "blurb": "Conditioning & cardio-capacity class built to grow your engine.",
-     "about": "Engine is our conditioning class — rowers, bikes, ski ergs and runs mixed with bodyweight work to build aerobic capacity and stamina. Coach-led, scalable to any level, and a great complement to your strength training.",
-     "sessions": []},
-    {"key": "hybrid", "title": "Hybrid", "tag": "Strength + Cardio", "logo": "hybrid", "accent": "#22E4E4",
-     "icon": "flash-outline", "info_only": True,
-     "blurb": "Mixed strength and conditioning in one high-energy session.",
-     "about": "Hybrid blends barbell and dumbbell strength with high-output conditioning, so you build muscle and stamina in the same class. Expect varied, coach-programmed sessions that keep training fun and challenging.",
-     "sessions": []},
     {"key": "strength", "title": "Strength", "tag": "Upper & Lower", "logo": "strength", "accent": "#60A5FA",
      "icon": "barbell-outline", "blurb": "Upper & lower strength progression.",
      "sessions": ["sess_upper", "sess_lower"]},
     {"key": "hyrox", "title": "HYROX", "tag": "12-Week Simulation", "logo": "hyrox", "accent": "#A3E635",
      "icon": "stopwatch-outline", "blurb": "15-station HYROX race simulation.",
      "route": "/hyrox", "sessions": []},
-    {"key": "boxing", "title": "Boxing", "tag": "Class", "logo": "boxing", "accent": "#F472B6",
-     "icon": "hand-left-outline", "info_only": True,
-     "blurb": "Boxing conditioning — skills, pads and heavy-bag rounds.",
-     "about": "Boxing is our skills-and-conditioning class covering footwork, combinations, pad and heavy-bag work. A brilliant full-body, stress-busting workout for all levels — no experience needed.",
-     "sessions": []},
 ]
 
 # session_id -> (title, focus, category, pods[])  where pod = (ex_id, name, machines)
 CLASS_SESSION_DEFS = {
-    "sess_engine_a": ("Engine · Intervals", "Row • Bike • Ski", "engine", [
-        ("ex_eng_row", "Row Erg Intervals", 2), ("ex_eng_ski", "Ski Erg Intervals", 1),
-        ("ex_eng_assault", "Assault Bike", 2), ("ex_eng_bikeerg", "Bike Erg", 1),
-        ("ex_eng_sledpush", "Sled Push", 1), ("ex_eng_burpee", "Burpee Intervals", 1)]),
-    "sess_engine_b": ("Engine · Threshold", "Steady-state capacity", "engine", [
-        ("ex_eng_run", "Treadmill Run", 1), ("ex_eng_row2", "Row Erg", 2),
-        ("ex_eng_wallball", "Wall Balls", 1), ("ex_eng_ski2", "Ski Erg", 1),
-        ("ex_eng_farmers", "Farmers Carry", 1), ("ex_eng_echo", "Echo Bike", 2)]),
     "sess_hybrid_a": ("Hybrid · Push/Pull + Engine", "Strength paired with cardio", "hybrid", [
         ("ex_hyb_squat", "Back Squat", 1), ("ex_hyb_row", "Row Erg", 2),
         ("ex_hyb_bench", "Bench Press", 1), ("ex_hyb_assault", "Assault Bike", 2),
@@ -310,31 +378,31 @@ TWELVE_WEEK_SESSIONS = {
     "sess_12_end_2": ("saturday", "Endurance · Mixed", "Mixed-modal endurance", "endurance"),
 }
 
-# ---- Strength Lab · Lower Body (6-week block) ----------------------------
-# Overall: 6-week strength block, 5 min/station, 30s change-over, 4 working sets, 8 reps/set.
+# ---- Strength Lab · Lower Body (5-week block) ----------------------------
+# Overall: 5-week strength block, 5 min/station, 30s change-over, 3 working sets, 8 reps/set.
 LOWER_BODY_SESSION = {
     "id": "sess_lower", "program_id": "prog_8wk", "day": "tuesday", "title": "Lower Body",
-    "focus": "8-Week Lower Body Strength Block",
-    "block": {"weeks": 8, "station_minutes": 5, "changeover_sec": 30, "sets": 4, "reps": 8},
+    "focus": "5-Week Lower Body Strength Block",
+    "block": {"weeks": 5, "station_minutes": 5, "changeover_sec": 30, "sets": 3, "reps": 8},
     "pods": [
         {"pod": 1, "exercise_id": "ex_trapbar_dl", "exercise_name": "Trap Bar Deadlifts",
-         "sets": 4, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
+         "sets": 3, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
          "notes": "Run tall with a slight forward lean.\nLand softly under your hips and maintain a steady pace."},
         {"pod": 2, "exercise_id": "ex_hipthrust", "exercise_name": "Barbell Hip Thrust",
-         "sets": 4, "reps": "8", "tempo": "2-1-1", "rest_sec": 30, "target_rpe": 8,
+         "sets": 3, "reps": "8", "tempo": "2-1-1", "rest_sec": 30, "target_rpe": 8,
          "notes": "Drive through your heels.\nSqueeze your glutes for 2 seconds at the top."},
         {"pod": 3, "exercise_id": "ex_split", "exercise_name": "Bulgarian Split Squats",
-         "sets": 4, "reps": "8", "tempo": "3-0-1", "rest_sec": 30, "target_rpe": 8,
+         "sets": 3, "reps": "8", "tempo": "3-0-1", "rest_sec": 30, "target_rpe": 8,
          "notes": "8 reps each leg.\nStay tall through your torso.\nControl the lowering phase."},
         {"pod": 4, "exercise_id": "ex_goblet_sq", "exercise_name": "Heel-Elevated Goblet Squats",
-         "sets": 4, "reps": "8", "tempo": "3-0-1", "rest_sec": 30, "target_rpe": 8,
+         "sets": 3, "reps": "8", "tempo": "3-0-1", "rest_sec": 30, "target_rpe": 8,
          "notes": "Keep your chest tall and the kettlebell close to your body.\nDrive your knees over your toes and push through your heels to stand."},
         {"pod": 5, "exercise_id": "ex_legpress_ham", "exercise_name": "Leg Press & Hamstring Curl",
-         "sets": 4, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
+         "sets": 3, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
          "machines": ["Leg Press", "Hamstring Curl"],
          "notes": "8 leg press + 8 hamstring curls per set.\nDrive through your heels on the leg press.\nControl every rep — avoid locking out."},
         {"pod": 6, "exercise_id": "ex_calf", "exercise_name": "Standing Calf Raises",
-         "sets": 4, "reps": "8", "tempo": "2-1-2", "rest_sec": 30, "target_rpe": 8,
+         "sets": 3, "reps": "8", "tempo": "2-1-2", "rest_sec": 30, "target_rpe": 8,
          "notes": "Pause for 2 seconds at the top.\nLower slowly to a full stretch."},
         {"pod": 7, "exercise_id": "ex_core_lower", "exercise_name": "Core",
          "sets": 3, "reps": "30s", "tempo": "—", "rest_sec": 30, "target_rpe": 7,
@@ -343,32 +411,32 @@ LOWER_BODY_SESSION = {
     ],
 }
 
-# ---- Strength Lab · Upper Body (6-week block) ----------------------------
-# Overall: 6-week progression, 7 pods, 4 working sets, 5 min/pod, 8 reps/set.
+# ---- Strength Lab · Upper Body (5-week block) ----------------------------
+# Overall: 5-week progression, 7 pods, 3 working sets, 5 min/pod, 8 reps/set.
 UPPER_BODY_SESSION = {
     "id": "sess_upper", "program_id": "prog_8wk", "day": "thursday", "title": "Upper Body",
-    "focus": "8-Week Upper Body Strength Block",
-    "block": {"weeks": 8, "station_minutes": 5, "changeover_sec": 30, "sets": 4, "reps": 8},
+    "focus": "5-Week Upper Body Strength Block",
+    "block": {"weeks": 5, "station_minutes": 5, "changeover_sec": 30, "sets": 3, "reps": 8},
     "pods": [
         {"pod": 1, "exercise_id": "ex_bb_row", "exercise_name": "Bent Over Barbell Row",
-         "sets": 4, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
+         "sets": 3, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
          "notes": "Pull elbows towards your hips.\nKeep your chest up and spine neutral."},
         {"pod": 2, "exercise_id": "ex_incline_bench", "exercise_name": "Incline Barbell Bench Press",
-         "sets": 4, "reps": "8", "tempo": "2-1-1", "rest_sec": 30, "target_rpe": 8,
+         "sets": 3, "reps": "8", "tempo": "2-1-1", "rest_sec": 30, "target_rpe": 8,
          "notes": "Control the bar to the upper chest.\nDrive through your feet and press straight up."},
         {"pod": 3, "exercise_id": "ex_pecfly_pulldown", "exercise_name": "Chest Pec Fly + Lat Pulldown (Superset)",
-         "sets": 4, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
+         "sets": 3, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
          "machines": ["Chest Pec Fly", "Lat Pulldown"],
          "notes": "8 pec fly + 8 lat pulldown reps per set.\nSqueeze the chest on every rep.\nPull elbows down with control."},
         {"pod": 4, "exercise_id": "ex_arnold", "exercise_name": "Arnold Press",
-         "sets": 4, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
+         "sets": 3, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
          "notes": "Rotate throughout the press.\nFinish with biceps beside your ears."},
         {"pod": 5, "exercise_id": "ex_lat_front_raise", "exercise_name": "Lateral Raise + Front Raise (Superset)",
-         "sets": 4, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
+         "sets": 3, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
          "machines": ["Lateral Raise", "Front Raise"],
          "notes": "8 lateral raises + 8 front raises per set.\nLift to shoulder height.\nControl every rep."},
         {"pod": 6, "exercise_id": "ex_bb_curl", "exercise_name": "Barbell Bicep Curl",
-         "sets": 4, "reps": "8", "tempo": "2-0-2", "rest_sec": 30, "target_rpe": 8,
+         "sets": 3, "reps": "8", "tempo": "2-0-2", "rest_sec": 30, "target_rpe": 8,
          "notes": "Keep elbows tucked by your sides.\nControl the lowering phase."},
         {"pod": 7, "exercise_id": "ex_core_upper", "exercise_name": "Core Finisher",
          "sets": 3, "reps": "30s", "tempo": "—", "rest_sec": 30, "target_rpe": 7,

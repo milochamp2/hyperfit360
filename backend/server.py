@@ -2,24 +2,28 @@ import logging
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 from starlette.middleware.cors import CORSMiddleware
 from pymongo import ReturnDocument
 
 from db import db, NO_ID, now_iso, audit, compute_checkin_flags
 from security import (
-    STAFF, hash_password, verify_password, make_token, current_user,
+    STAFF, hash_password, verify_password, make_token, decode_token, current_user,
     require_roles, public_user,
 )
 from seed import seed, ensure_classes
+import strava
+import whatsapp
+import apple_auth
 from content import (
     HYROX_STATIONS, hyrox_target_seconds, fmt_mmss,
     NUTRITION_SECTIONS, DAILY_HABITS, NUTRITION_DISCLAIMER,
     RECOVERY_MODALITIES, PARTNERS, PARTNER_FILTERS,
     RECOVERY_ACTIVITIES, READINESS_KEYS, compute_readiness, readiness_band, MEAL_SLOTS,
-    CALORIE_LEVELS, NUTRITION_GOALS, macro_targets, find_nutrition_plan, NUTRITION_PLAN_DISCLAIMER,
-    CLASS_TYPES, CLASS_SESSION_DEFS,
+    CALORIE_LEVELS, CALORIE_MIN, CALORIE_MAX, CALORIE_STEP, normalise_calories, calories_in_range,
+    NUTRITION_GOALS, macro_targets, find_nutrition_plan, NUTRITION_PLAN_DISCLAIMER,
+    CLASS_TYPES, CLASS_SESSION_DEFS, GYM_INFO, HOME_WELCOME,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -262,6 +266,57 @@ async def google_session(body: GoogleSessionIn):
         "created_at": now, "expires_at": now + timedelta(days=7)})
     await audit(u["id"], u["role"], "google_login", u["id"])
     return {"session_token": session_token, "user": public_user(u)}
+
+
+class AppleSessionIn(BaseModel):
+    identity_token: str
+    full_name: dict | None = None     # Apple sends this on first sign-in only
+
+
+@api.post("/auth/apple")
+async def apple_session(body: AppleSessionIn):
+    """Sign in with Apple. Required by App Store guideline 4.8 alongside Google.
+
+    The identity token is verified against Apple's published keys before any of
+    its claims are believed - an unverified JWT is just a string the caller chose.
+    """
+    import uuid
+    claims = apple_auth.verify_identity_token(body.identity_token)
+    sub = claims["sub"]
+
+    # Match on the Apple subject id first: it is stable, whereas the email can be
+    # a relay address the user may later disable, or absent after first sign-in.
+    u = await db.users.find_one({"apple_sub": sub}, NO_ID)
+
+    email = (claims.get("email") or "").strip().lower()
+    if not u and email:
+        # Same person arriving via Apple after having registered by email.
+        u = await db.users.find_one({"email": email}, NO_ID)
+        if u:
+            await db.users.update_one({"id": u["id"]}, {"$set": {"apple_sub": sub}})
+            u["apple_sub"] = sub
+
+    if not u:
+        if not email:
+            # No stored account and Apple withheld the email: nothing to key on.
+            raise HTTPException(401, "Apple did not share an email address for this account")
+        uid = "u_" + uuid.uuid4().hex[:12]
+        u = {"id": uid, "email": email,
+             "name": apple_auth.display_name(body.full_name) or email.split("@")[0],
+             "role": "member", "auth_provider": "apple", "apple_sub": sub,
+             "apple_private_email": claims["is_private_email"],
+             "avatar": None, "onboarded": False, "mfa_enabled": False,
+             "app_unlocked": False, "unlocked_programs": [], "program_id": "prog_8wk",
+             "twelve_week_enrolled": False, "coach_id": "u_coach", "disabled": False,
+             "created_at": now_iso()}
+        await db.users.insert_one(dict(u))
+        await audit(uid, "member", "apple_signup", uid)
+
+    if u.get("disabled"):
+        raise HTTPException(403, "This account has been disabled")
+
+    await audit(u["id"], u["role"], "apple_login", u["id"])
+    return {"access_token": make_token(u["id"], "access"), "user": public_user(u)}
 
 
 class ForgotPasswordIn(BaseModel):
@@ -1456,6 +1511,7 @@ async def _gen_nutrition(p: dict, macros: dict):
 @api.get("/member/nutrition-plans")
 async def nutrition_plans(u: dict = Depends(current_user)):
     return {"goals": NUTRITION_GOALS, "calorie_levels": CALORIE_LEVELS,
+            "calorie_min": CALORIE_MIN, "calorie_max": CALORIE_MAX, "calorie_step": CALORIE_STEP,
             "active": u.get("nutrition_plan"), "disclaimer": NUTRITION_PLAN_DISCLAIMER}
 
 
@@ -1464,8 +1520,9 @@ async def nutrition_plan(plan: str, calorie: int, u: dict = Depends(current_user
     g, p = find_nutrition_plan(plan)
     if not p:
         raise HTTPException(404, "Unknown plan")
-    if calorie not in CALORIE_LEVELS:
-        raise HTTPException(400, "Unsupported calorie level")
+    if not calories_in_range(calorie):
+        raise HTTPException(400, f"Daily calories must be between {CALORIE_MIN} and {CALORIE_MAX}")
+    calorie = normalise_calories(calorie)
     macros = macro_targets(calorie, p["split"])
     cache_key = f"{plan}:{calorie}"
     cached = await db.nutrition_plan_cache.find_one({"key": cache_key}, NO_ID)
@@ -1483,8 +1540,9 @@ async def select_nutrition_plan(body: NutritionSelectIn, u: dict = Depends(curre
     g, p = find_nutrition_plan(body.plan_key)
     if not p:
         raise HTTPException(404, "Unknown plan")
-    if body.calorie not in CALORIE_LEVELS:
-        raise HTTPException(400, "Unsupported calorie level")
+    if not calories_in_range(body.calorie):
+        raise HTTPException(400, f"Daily calories must be between {CALORIE_MIN} and {CALORIE_MAX}")
+    body.calorie = normalise_calories(body.calorie)
     macros = macro_targets(body.calorie, p["split"])
     plan = {"goal_key": g["key"], "goal": g["name"], "plan_key": p["key"], "plan_name": p["name"],
             "calorie": body.calorie, "macros": macros, "selected_at": now_iso()}
@@ -1549,6 +1607,14 @@ async def recovery_log(body: RecoveryIn, u: dict = Depends(current_user)):
 @api.get("/member/partners")
 async def partners(u: dict = Depends(current_user)):
     return {"partners": PARTNERS, "filters": PARTNER_FILTERS}
+
+
+# ============================ Gym / business info (Home page) ============================
+@api.get("/member/gym")
+async def member_gym(u: dict = Depends(current_user)):
+    """What HYPERFIT360 provides, for the Home page. Served rather than bundled so
+    hours and contact details can be corrected without an app store release."""
+    return {"gym": GYM_INFO, "welcome": HOME_WELCOME}
 
 
 # ============================ 12-Week Program journey ============================
@@ -2318,7 +2384,7 @@ async def coach_send(member_id: str, body: MessageIn, u: dict = Depends(require_
 @api.get("/member/programs")
 async def member_programs(u: dict = Depends(current_user)):
     program, logs, current_week = await _program_state(u)
-    weeks = program["weeks"] if program else 8
+    weeks = program["weeks"] if program else 5
     strength_pct = round(min(current_week, weeks) / weeks * 100) if weeks else 0
 
     hlogs = await db.hyrox_logs.find({"member_id": u["id"]}, NO_ID).to_list(100)
@@ -2360,19 +2426,35 @@ async def _session_week_state(member_id: str, session_id: str):
     return len(weeks), next_week
 
 
+async def _class_sessions(member_id: str, cls: dict) -> list[dict]:
+    """Session rows for a class, with the member's week state. Empty for info-only."""
+    out = []
+    for sid in (cls.get("sessions") or []):
+        s = await db.sessions.find_one({"id": sid}, NO_ID)
+        if not s:
+            continue
+        logged_n, next_week = await _session_week_state(member_id, sid)
+        machines = sum(1 for p in s["pods"] if len(p.get("machines") or []) > 1)
+        out.append({"session_id": sid, "title": s["title"], "focus": s["focus"],
+                    "logo": s.get("logo"), "weeks": (s.get("block") or {}).get("weeks"),
+                    "pods": len(s["pods"]), "machine_pods": machines,
+                    "logged_weeks": logged_n, "next_week": next_week})
+    return out
+
+
 @api.get("/member/classes")
 async def member_classes(u: dict = Depends(current_user)):
+    """Everything the Programs accordion needs in one call — the list is short, so
+    sessions are embedded rather than making each expand fetch its own detail."""
     out = []
     for c in CLASS_TYPES:
-        sessions = c.get("sessions") or []
-        logged_total = 0
-        for sid in sessions:
-            n, _ = await _session_week_state(u["id"], sid)
-            logged_total += n
+        sessions = await _class_sessions(u["id"], c)
         out.append({"key": c["key"], "title": c["title"], "tag": c["tag"], "logo": c["logo"],
                     "accent": c["accent"], "icon": c["icon"], "blurb": c["blurb"],
+                    "about": c.get("about"),
                     "route": c.get("route"), "info_only": c.get("info_only", False),
-                    "session_count": len(sessions), "logged_total": logged_total})
+                    "sessions": sessions, "session_count": len(sessions),
+                    "logged_total": sum(s["logged_weeks"] for s in sessions)})
     enrolled = bool(u.get("twelve_week_enrolled"))
     pathways = [
         {"key": "twelve", "title": "12-Week Personalised", "sub": "Coach-led performance program",
@@ -2388,19 +2470,10 @@ async def member_class_detail(key: str, u: dict = Depends(current_user)):
     cls = next((c for c in CLASS_TYPES if c["key"] == key), None)
     if not cls:
         raise HTTPException(404, "Class not found")
-    sessions = []
-    for sid in (cls.get("sessions") or []):
-        s = await db.sessions.find_one({"id": sid}, NO_ID)
-        if not s:
-            continue
-        logged_n, next_week = await _session_week_state(u["id"], sid)
-        machines = sum(1 for p in s["pods"] if len(p.get("machines") or []) > 1)
-        sessions.append({"session_id": sid, "title": s["title"], "focus": s["focus"],
-                         "logo": s.get("logo"),
-                         "pods": len(s["pods"]), "machine_pods": machines,
-                         "logged_weeks": logged_n, "next_week": next_week})
     return {"key": cls["key"], "title": cls["title"], "tag": cls["tag"], "accent": cls["accent"],
-            "logo": cls["logo"], "icon": cls["icon"], "blurb": cls["blurb"], "sessions": sessions}
+            "logo": cls["logo"], "icon": cls["icon"], "blurb": cls["blurb"],
+            "about": cls.get("about"), "info_only": cls.get("info_only", False),
+            "sessions": await _class_sessions(u["id"], cls)}
 
 
 # ============================ Boxing (heart-rate only) ============================
@@ -2532,11 +2605,19 @@ async def recovery_daily_log(body: RecoveryDailyIn, u: dict = Depends(current_us
     day = body.date or _today_str()
     valid = {a["key"] for a in RECOVERY_ACTIVITIES}
     activity_log = {}
+    spec = {a["key"]: a for a in RECOVERY_ACTIVITIES}
     for k, v in (body.activity_log or {}).items():
         if k in valid and isinstance(v, dict):
-            activity_log[k] = {"rounds": max(0, int(v.get("rounds") or 0)),
-                               "minutes": max(0, int(v.get("minutes") or 0))}
-    activities = [k for k, v in activity_log.items() if v.get("rounds") or v.get("minutes")]
+            row = {"rounds": max(0, int(v.get("rounds") or 0)),
+                   "minutes": max(0, int(v.get("minutes") or 0))}
+            # Temperature only where the activity has one, clamped to a sane band
+            # so a slipped digit cannot land a 5 degree sauna in the history.
+            if spec[k].get("temp_c") and v.get("temp_c") not in (None, ""):
+                lo, hi = spec[k]["temp_range"]
+                row["temp_c"] = max(lo, min(hi, int(v["temp_c"])))
+            activity_log[k] = row
+    activities = [k for k, v in activity_log.items()
+                  if v.get("rounds") or v.get("minutes") or v.get("temp_c")]
     doc = {"member_id": u["id"], "date": day, "sleep_hours": body.sleep_hours,
            "energy": body.energy, "soreness": body.soreness, "stress": body.stress,
            "mood": body.mood, "activities": activities, "activity_log": activity_log,
@@ -2742,6 +2823,326 @@ async def community_delete_event(eid: str, u: dict = Depends(current_user)):
         raise HTTPException(403, "Only coaches can remove events")
     await db.community_events.update_one({"id": eid}, {"$set": {"deleted": True}})
     return {"ok": True, "id": eid}
+
+
+# ============================ Strava (connected app) ============================
+# OAuth lives here, not in strava.py, so that module stays a thin HTTP client with no
+# database or auth knowledge.
+
+def _strava_page(title: str, message: str, ok: bool = True):
+    """Landing page for Strava's redirect. Strava sends the member's *browser* here, and
+    on a phone that's an external browser with no route back into the app — so this says
+    "go back to the app" rather than pretending it can redirect them there."""
+    from fastapi.responses import HTMLResponse
+    from html import escape
+    accent = "#22E4E4" if ok else "#F87171"
+    return HTMLResponse(
+        f'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'<title>{escape(title)}</title>'
+        f'<body style="margin:0;background:#080B0D;font-family:Arial,sans-serif">'
+        f'<div style="max-width:420px;margin:0 auto;padding:56px 22px;color:#E5E7EB;text-align:center">'
+        f'<div style="font-weight:bold;font-size:23px;font-style:italic;color:#fff">'
+        f'HYPERFIT<span style="color:#22E4E4">360</span></div>'
+        f'<div style="color:#22E4E4;letter-spacing:3px;font-size:11px;margin-top:2px">SELF. CARE. CLUB.</div>'
+        f'<h1 style="font-size:20px;color:{accent};margin:34px 0 12px">{escape(title)}</h1>'
+        f'<p style="color:#9AA5B1;font-size:15px;line-height:22px;margin:0">{escape(message)}</p>'
+        f'<p style="margin:30px 0 0"><a href="{escape(strava.APP_WEB_URL)}" '
+        f'style="background:#22E4E4;color:#04110F;text-decoration:none;padding:12px 22px;'
+        f'border-radius:8px;font-weight:bold;font-size:14px">Back to HYPERFIT360</a></p>'
+        f'</div></body>',
+        status_code=200 if ok else 400,
+    )
+
+
+async def _strava_access_token(acct: dict) -> str:
+    """A usable access token for an account, refreshing and persisting it when stale."""
+    if not strava.is_expired(acct.get("expires_at")):
+        return acct["access_token"]
+    tok = await strava.refresh_token(acct["refresh_token"])
+    # Strava rotates the refresh token on most refreshes; keep the old one if it doesn't.
+    await db.strava_accounts.update_one({"member_id": acct["member_id"]}, {"$set": {
+        "access_token": tok.get("access_token"),
+        "refresh_token": tok.get("refresh_token") or acct["refresh_token"],
+        "expires_at": tok.get("expires_at"),
+    }})
+    return tok["access_token"]
+
+
+@api.get("/member/strava/status")
+async def strava_status(u: dict = Depends(current_user)):
+    acct = await db.strava_accounts.find_one({"member_id": u["id"]}, NO_ID)
+    if not acct:
+        return {"configured": strava.configured(), "connected": False}
+    return {
+        "configured": strava.configured(),
+        "connected": True,
+        "athlete_name": acct.get("athlete_name"),
+        "athlete_id": acct.get("athlete_id"),
+        "connected_at": acct.get("connected_at"),
+        "last_sync": acct.get("last_sync"),
+        # Strava lets the member untick activity access on the consent screen. The
+        # connection still succeeds, so the app has to be told the list will be empty.
+        "can_read_activities": "activity:read" in (acct.get("scope") or ""),
+    }
+
+
+@api.get("/member/strava/authorize")
+async def strava_authorize(u: dict = Depends(current_user)):
+    # The callback arrives as a bare browser redirect with no Authorization header, so
+    # the member is carried across in a short-lived signed state token instead.
+    return {"url": strava.authorize_url(make_token(u["id"], "strava_state", minutes=10))}
+
+
+@api.get("/member/strava/callback")
+async def strava_callback(code: str | None = None, state: str | None = None,
+                          scope: str = "", error: str | None = None):
+    """Public on purpose — Strava redirects the browser here with no app credentials."""
+    if error or not code or not state:
+        return _strava_page("Not connected",
+                            "Strava didn't finish the connection. You can try again from "
+                            "Programs → Connected apps.", ok=False)
+    try:
+        member_id = decode_token(state, "strava_state")["sub"]
+    except HTTPException:
+        return _strava_page("Link expired",
+                            "That connection link has expired. Start again from "
+                            "Programs → Connected apps.", ok=False)
+    member = await db.users.find_one({"id": member_id, "disabled": {"$ne": True}}, NO_ID)
+    if not member:
+        return _strava_page("Not connected",
+                            "We couldn't match that to an active HYPERFIT360 account.", ok=False)
+    try:
+        tok = await strava.exchange_code(code)
+    except HTTPException as e:
+        return _strava_page("Not connected", str(e.detail), ok=False)
+
+    athlete = tok.get("athlete") or {}
+    name = (" ".join(x for x in (athlete.get("firstname"), athlete.get("lastname")) if x).strip()
+            or athlete.get("username") or "Strava athlete")
+    await db.strava_accounts.replace_one({"member_id": member_id}, {
+        "member_id": member_id,
+        "athlete_id": athlete.get("id"),
+        "athlete_name": name,
+        "access_token": tok.get("access_token"),
+        "refresh_token": tok.get("refresh_token"),
+        "expires_at": tok.get("expires_at"),
+        "scope": scope,
+        "connected_at": now_iso(),
+        "last_sync": None,
+    }, upsert=True)
+    await audit(member_id, member.get("role", "member"), "strava_connected", member_id,
+                {"athlete_id": athlete.get("id")})
+    logger.info(f"Strava connected for member {member_id}")
+    return _strava_page("Strava connected",
+                        f"{name} is linked to HYPERFIT360. Head back to the app — your runs "
+                        "and rides are under Programs → Connected apps.")
+
+
+@api.get("/member/strava/activities")
+async def strava_activities(limit: int = 20, u: dict = Depends(current_user)):
+    acct = await db.strava_accounts.find_one({"member_id": u["id"]}, NO_ID)
+    if not acct:
+        raise HTTPException(404, "Strava isn't connected yet")
+    raw = await strava.list_activities(await _strava_access_token(acct),
+                                       per_page=max(1, min(limit, 50)))
+    synced = now_iso()
+    await db.strava_accounts.update_one({"member_id": u["id"]}, {"$set": {"last_sync": synced}})
+    return {"athlete_name": acct.get("athlete_name"), "last_sync": synced,
+            "can_read_activities": "activity:read" in (acct.get("scope") or ""),
+            "activities": [strava.public_activity(a) for a in raw]}
+
+
+@api.delete("/member/strava")
+async def strava_disconnect(u: dict = Depends(current_user)):
+    acct = await db.strava_accounts.find_one({"member_id": u["id"]}, NO_ID)
+    if acct and acct.get("access_token"):
+        await strava.deauthorize(acct["access_token"])
+    await db.strava_accounts.delete_one({"member_id": u["id"]})
+    await audit(u["id"], u["role"], "strava_disconnected", u["id"], {})
+    return {"ok": True}
+
+
+# ============================ WhatsApp Business ============================
+# Outbound member messaging over the WhatsApp Cloud API. Two policy rules from
+# Meta are enforced in whatsapp.py rather than here: business-initiated messages
+# must use an approved template, and free-form replies only inside the 24-hour
+# window after the member last wrote to us.
+
+class WhatsAppOptIn(BaseModel):
+    number: str | None = None          # defaults to the mobile on the profile
+
+
+class WhatsAppSend(BaseModel):
+    template: str | None = None        # required outside the 24h service window
+    params: list[str] = []
+    text: str | None = None            # only valid inside the window
+
+
+@api.get("/member/whatsapp/status")
+async def whatsapp_status(u: dict = Depends(current_user)):
+    wa = u.get("whatsapp") or {}
+    return {**whatsapp.status(),
+            "opted_in": bool(wa.get("opted_in")),
+            "number": wa.get("number"),
+            "opted_in_at": wa.get("at")}
+
+
+@api.post("/member/whatsapp/opt-in")
+async def whatsapp_opt_in(body: WhatsAppOptIn, u: dict = Depends(current_user)):
+    """Explicit consent, recorded with a timestamp. Meta can ask us to produce it."""
+    raw = body.number or u.get("mobile")
+    if not raw:
+        raise HTTPException(400, "Add a mobile number to your profile first")
+    record = whatsapp.opt_in_record("profile_toggle", whatsapp.normalise_msisdn(raw))
+    await db.users.update_one({"id": u["id"]}, {"$set": {"whatsapp": record}})
+    await audit(u["id"], u["role"], "whatsapp_opt_in", u["id"], {"source": record["source"]})
+    return {"ok": True, "opted_in": True, "number": record["number"]}
+
+
+@api.post("/member/whatsapp/opt-out")
+async def whatsapp_opt_out(u: dict = Depends(current_user)):
+    """Opting out has to be as easy as opting in, and takes effect immediately."""
+    await db.users.update_one({"id": u["id"]}, {"$set": {"whatsapp.opted_in": False}})
+    await audit(u["id"], u["role"], "whatsapp_opt_out", u["id"], {})
+    return {"ok": True, "opted_in": False}
+
+
+@api.post("/coach/whatsapp/{member_id}")
+async def whatsapp_send(member_id: str, body: WhatsAppSend,
+                        u: dict = Depends(require_roles("coach", "admin"))):
+    m = await db.users.find_one({"id": member_id}, NO_ID)
+    if not m:
+        raise HTTPException(404, "Member not found")
+    if u["role"] == "coach" and m.get("coach_id") != u["id"]:
+        raise HTTPException(403, "Not your member")
+
+    wa = m.get("whatsapp") or {}
+    if not wa.get("opted_in"):
+        raise HTTPException(409, "That member has not opted in to WhatsApp messages")
+
+    if body.text and whatsapp.in_service_window(wa.get("last_inbound_at")):
+        res = await whatsapp.send_text(wa["number"], body.text, wa.get("last_inbound_at"))
+        kind = "text"
+    elif body.template:
+        res = await whatsapp.send_template(wa["number"], body.template, body.params)
+        kind = "template"
+    else:
+        raise HTTPException(
+            400, "Outside the 24-hour window a template is required, not free text")
+
+    await audit(u["id"], u["role"], "whatsapp_sent", member_id,
+                {"kind": kind, "template": body.template})
+    return {"ok": True, "kind": kind, "result": res}
+
+
+@api.get("/webhook/whatsapp")
+async def whatsapp_webhook_verify(request: Request):
+    """Meta's one-time subscription handshake."""
+    from fastapi.responses import PlainTextResponse
+    q = request.query_params
+    return PlainTextResponse(whatsapp.verify_webhook(
+        q.get("hub.mode"), q.get("hub.verify_token"), q.get("hub.challenge")))
+
+
+@api.post("/webhook/whatsapp")
+async def whatsapp_webhook(request: Request):
+    """Inbound replies and delivery receipts.
+
+    An inbound message opens the 24-hour service window, so the timestamp is
+    recorded against the member - that is what lets a coach reply in free text.
+    """
+    raw = await request.body()
+    if not whatsapp.verify_signature(raw, request.headers.get("X-Hub-Signature-256")):
+        raise HTTPException(403, "Bad signature")
+
+    parsed = whatsapp.parse_webhook(await request.json())
+    for msg in parsed["messages"]:
+        member = await db.users.find_one({"whatsapp.number": msg["from"]}, NO_ID)
+        if not member:
+            logger.info("whatsapp inbound from unknown number")
+            continue
+        now = now_iso()
+        await db.users.update_one({"id": member["id"]},
+                                  {"$set": {"whatsapp.last_inbound_at": now}})
+        await db.whatsapp_messages.insert_one({
+            "id": msg["id"], "member_id": member["id"], "direction": "in",
+            "text": msg["text"], "at": now})
+        # Same red-flag scan the in-app coach chat runs.
+        risk = _scan_safety(msg["text"])
+        if risk:
+            await _create_ai_alert(member, risk[0], risk[1], msg["text"][:280], "whatsapp")
+
+    for st in parsed["statuses"]:
+        await db.whatsapp_messages.update_one({"id": st["id"]},
+                                              {"$set": {"status": st["status"]}})
+    return {"ok": True}
+
+
+# ============================ Account deletion ============================
+# App Store guideline 5.1.1(v): an app that creates accounts must let people
+# delete the account and its data from inside the app. Everything personal goes;
+# see the comments below for the two things that deliberately do not.
+
+# Every collection that stores rows against a member.
+MEMBER_DATA_COLLECTIONS = [
+    "ai_alerts", "ai_messages", "ai_nudges", "assessment_reports", "assessments",
+    "boxing_logs", "checkins", "habit_logs", "health_logs", "hyrox_logs",
+    "messages", "nutrition_daily", "recovery_daily", "recovery_logs",
+    "recovery_weekly", "shared_reports", "workout_logs", "whatsapp_messages",
+]
+
+
+class DeleteAccountIn(BaseModel):
+    confirm: str                      # must be the literal "DELETE"
+    password: str | None = None       # required when the account has one
+
+
+@api.delete("/member/account")
+async def delete_account(body: DeleteAccountIn, u: dict = Depends(current_user)):
+    if body.confirm != "DELETE":
+        raise HTTPException(400, 'Type DELETE to confirm')
+
+    # Password accounts must re-authenticate. Google accounts have no password,
+    # so the typed confirmation is the only gate available for them.
+    if u.get("hashed_password"):
+        if not body.password or not verify_password(body.password, u["hashed_password"]):
+            raise HTTPException(403, "That password is not correct")
+
+    uid = u["id"]
+
+    # Let Strava know, so our access is revoked at their end rather than merely
+    # forgotten at ours.
+    acct = await db.strava_accounts.find_one({"member_id": uid}, NO_ID)
+    if acct and acct.get("access_token"):
+        try:
+            await strava.deauthorize(acct["access_token"])
+        except Exception:
+            logger.warning("strava deauthorize failed during account deletion")
+    await db.strava_accounts.delete_many({"member_id": uid})
+
+    deleted = {}
+    for name in MEMBER_DATA_COLLECTIONS:
+        res = await db[name].delete_many({"member_id": uid})
+        if res.deleted_count:
+            deleted[name] = res.deleted_count
+
+    # Community posts are anonymised rather than removed: deleting them would
+    # tear holes in conversations other members are still part of. The text
+    # stays, the identity does not.
+    anon = await db.community_messages.update_many(
+        {"author_id": uid},
+        {"$set": {"author_id": None, "author_name": "Former member", "author_avatar": None}})
+    if anon.modified_count:
+        deleted["community_messages_anonymised"] = anon.modified_count
+
+    # The audit trail is kept on purpose - it is the record of what staff did,
+    # and it must survive the subject leaving. It holds ids, not personal detail.
+    await audit(uid, u.get("role", "member"), "account_deleted", uid,
+                {"collections": deleted})
+
+    await db.users.delete_one({"id": uid})
+    logger.info("account deleted: %s", uid)
+    return {"ok": True, "deleted": deleted}
 
 
 # ============================ App wiring ============================

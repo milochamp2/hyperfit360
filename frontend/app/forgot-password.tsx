@@ -51,7 +51,7 @@ export default function ForgotPassword() {
           <AppText variant="small">Back to login</AppText>
         </Pressable>
 
-        <Logo size={34} />
+        <Logo size={26} />
 
         {step === "email" ? (
           <>

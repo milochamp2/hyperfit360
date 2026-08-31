@@ -3,7 +3,7 @@ HYPERFIT360 iteration 8 backend tests
 
 Coverage:
   - Auth login (regression)
-  - Classes list + detail (engine, hybrid, strength, hyrox, boxing) with pathways
+  - Classes list + detail (strength, hyrox) with pathways
   - Class detail 404 for bad key
   - Workout log with machine label + avg_bpm/max_bpm; per-session log id;
     previous-performance across weeks
@@ -80,7 +80,7 @@ class TestClasses:
         j = r.json()
         assert "classes" in j and "pathways" in j
         keys = [c["key"] for c in j["classes"]]
-        for k in ("engine", "hybrid", "strength", "hyrox", "boxing"):
+        for k in ("strength", "hyrox"):
             assert k in keys, f"missing class {k} in {keys}"
         for c in j["classes"]:
             for f in ("tag", "logo", "accent", "session_count"):
@@ -89,21 +89,23 @@ class TestClasses:
         assert "twelve" in pkeys
         assert "pt" in pkeys
 
-    def test_class_detail_engine(self, hdr):
-        r = requests.get(f"{BASE_URL}/member/classes/engine", headers=hdr, timeout=20)
+    def test_class_detail_strength(self, hdr):
+        r = requests.get(f"{BASE_URL}/member/classes/strength", headers=hdr, timeout=20)
         assert r.status_code == 200
         j = r.json()
-        assert j["key"] == "engine"
+        assert j["key"] == "strength"
         assert isinstance(j["sessions"], list) and len(j["sessions"]) >= 1
-        s0 = j["sessions"][0]
         for f in ("session_id", "title", "pods", "machine_pods", "logged_weeks", "next_week"):
-            assert f in s0, f"missing {f} in engine session[0]"
-        # Engine sess_engine_a defines two pods with 2 machines -> machine_pods >= 1
-        target = next((s for s in j["sessions"] if s["session_id"] == "sess_engine_a"), None)
-        assert target is not None
-        assert target["machine_pods"] >= 1
+            assert f in j["sessions"][0], f"missing {f} in strength session[0]"
 
-    @pytest.mark.parametrize("key", ["hybrid", "strength", "hyrox", "boxing"])
+    def test_retired_classes_are_gone(self, hdr):
+        """Engine, Hybrid and Boxing are no longer tracked programs."""
+        r = requests.get(f"{BASE_URL}/member/classes", headers=hdr, timeout=20)
+        keys = [c["key"] for c in r.json()["classes"]]
+        for k in ("engine", "hybrid", "boxing"):
+            assert k not in keys, f"{k} should no longer be a class"
+
+    @pytest.mark.parametrize("key", ["strength", "hyrox"])
     def test_class_detail_others(self, hdr, key):
         r = requests.get(f"{BASE_URL}/member/classes/{key}", headers=hdr, timeout=20)
         assert r.status_code == 200

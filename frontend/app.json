@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "HYPERFIT360",
-    "slug": "frontend",
+    "slug": "hyperfit360",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -10,7 +10,8 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.emergent.membercheckin.b8csjb",
+      "usesAppleSignIn": true,
+      "bundleIdentifier": "au.com.hyperfit.app",
       "infoPlist": {
         "NSCameraUsageDescription": "Scan your access code to unlock the app"
       }
@@ -21,7 +22,7 @@
         "backgroundColor": "#000000"
       },
       "edgeToEdgeEnabled": true,
-      "package": "com.emergent.membercheckin.b8csjb",
+      "package": "au.com.hyperfit.app",
       "permissions": ["android.permission.CAMERA"]
     },
     "web": {
@@ -31,6 +32,7 @@
     },
     "plugins": [
       "expo-router",
+      "expo-apple-authentication",
       [
         "expo-camera",
         {

@@ -4,7 +4,7 @@
   3) Recovery revamp: only recovery_boots/hot_plunge/cold_plunge/sauna with `target`;
      activity_log{key:{rounds,minutes}} persistence
   4) 12-Week program: week_sessions = 6 (2 strength / 2 running / 2 endurance) + enroll
-  5) Classes list has boxing with route /(member)/boxing and no sessions
+  5) Boxing is no longer a class, but its logging still works
   6) Community events GET/POST(staff-only)/DELETE
   7) Coach send-report with recipient=member|parent (endpoint exists & role-guarded)
 """
@@ -171,25 +171,18 @@ class TestTwelveWeek:
             assert isinstance(s["logged"], bool)
 
 
-# ---------- 5) Classes list — boxing single class, no sessions ----------
-class TestClassesBoxingEntry:
-    def test_classes_has_boxing(self, member):
+# ---------- 5) Boxing is a facility, not a tracked program ----------
+class TestBoxingNotAProgram:
+    def test_boxing_absent_from_classes(self, member):
+        """Boxing moved off the program list; it's described on Home instead."""
         r = requests.get(f"{API}/member/classes", headers=member["h"], timeout=30)
         assert r.status_code == 200
-        classes = r.json()["classes"]
-        by_key = {c["key"]: c for c in classes}
-        assert "boxing" in by_key
-        bx = by_key["boxing"]
-        assert bx["route"] == "/(member)/boxing"
-        assert bx["session_count"] == 0
+        assert "boxing" not in {c["key"] for c in r.json()["classes"]}
 
-    def test_class_detail_boxing_empty_sessions(self, member):
-        r = requests.get(f"{API}/member/classes/boxing",
-                         headers=member["h"], timeout=30)
+    def test_boxing_logging_still_works(self, member):
+        """The Hyper Chamber screen and members' logged rounds are untouched."""
+        r = requests.get(f"{API}/member/boxing", headers=member["h"], timeout=30)
         assert r.status_code == 200, r.text
-        j = r.json()
-        assert j["key"] == "boxing"
-        assert j["sessions"] == []
 
 
 # ---------- 6) Community events ----------

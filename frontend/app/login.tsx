@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { View, Image, Pressable, ImageBackground } from "react-native";
+import { View, Image, Pressable, ImageBackground, Platform } from "react-native";
+import * as AppleAuthentication from "expo-apple-authentication";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -9,13 +10,32 @@ import { AppText, Button, Field, Logo, Motto } from "@/src/ui";
 import { colors, space } from "@/src/theme";
 
 export default function Login() {
-  const { login, loginWithGoogle } = useAuth();
+  const { login, loginWithGoogle, loginWithApple } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [appleLoading, setAppleLoading] = useState(false);
+
+  // Guideline 4.8: Apple sign-in must be offered wherever Google is. iOS only -
+  // the native button does not exist elsewhere, and Apple does not require it there.
+  const onApple = async () => {
+    setAppleLoading(true); setError("");
+    try {
+      const cred = await AppleAuthentication.signInAsync({
+        requestedScopes: [
+          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+          AppleAuthentication.AppleAuthenticationScope.EMAIL,
+        ],
+      });
+      await loginWithApple(cred.identityToken, cred.fullName);
+    } catch (e: any) {
+      // Cancelling is a normal outcome, not an error worth showing.
+      if (e?.code !== "ERR_REQUEST_CANCELED") setError(e?.message || "Apple sign-in failed.");
+    } finally { setAppleLoading(false); }
+  };
 
   const onSubmit = async () => {
     setError("");
@@ -53,7 +73,7 @@ export default function Login() {
           colors={["rgba(8,11,13,0.4)", "rgba(8,11,13,0.85)", colors.surface]}
           style={{ flex: 1, justifyContent: "flex-end", padding: space.xl }}
         >
-          <Logo size={44} />
+          <Logo size={30} />
           <Motto style={{ marginTop: 6 }} />
         </LinearGradient>
       </ImageBackground>
@@ -94,6 +114,17 @@ export default function Login() {
           <AppText variant="small" style={{ color: colors.faint }}>or</AppText>
           <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
         </View>
+
+        {Platform.OS === "ios" ? (
+          <AppleAuthentication.AppleAuthenticationButton
+            buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+            buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+            cornerRadius={12}
+            style={{ height: 48, marginBottom: space.md, opacity: appleLoading ? 0.7 : 1 }}
+            onPress={onApple}
+            testID="login-apple"
+          />
+        ) : null}
 
         <Pressable
           onPress={onGoogle}

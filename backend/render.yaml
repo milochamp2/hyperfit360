@@ -1,0 +1,77 @@
+# Render service definition for the HYPERFIT360 API.
+#
+# Render reads this on "New > Blueprint" and creates the service for you, so the
+# settings below are version-controlled rather than clicked into a dashboard once
+# and forgotten.
+#
+# Secrets are deliberately NOT here. Everything marked `sync: false` must be typed
+# into Render's dashboard, which keeps keys out of the repository.
+#
+# The API answers on https://<service>.onrender.com immediately; pointing
+# api.hyperfit.com.au at it is a custom-domain step in the dashboard.
+
+services:
+  - type: web
+    name: hyperfit360-api
+    runtime: python
+    plan: starter           # free tier sleeps after inactivity - too slow for members
+    region: singapore       # closest Render region to Melbourne
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    # Render supplies $PORT. Binding 0.0.0.0 is required - 127.0.0.1 would only
+    # be reachable from inside the container and the health check would fail.
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+
+      # --- required for the app to run at all ---
+      - key: MONGO_URL           # MongoDB Atlas connection string
+        sync: false
+      - key: DB_NAME
+        value: hyperfit360
+      - key: JWT_SECRET          # generate a long random string; rotating it signs everyone out
+        sync: false
+      - key: PUBLIC_BASE_URL     # https://api.hyperfit.com.au - used to build callback URLs
+        sync: false
+      - key: APP_WEB_URL         # where OAuth bounces members back to
+        sync: false
+
+      # --- email: password resets, reports, parent updates ---
+      - key: EMERGENT_EMAIL_KEY
+        sync: false
+      - key: EMAIL_FROM_NAME
+        value: HYPERFIT360
+      - key: EMAIL_REPLY_TO
+        value: admin@hyperfit.com.au
+
+      # --- AI coach, youth assessment bot, nutrition plans ---
+      - key: EMERGENT_LLM_KEY
+        sync: false
+
+      # --- Sign in with Apple: must equal the app's bundle identifier ---
+      - key: APPLE_CLIENT_ID
+        value: au.com.hyperfit.app
+
+      # --- Strava (optional: the app explains itself when unset) ---
+      - key: STRAVA_CLIENT_ID
+        sync: false
+      - key: STRAVA_CLIENT_SECRET
+        sync: false
+      - key: STRAVA_REDIRECT_URI
+        sync: false
+
+      # --- WhatsApp Business (optional: same graceful fallback) ---
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_BUSINESS_ID
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: WHATSAPP_FROM_DISPLAY
+        sync: false
