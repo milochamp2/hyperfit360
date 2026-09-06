@@ -57,7 +57,7 @@ export default function CoachMemberDetail() {
       <KeyboardAwareScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 60 }} bottomOffset={20} keyboardShouldPersistTaps="handled">
         <Card>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-            <Avatar name={m.name} size={52} />
+            <Avatar name={m.name} uri={m.avatar} size={52} />
             <View style={{ flex: 1 }}>
               <AppText variant="body" style={{ color: colors.onSurface }}>{m.sessions_logged} sessions · {m.weeks_logged} weeks logged</AppText>
               {data.profile?.injuries ? <AppText variant="small" style={{ color: colors.warning, marginTop: 2 }}>⚠ {data.profile.injuries}</AppText> : null}

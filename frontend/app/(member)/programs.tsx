@@ -145,14 +145,14 @@ export default function Programs() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
   const [strava, setStrava] = useState<any>(null);
-  const [wa, setWa] = useState<any>(null);
+  const [mz, setMz] = useState<any>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try { setData(await api.get("/member/classes")); } catch {}
     try { setStrava(await api.get("/member/strava/status")); } catch { setStrava(null); }
-    try { setWa(await api.get("/member/whatsapp/status")); } catch { setWa(null); }
+    try { setMz(await api.get("/member/myzone/status")); } catch { setMz(null); }
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -203,15 +203,15 @@ export default function Programs() {
           onPress={openStrava}
         />
         <ConnectRow
-          testID="connect-whatsapp" name="Coach Communications" colour={WHATSAPP_GREEN} icon="logo-whatsapp"
-          connected={!!wa?.opted_in} cta={wa?.opted_in ? "ON" : "SET UP"}
-          sub={wa?.opted_in ? `Messages to ${wa.number}` : "Coach updates straight to WhatsApp"}
+          testID="connect-whatsapp" name="Message your coach" colour={WHATSAPP_GREEN} icon="logo-whatsapp"
+          connected={false} cta="OPEN"
+          sub="Talk to a coach on WhatsApp"
           onPress={() => router.push("/(member)/whatsapp")}
         />
         <ConnectRow
           testID="connect-myzone" name="MyZone" colour={MYZONE_RED} logo={MYZONE_LOGO}
-          connected={false} cta="HOW IT WORKS"
-          sub="Log your belt data with each session"
+          connected={!!mz?.connected}
+          sub={mz?.connected ? `Synced as ${mz.account_name || "MyZone"}` : "Sync your belt data"}
           onPress={() => router.push("/(member)/myzone")}
         />
       </ScrollView>

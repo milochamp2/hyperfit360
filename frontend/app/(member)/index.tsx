@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { View, ScrollView, RefreshControl, Pressable, Linking, Image, StyleSheet } from "react-native";
+import { View, ScrollView, RefreshControl, Pressable, Linking, Image, StyleSheet, LayoutAnimation, Platform, UIManager } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Feather, Ionicons } from "@expo/vector-icons";
@@ -10,6 +10,10 @@ import { colors, space, radius, font } from "@/src/theme";
 import { GYM_FRONT } from "@/src/home-bg";
 
 const openUrl = (url: string) => Linking.openURL(url).catch(() => {});
+
+if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 
 function greeting() {
@@ -29,6 +33,7 @@ export default function Home() {
   const [gym, setGym] = useState<any>(null);
   const [programs, setPrograms] = useState<any>(null);
   const [events, setEvents] = useState<any[]>([]);
+  const [openProgram, setOpenProgram] = useState<string | null>(null);
   const [unread, setUnread] = useState(0);
   const [checkin, setCheckin] = useState<any>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -105,7 +110,7 @@ export default function Home() {
             </View>
           ) : <View style={{ flex: 1 }} />}
           <Pressable onPress={() => router.push("/(member)/profile")} testID="home-avatar" hitSlop={8}>
-            <Avatar name={user?.name} size={42} />
+            <Avatar name={user?.name} uri={user?.avatar} size={42} />
           </Pressable>
         </View>
 
@@ -167,19 +172,32 @@ export default function Home() {
         {w ? (
           <>
             <AppText variant="label" style={{ marginTop: space.sm }}>{w.programs_lead}</AppText>
-            {w.programs.map((pr: any) => (
-              <Glass key={pr.key} testID={`welcome-${pr.key}`}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                  <View style={{ width: 34, height: 34, borderRadius: radius.sm, backgroundColor: pr.accent + "22", alignItems: "center", justifyContent: "center" }}>
-                    <Ionicons name={pr.icon as any} size={18} color={pr.accent} />
+            {w.programs.map((pr: any) => {
+              const open = openProgram === pr.key;
+              return (
+                <Glass
+                  key={pr.key}
+                  testID={`welcome-${pr.key}`}
+                  onPress={() => {
+                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    setOpenProgram(open ? null : pr.key);
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                    <View style={{ width: 34, height: 34, borderRadius: radius.sm, backgroundColor: pr.accent + "22", alignItems: "center", justifyContent: "center" }}>
+                      <Ionicons name={pr.icon as any} size={18} color={pr.accent} />
+                    </View>
+                    <AppText variant="h3" style={{ fontSize: 16, flex: 1 }}>{pr.title}</AppText>
+                    <Feather name={open ? "chevron-up" : "chevron-down"} size={18} color={colors.faint} />
                   </View>
-                  <AppText variant="h3" style={{ fontSize: 16, flex: 1 }}>{pr.title}</AppText>
-                </View>
-                <AppText variant="body" style={{ marginTop: space.sm, color: colors.muted, lineHeight: 20, textAlign: "justify" }}>
-                  {pr.desc}
-                </AppText>
-              </Glass>
-            ))}
+                  {open ? (
+                    <AppText variant="body" style={{ marginTop: space.sm, color: colors.muted, lineHeight: 20, textAlign: "justify" }}>
+                      {pr.desc}
+                    </AppText>
+                  ) : null}
+                </Glass>
+              );
+            })}
 
             <AppText variant="label" style={{ marginTop: space.sm }}>{w.facilities_lead}</AppText>
             <Glass testID="home-facilities">

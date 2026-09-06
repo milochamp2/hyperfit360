@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { View, Pressable, StyleSheet } from "react-native";
+import { View, Pressable, StyleSheet, Linking } from "react-native";
 import { KeyboardAwareScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Feather, Ionicons } from "@expo/vector-icons";
@@ -8,10 +8,12 @@ import { AppText, Header, Button, Field, Card, Rating, Loading, Tag } from "@/sr
 import { colors, space, radius, font } from "@/src/theme";
 
 const PCTS = [0, 25, 50, 75, 100];
+const WHATSAPP_GREEN = "#25D366";
 
 export default function Checkin() {
   const router = useRouter();
   const [state, setState] = useState<any>(null);
+  const [gym, setGym] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
 
@@ -30,6 +32,7 @@ export default function Checkin() {
   const load = useCallback(async () => {
     setDone(false);
     setState(await api.get("/member/checkin/current"));
+    try { setGym((await api.get("/member/gym")).gym); } catch {}
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -89,6 +92,31 @@ export default function Checkin() {
           ) : (
             <Card><AppText variant="body">Your coach will respond soon. You'll see their reply and action item here.</AppText></Card>
           )}
+
+          {/* A check-in is not a conversation. If something needs saying now -
+              a flare-up, a missed week - WhatsApp is the direct line. */}
+          <Card
+            testID="checkin-whatsapp"
+            style={{ marginTop: space.md, borderColor: WHATSAPP_GREEN + "55" }}
+            onPress={() => {
+              if (!gym?.whatsapp) return;
+              const msg = `Hi coach, about my week ${state.week} check-in - `;
+              Linking.openURL(`https://wa.me/${gym.whatsapp}?text=${encodeURIComponent(msg)}`).catch(() => {});
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <View style={{ width: 42, height: 42, borderRadius: radius.md, backgroundColor: WHATSAPP_GREEN + "22", alignItems: "center", justifyContent: "center" }}>
+                <Ionicons name="logo-whatsapp" size={21} color={WHATSAPP_GREEN} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <AppText variant="h3" style={{ fontSize: 15 }}>Chat with your coach</AppText>
+                <AppText variant="small" style={{ marginTop: 2, color: colors.subtle }}>
+                  {gym?.whatsapp ? "Message them on WhatsApp - quicker than waiting" : "WhatsApp isn't set up yet"}
+                </AppText>
+              </View>
+              <Feather name="chevron-right" size={18} color={WHATSAPP_GREEN} />
+            </View>
+          </Card>
         </KeyboardAwareScrollView>
       </View>
     );

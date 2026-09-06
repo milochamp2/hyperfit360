@@ -42,16 +42,38 @@ services:
       - key: CORS_ORIGINS
         value: "*"
 
-      # --- email: password resets, reports, parent updates ---
-      - key: EMERGENT_EMAIL_KEY
+      # --- Cloudinary: community photos and profile avatars ---
+      - key: CLOUDINARY_CLOUD_NAME
         sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+
+      # --- email over SMTP: any provider (Resend, SendGrid, Postmark, SES) ---
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        value: noreply@hyperfit.com.au
       - key: EMAIL_FROM_NAME
         value: HYPERFIT360
       - key: EMAIL_REPLY_TO
         value: admin@hyperfit.com.au
 
-      # --- AI coach, youth assessment bot, nutrition plans ---
-      - key: EMERGENT_LLM_KEY
+      # --- Claude: coach reply suggestions and draft meal plans ---
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ANTHROPIC_MODEL
+        value: claude-opus-5
+
+      # --- Google Sign-In: comma-separated OAuth client IDs (iOS, Android, Web) ---
+      - key: GOOGLE_CLIENT_IDS
         sync: false
 
       # --- Sign in with Apple: must equal the app's bundle identifier ---
@@ -66,16 +88,4 @@ services:
       - key: STRAVA_REDIRECT_URI
         sync: false
 
-      # --- WhatsApp Business (optional: same graceful fallback) ---
-      - key: WHATSAPP_PHONE_NUMBER_ID
-        sync: false
-      - key: WHATSAPP_ACCESS_TOKEN
-        sync: false
-      - key: WHATSAPP_BUSINESS_ID
-        sync: false
-      - key: WHATSAPP_VERIFY_TOKEN
-        sync: false
-      - key: WHATSAPP_APP_SECRET
-        sync: false
-      - key: WHATSAPP_FROM_DISPLAY
-        sync: false
+

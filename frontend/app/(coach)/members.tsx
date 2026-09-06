@@ -35,7 +35,7 @@ export default function Members() {
         {filtered.map((m) => (
           <Card key={m.id} testID={`member-row-${m.id}`} onPress={() => router.push(`/coach-member/${m.id}`)}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-              <Avatar name={m.name} />
+              <Avatar name={m.name} uri={m.avatar} />
               <View style={{ flex: 1 }}>
                 <AppText variant="h3" style={{ fontSize: 16 }}>{m.name}</AppText>
                 <AppText variant="small">{m.pathway} · {m.sessions_logged} sessions</AppText>

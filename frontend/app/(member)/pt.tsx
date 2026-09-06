@@ -37,8 +37,7 @@ export default function PT() {
           </Card>
         ))}
 
-        <Button title="Message your coach" icon="message-circle" onPress={() => router.push("/(member)/chat")} testID="pt-message-coach" style={{ marginTop: space.sm }} />
-        <Button title="Ask the AI assistant" variant="secondary" icon="zap" onPress={() => router.push("/(member)/assistant")} testID="pt-ask-ai" />
+        <Button title="Message your coach" icon="message-circle" onPress={() => router.push("/(member)/whatsapp")} testID="pt-message-coach" style={{ marginTop: space.sm }} />
       </ScrollView>
     </View>
   );

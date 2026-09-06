@@ -1,9 +1,12 @@
-"""Emergent-managed transactional email (Resend proxy). See RESEND_EMAIL_PLAYBOOK."""
+"""Transactional email over SMTP - password resets, reports and parent updates."""
 import os
 import re
 import ipaddress
 import logging
-import httpx
+import asyncio
+import smtplib
+from email.message import EmailMessage
+from email.utils import formataddr
 from html.parser import HTMLParser
 from urllib.parse import urlparse
 
@@ -15,13 +18,19 @@ load_dotenv(Path(__file__).parent / ".env")
 
 logger = logging.getLogger("hyperfit.email")
 
-# Emergent managed email proxy. CONSTANT — never read from env (survives deploy).
-EMAIL_BASE_URL = "https://integrations.emergentagent.com"
+# SMTP rather than a vendor SDK: every provider (Resend, SendGrid, Postmark,
+# Mailgun, AWS SES, even Gmail) speaks it, so switching provider is a config
+# change rather than a code change.
+SMTP_HOST = os.environ.get("SMTP_HOST")
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+SMTP_USER = os.environ.get("SMTP_USER")
+SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD")
+SMTP_FROM = os.environ.get("SMTP_FROM") or "noreply@hyperfit.com.au"
 # Read lazily, not with os.environ[...]: importing this module must never raise, or
 # callers that import it inside a request handler turn a missing key into an
 # unhandled 500 (which also strips CORS headers, so the browser just sees
 # "Failed to fetch" instead of a real message).
-EMAIL_KEY = os.environ.get("EMERGENT_EMAIL_KEY")
+EMAIL_KEY = SMTP_HOST and SMTP_USER and SMTP_PASSWORD
 EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "HYPERFIT360")  # this app's OWN brand (G1)
 EMAIL_REPLY_TO = os.environ.get("EMAIL_REPLY_TO")
 
@@ -112,24 +121,39 @@ async def send_email(*, to: str, subject: str, html: str, reply_to: str | None =
             return "dev-echo"
         # HTTPException, not a bare raise: callers catch it and degrade gracefully.
         raise HTTPException(status_code=503, detail="Email is not configured on this server")
-    payload = {"to": [to], "subject": subject, "html": html, "from_name": EMAIL_FROM_NAME}
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = formataddr((EMAIL_FROM_NAME, SMTP_FROM))
+    msg["To"] = to
     if reply_to or EMAIL_REPLY_TO:
-        payload["contact_email"] = reply_to or EMAIL_REPLY_TO
+        msg["Reply-To"] = reply_to or EMAIL_REPLY_TO
+    # A plain-text part first so the HTML is the alternative, which is what
+    # spam filters expect and what a text-only client will show.
+    msg.set_content(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip())
+    msg.add_alternative(html, subtype="html")
+
+    def _send():
+        # smtplib is blocking, so it runs in a worker thread rather than
+        # stalling the event loop while the provider takes its time.
+        if SMTP_PORT == 465:
+            with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=30) as smtp:
+                smtp.login(SMTP_USER, SMTP_PASSWORD)
+                smtp.send_message(msg)
+        else:
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=30) as smtp:
+                smtp.starttls()
+                smtp.login(SMTP_USER, SMTP_PASSWORD)
+                smtp.send_message(msg)
+
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.post(
-                f"{EMAIL_BASE_URL}/api/v1/email/send",
-                headers={"X-Email-Key": EMAIL_KEY},
-                json=payload,
-            )
-        resp.raise_for_status()
-        return resp.json().get("id")
-    except httpx.HTTPStatusError as e:
-        logger.error(f"Email send failed: {e.response.status_code} {e.response.text}")
+        await asyncio.to_thread(_send)
+        return msg["Message-ID"] or "sent"
+    except smtplib.SMTPAuthenticationError:
+        logger.error("SMTP rejected the credentials")
         raise HTTPException(status_code=502, detail="Failed to send email")
     except Exception as e:
-        logger.error(f"Email send error: {str(e)}")
-        raise HTTPException(status_code=500, detail="Failed to send email")
+        logger.error(f"Email send error: {e}")
+        raise HTTPException(status_code=502, detail="Failed to send email")
 
 
 def reset_code_email(first_name: str, code: str) -> str:

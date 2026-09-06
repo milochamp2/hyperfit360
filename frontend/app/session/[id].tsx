@@ -7,7 +7,6 @@ import * as Haptics from "expo-haptics";
 import { Platform } from "react-native";
 import { api } from "@/src/api";
 import { AppText, Header, Button, Loading, Card } from "@/src/ui";
-import { MyZoneMetrics, MyZoneValues, emptyMyZone, myZoneFromLog, myZonePayload } from "@/src/myzone";
 import { colors, space, radius, font } from "@/src/theme";
 
 type SetV = { load: string; reps: string; rpe: string; machine: string | null };
@@ -43,7 +42,6 @@ export default function SessionLog() {
   const [entries, setEntries] = useState<Record<string, EntryV>>({});
   const [avgBpm, setAvgBpm] = useState("");
   const [maxBpm, setMaxBpm] = useState("");
-  const [mz, setMz] = useState<MyZoneValues>(emptyMyZone());
   const [sessionNotes, setSessionNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -75,7 +73,6 @@ export default function SessionLog() {
     setEntries(init);
     setAvgBpm(d.existing_log?.avg_bpm ? String(d.existing_log.avg_bpm) : "");
     setMaxBpm(d.existing_log?.max_bpm ? String(d.existing_log.max_bpm) : "");
-    setMz(myZoneFromLog(d.existing_log));
     setSessionNotes(d.existing_log?.session_notes || "");
   }, [id, week]);
 
@@ -106,7 +103,6 @@ export default function SessionLog() {
         session_rpe: null,
         avg_bpm: avgBpm ? parseInt(avgBpm) : null,
         max_bpm: maxBpm ? parseInt(maxBpm) : null,
-        ...myZonePayload(mz),
         session_notes: sessionNotes.trim() || null,
         entries: data.session.pods.map((pod: any) => {
           const e = entries[pod.exercise_id];
@@ -254,8 +250,6 @@ export default function SessionLog() {
           );
         })}
 
-        {/* MyZone tracking */}
-        <MyZoneMetrics values={mz} onChange={setMz} testID="session-myzone" />
         <Card testID="session-notes-card">
           <AppText variant="label" style={{ marginBottom: 6 }}>Session notes</AppText>
           <TextInput

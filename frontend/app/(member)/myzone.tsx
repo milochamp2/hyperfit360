@@ -1,99 +1,176 @@
-import { View, ScrollView, Image, Pressable } from "react-native";
-import { useRouter } from "expo-router";
+import { useCallback, useState } from "react";
+import { View, ScrollView, RefreshControl, Pressable, Linking, Platform, Image } from "react-native";
+import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons, Feather } from "@expo/vector-icons";
-import { AppText, Header, Card } from "@/src/ui";
+import { api } from "@/src/api";
+import { AppText, Header, Card, Button, Loading, EmptyState } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
 const MYZONE_RED = "#E11D2A";
 const MYZONE_LOGO = require("@/assets/images/myzone.png");
 
-/**
- * MyZone has no member-facing API we can link an account to, so belt data is typed in
- * per session rather than synced. This screen exists so the MyZone row on Programs
- * leads somewhere that explains that, instead of promising a connection we can't make.
- */
-const METRICS = [
-  { key: "meps", label: "MEPs", icon: "flash", accent: MYZONE_RED,
-    desc: "MyZone Effort Points — the headline number your belt awards for time spent in each heart-rate zone." },
-  { key: "effort", label: "Effort %", icon: "ellipse", accent: "#2563EB",
-    desc: "Your average effort across the session as a percentage of your max heart rate." },
-  { key: "duration", label: "Duration", icon: "time-outline", accent: "#64748B",
-    desc: "Belt time for the session, in minutes." },
-  { key: "kcal", label: "Calories", icon: "flame", accent: "#F97316",
-    desc: "Energy burned, as MyZone calculates it from your heart rate and profile." },
-];
-
-function WhereRow({ icon, accent, title, sub, onPress, testID }: any) {
+/** MyZone reports a whole session; these are the four numbers the app tracks. */
+function SessionCard({ s }: any) {
+  const stat = (label: string, value: any, unit?: string) => (
+    <View style={{ flex: 1 }}>
+      <AppText style={{ fontFamily: font.displaySemi, fontSize: 17, color: colors.onSurface }}>
+        {value ?? "—"}<AppText style={{ fontSize: 11, color: colors.faint }}>{unit ? ` ${unit}` : ""}</AppText>
+      </AppText>
+      <AppText style={{ fontFamily: font.displaySemi, fontSize: 9, letterSpacing: 1, color: colors.faint, marginTop: 1 }}>
+        {label}
+      </AppText>
+    </View>
+  );
   return (
-    <Pressable
-      testID={testID}
-      onPress={onPress}
-      style={{ flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.panel, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: space.md }}
-    >
-      <View style={{ width: 40, height: 40, borderRadius: radius.sm, backgroundColor: accent + "22", alignItems: "center", justifyContent: "center" }}>
-        <Ionicons name={icon} size={20} color={accent} />
+    <Card testID={`mz-session-${s.id}`}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <View style={{ width: 34, height: 34, borderRadius: radius.sm, backgroundColor: MYZONE_RED + "22", alignItems: "center", justifyContent: "center" }}>
+          <Ionicons name="heart-outline" size={17} color={MYZONE_RED} />
+        </View>
+        <AppText variant="small" style={{ flex: 1, color: colors.subtle }}>
+          {s.date ? String(s.date).slice(0, 10) : "Recent session"}
+        </AppText>
       </View>
-      <View style={{ flex: 1 }}>
-        <AppText variant="h3" style={{ fontSize: 15 }}>{title}</AppText>
-        <AppText variant="small" style={{ marginTop: 2, color: colors.faint }}>{sub}</AppText>
+      <View style={{ flexDirection: "row", gap: 10, marginTop: space.md }}>
+        {stat("MEPS", s.meps)}
+        {stat("EFFORT", s.effort, "%")}
+        {stat("TIME", s.duration_min, "min")}
+        {stat("KCAL", s.calories)}
       </View>
-      <Feather name="chevron-right" size={18} color={colors.faint} />
-    </Pressable>
+    </Card>
   );
 }
 
 export default function MyZone() {
   const router = useRouter();
+  const [status, setStatus] = useState<any>(null);
+  const [data, setData] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [confirmOff, setConfirmOff] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const s = await api.get("/member/myzone/status");
+      setStatus(s);
+      if (s.connected) {
+        try { setData(await api.get("/member/myzone/sessions")); }
+        catch (e: any) { setError(e?.message || "Couldn't load your MyZone sessions."); }
+      }
+    } catch { setStatus(null); }
+  }, []);
+  useFocusEffect(useCallback(() => { load(); setConfirmOff(false); }, [load]));
+
+  const connect = async () => {
+    setBusy(true); setError(null);
+    try {
+      const { url } = await api.get("/member/myzone/authorize");
+      await Linking.openURL(url);
+    } catch (e: any) {
+      setError(e?.message || "Couldn't start the MyZone connection.");
+    } finally { setBusy(false); }
+  };
+
+  // Two taps: disconnecting throws away the link, and a mis-tap should not.
+  const disconnect = async () => {
+    if (!confirmOff) { setConfirmOff(true); return; }
+    setBusy(true); setError(null);
+    try {
+      await api.del("/member/myzone");
+      setData(null);
+      await load();
+    } catch (e: any) {
+      setError(e?.message || "Couldn't disconnect MyZone.");
+    } finally { setBusy(false); setConfirmOff(false); }
+  };
+
+  if (!status) return <Loading testID="myzone-loading" />;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="myzone-screen">
-      <Header title="MyZone" subtitle="Belt data, logged with your sessions" onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}>
-        <Card style={{ alignItems: "center", paddingVertical: space.xl, backgroundColor: "#000", borderColor: MYZONE_RED + "55" }}>
-          <Image source={MYZONE_LOGO} style={{ width: 64, height: 64 }} resizeMode="contain" />
-          <AppText variant="h3" style={{ marginTop: space.md, color: "#fff" }}>Wear the belt, log the numbers</AppText>
-          <AppText variant="body" style={{ textAlign: "center", marginTop: 6, color: colors.subtle }}>
-            MyZone doesn't hand your belt data to other apps, so there's no account to link.
-            Read the four numbers off your MyZone app after training and type them into the
-            session you just finished — they're saved with that session and feed your progress.
-          </AppText>
-        </Card>
-
-        <AppText variant="label">What to enter</AppText>
-        {METRICS.map((m) => (
-          <Card key={m.key} testID={`myzone-metric-${m.key}`}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-              <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: m.accent + "22", alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name={m.icon as any} size={16} color={m.accent} />
+      <Header title="MyZone" subtitle="Belt data in HYPERFIT360" onBack={() => router.back()} />
+      <ScrollView
+        contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}
+        refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brand}
+          onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
+      >
+        {!status.connected ? (
+          <>
+            <Card style={{ alignItems: "center", paddingVertical: space.xl, borderColor: MYZONE_RED + "55" }}>
+              <View style={{ width: 64, height: 64, borderRadius: radius.md, backgroundColor: "#000", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                <Image source={MYZONE_LOGO} style={{ width: 48, height: 48 }} resizeMode="contain" />
               </View>
-              <AppText style={{ fontFamily: font.displaySemi, fontSize: 15, color: colors.onSurface }}>{m.label}</AppText>
-            </View>
-            <AppText variant="small" style={{ marginTop: 6, color: colors.subtle, lineHeight: 19 }}>{m.desc}</AppText>
-          </Card>
-        ))}
+              <AppText variant="h3" style={{ marginTop: space.md }}>Connect MyZone</AppText>
+              <AppText variant="body" style={{ textAlign: "center", marginTop: 6, color: colors.subtle }}>
+                Link your MyZone account and your belt data flows straight in — MEPs, effort,
+                time and calories, on every session. No more typing them in.
+              </AppText>
+            </Card>
 
-        <AppText variant="label" style={{ marginTop: space.sm }}>Where to enter it</AppText>
-        <WhereRow
-          testID="myzone-go-programs" icon="grid" accent={colors.brand}
-          title="Strength sessions" sub="Open a session from Programs — MyZone sits under the pods"
-          onPress={() => router.push("/(member)/programs")}
-        />
-        <WhereRow
-          testID="myzone-go-boxing" icon="hand-left" accent="#F472B6"
-          title="Boxing" sub="The Hyper Chamber logs MyZone only — no machines to track"
-          onPress={() => router.push("/(member)/boxing")}
-        />
+            {status.configured === false ? (
+              <Card testID="myzone-unconfigured">
+                <AppText variant="small" style={{ color: colors.warning }}>
+                  MyZone isn't set up on this server yet. Let the team know and we'll switch it on.
+                </AppText>
+              </Card>
+            ) : (
+              <Button title="Connect MyZone" icon="link" onPress={connect} loading={busy} testID="myzone-connect" />
+            )}
 
-        <Card testID="myzone-tip">
-          <View style={{ flexDirection: "row", gap: 10 }}>
-            <Ionicons name="bulb-outline" size={18} color={colors.brand} />
-            <AppText variant="small" style={{ flex: 1, color: colors.subtle, lineHeight: 19 }}>
-              Chasing effort rather than MEPs? MEPs reward time in the higher zones, so a long
-              easy session and a short hard one can land in the same place. Log both and let the
-              trend tell the story.
+            <AppText variant="small" style={{ color: colors.faint, lineHeight: 18 }}>
+              We only read your sessions — nothing is ever written back to MyZone, and you can
+              disconnect at any time.
             </AppText>
-          </View>
-        </Card>
+          </>
+        ) : (
+          <>
+            <Card testID="myzone-account">
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                <View style={{ width: 44, height: 44, borderRadius: radius.sm, backgroundColor: "#000", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                  <Image source={MYZONE_LOGO} style={{ width: 34, height: 34 }} resizeMode="contain" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <AppText variant="h3" style={{ fontSize: 16 }}>{status.account_name || "MyZone"}</AppText>
+                  <AppText variant="small" style={{ color: colors.faint, marginTop: 2 }}>
+                    {data?.last_sync ? `Synced ${String(data.last_sync).slice(11, 16)}` : "Connected"}
+                  </AppText>
+                </View>
+                <Ionicons name="checkmark-circle" size={20} color={colors.success} />
+              </View>
+            </Card>
+
+            {error ? (
+              <Card testID="myzone-error">
+                <AppText variant="small" style={{ color: colors.warning }}>{error}</AppText>
+              </Card>
+            ) : null}
+
+            {data?.sessions?.length ? (
+              <>
+                <AppText variant="label">Recent sessions</AppText>
+                {data.sessions.map((s: any) => <SessionCard key={s.id} s={s} />)}
+              </>
+            ) : !error ? (
+              <EmptyState testID="myzone-empty" icon="heart" title="No sessions yet"
+                subtitle="Wear your belt for a session and pull down to refresh." />
+            ) : null}
+
+            <Pressable
+              testID="myzone-disconnect"
+              onPress={disconnect}
+              disabled={busy}
+              style={{ marginTop: space.md, alignItems: "center", padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: confirmOff ? colors.error : colors.border, opacity: busy ? 0.5 : 1 }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Feather name={confirmOff ? "alert-triangle" : "log-out"} size={15} color={confirmOff ? colors.error : colors.faint} />
+                <AppText style={{ fontFamily: font.displaySemi, fontSize: 14, color: confirmOff ? colors.error : colors.faint }}>
+                  {confirmOff ? "Tap again to disconnect" : "Disconnect MyZone"}
+                </AppText>
+              </View>
+            </Pressable>
+          </>
+        )}
       </ScrollView>
     </View>
   );

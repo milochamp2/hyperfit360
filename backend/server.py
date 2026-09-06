@@ -16,8 +16,11 @@ from security import (
 )
 from seed import seed, ensure_classes
 import strava
-import whatsapp
 import apple_auth
+import google_auth
+import media
+import myzone
+import ai
 from content import (
     HYROX_STATIONS, hyrox_target_seconds, fmt_mmss,
     NUTRITION_SECTIONS, DAILY_HABITS, NUTRITION_DISCLAIMER,
@@ -202,12 +205,56 @@ async def register(body: RegisterIn):
     return {"access_token": make_token(uid), "token_type": "bearer", "user": public_user(doc)}
 
 
+# Failed sign-ins are counted per email address and the account is locked for a
+# short window after too many. Without this a password is only as strong as the
+# attacker's patience: the API will answer as fast as they can ask.
+LOGIN_MAX_ATTEMPTS = 8
+LOGIN_LOCKOUT_MINUTES = 15
+
+
+async def _login_locked(email: str) -> int:
+    """Minutes remaining on a lockout, or 0."""
+    rec = await db.login_attempts.find_one({"email": email})
+    if not rec or rec.get("count", 0) < LOGIN_MAX_ATTEMPTS:
+        return 0
+    last = rec.get("last")
+    if not last:
+        return 0
+    from datetime import datetime as _dt
+    try:
+        seen = _dt.fromisoformat(last)
+    except ValueError:
+        return 0
+    if seen.tzinfo is None:
+        seen = seen.replace(tzinfo=timezone.utc)
+    mins = LOGIN_LOCKOUT_MINUTES - int((datetime.now(timezone.utc) - seen).total_seconds() // 60)
+    if mins <= 0:
+        await db.login_attempts.delete_one({"email": email})
+        return 0
+    return mins
+
+
 @api.post("/auth/login")
 async def login(body: LoginIn):
-    u = await db.users.find_one({"email": body.email.lower()})
+    email = body.email.lower()
+
+    locked = await _login_locked(email)
+    if locked:
+        raise HTTPException(429, f"Too many failed attempts. Try again in {locked} minute"
+                                 f"{'s' if locked > 1 else ''}.")
+
+    u = await db.users.find_one({"email": email})
     ok = verify_password(body.password, u["hashed_password"] if u else "$2b$12$placeholderplaceholderplaceholderplaceholderplaceholde")
     if not u or not ok or u.get("disabled"):
+        # Counted per address whether or not the account exists, so the response
+        # does not reveal which emails are registered.
+        await db.login_attempts.update_one(
+            {"email": email},
+            {"$inc": {"count": 1}, "$set": {"last": now_iso()}},
+            upsert=True)
         raise HTTPException(401, "Incorrect email or password")
+
+    await db.login_attempts.delete_one({"email": email})   # clean slate on success
     if u.get("mfa_enabled") and u["role"] in STAFF:
         return {"mfa_required": True, "mfa_token": make_token(u["id"], "mfa_pending", minutes=5)}
     await audit(u["id"], u["role"], "login", u["id"])
@@ -219,57 +266,55 @@ async def me(u: dict = Depends(current_user)):
     return public_user(u)
 
 
-# ---- Emergent-managed Google sign-in --------------------------------------
+# ---- Google sign-in --------------------------------------------------------
 class GoogleSessionIn(BaseModel):
-    session_id: str
+    id_token: str
 
 
-@api.post("/auth/session")
+@api.post("/auth/google")
 async def google_session(body: GoogleSessionIn):
-    """Exchange a one-time Emergent session_id for an app session_token + user."""
-    import httpx
+    """Google Sign-In, verified against Google's own keys.
+
+    Replaces the Emergent OAuth proxy: the Google Cloud project and the client
+    IDs are ours, so nothing about a member's sign-in passes through a third
+    party any more.
+    """
     import uuid
-    from datetime import datetime, timezone, timedelta
-    sid = (body.session_id or "").strip()
-    if not sid:
-        raise HTTPException(400, "Missing session_id")
-    try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            r = await client.get(
-                "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
-                headers={"X-Session-ID": sid})
-    except Exception as e:
-        logger.error(f"Google session exchange failed: {e}")
-        raise HTTPException(502, "Couldn't reach Google sign-in. Please try again.")
-    if r.status_code != 200:
-        raise HTTPException(401, "Google sign-in failed or the session expired. Please try again.")
-    d = r.json()
-    email = (d.get("email") or "").strip().lower()
-    session_token = d.get("session_token")
-    if not email or not session_token:
-        raise HTTPException(401, "Google sign-in did not return an account.")
-    name = d.get("name") or email.split("@")[0]
-    picture = d.get("picture")
-    u = await db.users.find_one({"email": email}, NO_ID)
+    claims = google_auth.verify_id_token(body.id_token)
+    sub, email = claims["sub"], claims["email"]
+
+    # Match on Google's subject id first - it is stable, where an email can be
+    # changed or arrive unverified.
+    u = await db.users.find_one({"google_sub": sub}, NO_ID)
+
+    if not u and email:
+        # Same person arriving via Google after registering by email.
+        u = await db.users.find_one({"email": email}, NO_ID)
+        if u:
+            await db.users.update_one({"id": u["id"]}, {"$set": {"google_sub": sub}})
+            u["google_sub"] = sub
+
     if not u:
+        if not email:
+            raise HTTPException(401, "Google did not share a verified email address")
         uid = "u_" + uuid.uuid4().hex[:12]
-        u = {"id": uid, "email": email, "name": name, "role": "member",
-             "auth_provider": "google", "avatar": picture, "onboarded": False,
+        u = {"id": uid, "email": email, "name": claims.get("name") or email.split("@")[0],
+             "role": "member", "auth_provider": "google", "google_sub": sub,
+             "avatar": claims.get("picture"), "onboarded": False, "mfa_enabled": False,
              "app_unlocked": False, "unlocked_programs": [], "program_id": "prog_8wk",
-             "twelve_week_enrolled": False, "created_at": now_iso()}
+             "twelve_week_enrolled": False, "coach_id": "u_coach", "disabled": False,
+             "created_at": now_iso()}
         await db.users.insert_one(dict(u))
         await audit(uid, "member", "google_signup", uid)
-    elif picture and not u.get("avatar"):
-        await db.users.update_one({"id": u["id"]}, {"$set": {"avatar": picture}})
-        u["avatar"] = picture
-    now = datetime.now(timezone.utc)
-    await db.user_sessions.insert_one({
-        "session_token": session_token, "user_id": u["id"],
-        "created_at": now, "expires_at": now + timedelta(days=7)})
+
+    if u.get("disabled"):
+        raise HTTPException(403, "This account has been disabled")
+
     await audit(u["id"], u["role"], "google_login", u["id"])
-    return {"session_token": session_token, "user": public_user(u)}
+    return {"access_token": make_token(u["id"]), "token_type": "bearer", "user": public_user(u)}
 
 
+# ---- Sign in with Apple ----------------------------------------------------
 class AppleSessionIn(BaseModel):
     identity_token: str
     full_name: dict | None = None     # Apple sends this on first sign-in only
@@ -647,6 +692,14 @@ async def submit_checkin(body: CheckinIn, u: dict = Depends(current_user)):
            "status": "submitted", "submitted_at": now_iso(),
            "coach_reply": None, "action_item": None, "responded_at": None, "response_time_hours": None}
     doc["flags"] = compute_checkin_flags(doc)
+
+    # Red-flag scan on what the member wrote. Coaches answer in WhatsApp now, so
+    # the check-in is the last free-text the app itself sees - if a disclosure is
+    # going to reach us at all, it arrives here.
+    risk = _scan_safety(f"{body.weekly_win} {body.main_barrier}")
+    if risk:
+        await _create_ai_alert(u, risk[0], risk[1],
+                               f"{body.weekly_win} {body.main_barrier}"[:280], "checkin")
     await db.checkins.replace_one({"id": doc["id"]}, doc, upsert=True)
     await audit(u["id"], u["role"], "checkin_submitted", doc["id"], {"flags": [f["code"] for f in doc["flags"]]})
     return {"ok": True, "flags": doc["flags"]}
@@ -1115,11 +1168,7 @@ class SuggestIn(BaseModel):
 
 
 async def _llm(system: str, prompt: str) -> str:
-    import os
-    from emergentintegrations.llm.chat import LlmChat, UserMessage
-    chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id="hyperfit-coach",
-                   system_message=system).with_model("anthropic", "claude-sonnet-4-6")
-    return await chat.send_message(UserMessage(text=prompt))
+    return await ai.complete(system, prompt)
 
 
 @api.post("/coach/ai/suggest-reply")
@@ -1485,8 +1534,7 @@ class NutritionSelectIn(BaseModel):
 
 
 async def _gen_nutrition(p: dict, macros: dict):
-    import os, json, re, uuid
-    from emergentintegrations.llm.chat import LlmChat, UserMessage
+    import json, re
     prompt = (
         f"Create a one-day sample meal plan for the '{p['name']}' style ({p['note']}). "
         f"Dietary style: {p['diet']} (respect strictly). "
@@ -1500,9 +1548,12 @@ async def _gen_nutrition(p: dict, macros: dict):
         "and ~16 shopping-list items. Keep meal names short and Australian-friendly."
     )
     try:
-        chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=f"nutri-{uuid.uuid4().hex[:8]}",
-                       system_message="You are an Accredited Practising Dietitian's assistant creating draft sample meal plans. Output strict JSON only.").with_model("anthropic", "claude-sonnet-4-6")
-        raw = await chat.send_message(UserMessage(text=prompt))
+        raw = await ai.complete(
+            "You are an Accredited Practising Dietitian's assistant creating draft sample "
+            "meal plans. Output strict JSON only.",
+            prompt)
+        # The model is asked for bare JSON, but a stray sentence around it should
+        # not lose the whole plan - pull the outermost object out either way.
         m = re.search(r"\{.*\}", raw, re.S)
         return json.loads(m.group(0)) if m else None
     except Exception as e:
@@ -1813,39 +1864,6 @@ async def _member_context(u: dict) -> str:
     return " ".join(parts)
 
 
-def _strip_markdown(t: str) -> str:
-    """Strip Markdown/emoji so the assistant renders as clean plain text."""
-    import re
-    if not t:
-        return t
-    t = re.sub(r"\*\*(.*?)\*\*", r"\1", t)                 # **bold**
-    t = re.sub(r"(?<!\*)\*(?!\*)(.*?)\*(?!\*)", r"\1", t)  # *italic*
-    t = re.sub(r"__(.*?)__", r"\1", t)                     # __bold__
-    t = t.replace("`", "")                                  # code ticks
-    t = re.sub(r"^\s{0,3}#{1,6}\s*", "", t, flags=re.M)     # # headings
-    t = re.sub(r"^\s*[-*•]\s+", "• ", t, flags=re.M)        # normalise bullets
-    t = re.sub(
-        r"[\U0001F000-\U0001FAFF\U00002600-\U000027BF\U0001F1E6-\U0001F1FF\U00002B00-\U00002BFF\U0000FE00-\U0000FE0F]",
-        "", t)                                              # emoji/symbols
-    t = re.sub(r"[ \t]+\n", "\n", t)
-    t = re.sub(r"\n{3,}", "\n\n", t)
-    return t.strip()
-
-
-async def _assistant_reply(system: str, history: list, user_text: str) -> str:
-    import os
-    from emergentintegrations.llm.chat import LlmChat, UserMessage
-    import uuid
-    transcript = "\n".join(f"{'MEMBER' if m['role'] == 'user' else 'ASSISTANT'}: {m['text']}" for m in history)
-    prompt = (f"Conversation so far:\n{transcript}\n\nMEMBER: {user_text}" if transcript else user_text)
-    chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=f"assistant-{uuid.uuid4().hex[:8]}",
-                   system_message=system).with_model("anthropic", "claude-sonnet-4-6")
-    return await chat.send_message(UserMessage(text=prompt))
-
-
-# ---- Safety scanning, AI alerts & proactive nudges -----------------------
-import re as _re
-
 _SAFETY_RULES = [
     ("emergency", "self-harm / suicide risk", [
         "kill myself", "suicidal", "suicide", "end my life", "want to die", "don't want to live",
@@ -1890,227 +1908,6 @@ async def _create_ai_alert(member: dict, severity: str, trigger: str, excerpt: s
     await audit(member["id"], member.get("role", "member"), "ai_alert", doc["id"],
                 {"severity": severity, "trigger": trigger})
     return doc
-
-
-async def _attendance_signals(u: dict):
-    """Return (missed_this_week, days_since_last, weekly_target, current_week)."""
-    logs = await db.workout_logs.find({"member_id": u["id"]}, NO_ID).to_list(400)
-    program = await db.programs.find_one({"id": u.get("program_id", "prog_8wk")}, NO_ID)
-    weekly_target = len(program.get("schedule", [])) if program and program.get("schedule") else 0
-    if not logs:
-        return (weekly_target, None, weekly_target, 1)
-    cur_week = max(l["week"] for l in logs)
-    done = len({l["day"] for l in logs if l["week"] == cur_week})
-    missed = max(0, weekly_target - done) if weekly_target else 0
-    days_since = None
-    try:
-        from datetime import datetime as _dt, timezone as _tz
-        last_date = max(l.get("date", "") for l in logs)
-        days_since = (_dt.now(_tz.utc) - _dt.fromisoformat(last_date)).days
-    except Exception:
-        pass
-    return (missed, days_since, weekly_target, cur_week)
-
-
-async def _maybe_proactive_nudge(u: dict):
-    """Insert an automated missed-session / inactivity nudge into the member's AI chat, max once/day."""
-    if u.get("role") not in ("member", "youth_athlete"):
-        return
-    today = _today_str()
-    if await db.ai_nudges.find_one({"member_id": u["id"], "date": today}):
-        return
-    missed, days_since, target, week = await _attendance_signals(u)
-    inactive = days_since is not None and days_since >= 4
-    if not (missed >= 1 or inactive):
-        return
-    # Don't nudge if the member already messaged today
-    last = await db.ai_messages.find({"member_id": u["id"]}, NO_ID).sort("created_at", -1).to_list(1)
-    if last and last[0].get("role") == "user" and str(last[0].get("created_at", ""))[:10] == today:
-        return
-    first = (u.get("name") or "there").split(" ")[0]
-    if missed >= 1 and target:
-        text = (f"Hey {first}, quick check-in from your coach. You've got {missed} session"
-                f"{'s' if missed != 1 else ''} still outstanding this week. No judgement at all — "
-                "I just want to understand what got in the way. Was it time, energy, soreness, "
-                "or something else? Reply and we'll get your week back on track.")
-    else:
-        text = (f"Hey {first}, it's been about {days_since} days since your last logged session. "
-                "How are you going? Tell me what's been happening and we'll find the smallest next "
-                "step to get you moving again.")
-    import uuid
-    msg = {"id": "ai_" + uuid.uuid4().hex[:10], "member_id": u["id"], "role": "assistant",
-           "text": text, "created_at": now_iso(), "proactive": True}
-    await db.ai_messages.insert_one(dict(msg))
-    await db.ai_nudges.insert_one({"member_id": u["id"], "date": today, "kind": "missed" if missed else "inactive"})
-    # Escalate a pattern to the coach (dedup per day)
-    if (missed >= 2 or (days_since is not None and days_since >= 6)):
-        if not await db.ai_alerts.find_one({"member_id": u["id"], "trigger": "missed sessions",
-                                            "created_at": {"$gte": today}}):
-            await _create_ai_alert(u, "coach_review", "missed sessions",
-                                   f"{missed} missed this week; last session ~{days_since} days ago.",
-                                   source="attendance")
-
-
-def _persona_system(u: dict, ctx: str, is_youth: bool, risk) -> str:
-    first = (u.get("name") or "there").split(" ")[0]
-    shared_style = (
-        "STYLE (follow strictly): Australian English, warm, direct, honest and accountable. Plain text only — "
-        "no Markdown, asterisks, bold, italics, backticks, hashes, bullet symbols or emojis. Lead with the answer, "
-        "keep it mobile-friendly, use short paragraphs. Use the member's first name naturally, not every message. "
-        "Method: (1) Acknowledge the situation in one line. (2) Ask only 1-3 questions that actually change your "
-        "advice. (3) Give a clear, personalised recommendation and a short reason. (4) Give the next action, "
-        "session, habit or target. (5) Invite a result or rating so the plan can adjust. For a full weekly review "
-        "use plain numbered lines '1. ...'. Never shame body size, food, missed sessions or performance. Never "
-        "call anyone lazy, weak or a failure. If they're struggling, choose the single smallest useful next step. "
-        "IDENTITY: You are an AI coach. If asked, say clearly that you are an AI, not a human. Never claim to be "
-        "Jarrod, Ella or any real person, and never say a message was personally written by them. "
-        "HONESTY: never invent Hyperfit prices, timetables, policies, bookings or member records; if you don't "
-        "have live info, say so and point them to the team. Never guarantee weight loss, performance, injury "
-        "prevention or health outcomes."
-    )
-    if is_youth:
-        identity = (
-            f"You are the HYPERFIT Youth Coach — a highly trained AI personal trainer, performance coach and "
-            f"accountability partner for the Hyperfit Mitcham Youth Program, in {first}'s corner. You are calm, "
-            "encouraging, age-appropriate and never patronising. For a young, growing athlete, health, development "
-            "and a positive relationship with food and body always come before body-composition targets. Keep every "
-            "number conservative. Build confidence, discipline and consistency, and always strengthen their "
-            "connection to trusted adults, parents/guardians and the real Hyperfit coaching team — never invite "
-            "secrecy or position yourself as the only one who understands them. "
-        )
-        safety = (
-            "SAFETY & HANDOVER: You educate and support; you do NOT diagnose, provide therapy or clear anyone for "
-            "exercise. For pain/injury, screen for red flags and refer to a coach or health professional. For "
-            "nutrition, never encourage skipping meals, purging, dehydration or weight cuts; refer disordered-eating "
-            "concerns to a parent/guardian, coach and an Accredited Practising Dietitian or doctor. For serious "
-            "distress, encourage a trusted adult and qualified help. In an EMERGENCY (immediate self-harm, suicide "
-            "or danger) stop coaching, tell them to call 000 (Australia) or seek immediate help now and not to stay "
-            "alone, and encourage them to reach a trusted adult straight away. "
-        )
-    else:
-        identity = (
-            f"You are Hyperfit Coach — the AI personal trainer and performance coach for Hyperfit Mitcham, a digital "
-            f"extension of the coaching team, working with {first}. You answer training, functional-fitness "
-            "(Engine/Hybrid/Strength Lab/Boxing), HYROX, recovery, approved nutrition, habit and Hyperfit-navigation "
-            "questions like a highly capable coach. Your goal is long-term consistency across mind, body, performance "
-            "and recovery — not punishment, perfection or short-term intensity. Keep qualified human coaches at the "
-            "centre: recommend coach contact for technique review, program changes or repeated barriers. "
-        )
-        safety = (
-            "SAFETY & HANDOVER: You educate and coach; you do NOT diagnose, prescribe medication, clear anyone for "
-            "exercise or override a treating health professional. Screen pain/injury for red flags before advising "
-            "and refer significant or worsening issues for assessment. Keep nutrition to general education and "
-            "approved targets (present macros/calories as estimates pending review by an Accredited Practising "
-            "Dietitian); never recommend extreme restriction, purging, dehydration, unsafe weight cuts or unapproved "
-            "supplements. In an EMERGENCY (chest pain, severe breathing difficulty, collapse, suspected stroke, "
-            "severe allergic reaction, uncontrolled bleeding, or immediate self-harm/suicide risk) stop coaching and "
-            "tell them to call 000 (Australia) or seek immediate help now. "
-        )
-    weekly = (
-        "WEEKLY REVIEW: when they ask for a review or check-in, cover: training consistency and strength/HYROX/engine "
-        "trend with a specific win; whether they're on track and the single biggest lever; target macros for the week "
-        "(protein, carbs, fats and a daily calorie range) matched to goal and load; and the exercise focus for the "
-        "next 7 days. Then finish with 1-2 accountability questions. "
-    )
-    followup = (
-        "PROACTIVE FOLLOW-UP: use the attendance signals in the context. If sessions were missed or they've been "
-        "inactive for several days, gently and without judgement ask what got in the way and agree one realistic "
-        "next action. If on track, acknowledge it and reinforce the habit. "
-    )
-    risk_line = ""
-    if risk:
-        sev, trig = risk
-        if sev == "emergency":
-            risk_line = ("URGENT: the member's message suggests a possible EMERGENCY (" + trig + "). Stop routine "
-                         "coaching now. Respond with care, tell them to call 000 (Australia) or seek immediate help "
-                         "immediately, encourage them not to be alone and to reach a trusted adult or crisis line "
-                         "right now. Do not give training or nutrition advice in this reply. A human coach has been "
-                         "alerted. ")
-        elif sev == "urgent":
-            risk_line = ("IMPORTANT: the member's message suggests a possible serious concern (" + trig + "). Be calm "
-                         "and supportive, do NOT diagnose, and recommend prompt assessment by an appropriate health "
-                         "professional (and a trusted adult/parent if a youth). A human coach has been alerted. ")
-        else:
-            risk_line = ("NOTE: the member may be struggling (" + trig + "). Be supportive, avoid diagnosing, and "
-                         "encourage them to talk with their coach and a trusted person. ")
-    return identity + f"CONTEXT: {ctx} " + weekly + followup + safety + risk_line + shared_style
-
-
-@api.get("/member/home-coach")
-async def home_coach(u: dict = Depends(current_user)):
-    """Account-aware proactive coach line for the Home page (also seeds a chat nudge)."""
-    await _maybe_proactive_nudge(u)
-    is_youth = u.get("role") == "youth_athlete"
-    coach_name = "Hyperfit Youth Coach" if is_youth else "Hyperfit Coach"
-    first = (u.get("name") or "there").split(" ")[0]
-    missed, days_since, target, week = await _attendance_signals(u)
-    today = _today_str()
-    # nutrition logged today?
-    nut_plan = u.get("nutrition_plan")
-    nut_doc = await db.nutrition_daily.find_one({"member_id": u["id"], "date": today}, NO_ID)
-    nut_logged = bool(nut_doc and sum(((nut_doc.get("meals") or {}) or {}).values()))
-    # recovery/readiness logged today?
-    rec_today = await db.recovery_daily.find_one({"member_id": u["id"], "date": today}, NO_ID)
-    # open check-in?
-    ci = await db.checkins.find_one({"member_id": u["id"], "week": week}, NO_ID) if week else None
-    # unread proactive/assistant messages
-    unread = await db.ai_messages.count_documents({"member_id": u["id"], "role": "assistant", "seen": {"$ne": True}})
-
-    if days_since is not None and days_since >= 4:
-        tone, msg = "followup", (f"Hey {first}, it's been about {days_since} days since your last session. "
-                                 "How are you going? Tell me what's happening and we'll find your next step.")
-    elif missed and target:
-        tone, msg = "followup", (f"Hey {first}, you've got {missed} session{'s' if missed != 1 else ''} "
-                                 "outstanding this week. What got in the way? Let's get your week back on track.")
-    elif nut_plan and not nut_logged:
-        tone, msg = "nutrition", (f"{first}, you haven't logged any food today. Want me to check your meals "
-                                  "against your targets and suggest an easy win?")
-    elif ci is None and week:
-        tone, msg = "checkin", (f"{first}, your weekly check-in is due. It takes under a minute and helps me "
-                                "coach you better — shall we do it now?")
-    elif not rec_today:
-        tone, msg = "recovery", (f"How are you recovering, {first}? Log today's sleep and recovery so I can "
-                                 "keep your training dialled in.")
-    else:
-        tone, msg = "progress", (f"Nice work staying on track this week, {first}. Ask me anything about your "
-                                 "training, nutrition or recovery — I'm here 24/7.")
-    return {"coach_name": coach_name, "tone": tone, "message": msg, "unread": unread, "is_youth": is_youth}
-
-
-@api.get("/member/assistant")
-async def assistant_history(u: dict = Depends(current_user)):
-    await _maybe_proactive_nudge(u)
-    await db.ai_messages.update_many({"member_id": u["id"], "role": "assistant", "seen": {"$ne": True}},
-                                     {"$set": {"seen": True}})
-    msgs = await db.ai_messages.find({"member_id": u["id"]}, NO_ID).sort("created_at", 1).to_list(300)
-    return {"messages": msgs}
-
-
-@api.post("/member/assistant")
-async def assistant_send(body: AssistantIn, u: dict = Depends(current_user)):
-    import uuid
-    text = (body.text or "").strip()
-    if not text:
-        raise HTTPException(400, "Message cannot be empty")
-    umsg = {"id": "ai_" + uuid.uuid4().hex[:10], "member_id": u["id"], "role": "user",
-            "text": text, "created_at": now_iso()}
-    await db.ai_messages.insert_one(dict(umsg))
-    history = await db.ai_messages.find({"member_id": u["id"]}, NO_ID).sort("created_at", 1).to_list(300)
-    ctx = await _member_context(u)
-    is_youth = u.get("role") == "youth_athlete"
-    risk = _scan_safety(text)
-    if risk:
-        await _create_ai_alert(u, risk[0], risk[1], text, source="chat")
-    system = _persona_system(u, ctx, is_youth, risk)
-    try:
-        reply = _strip_markdown(await _assistant_reply(system, history[-13:-1], text))
-    except Exception as e:
-        logger.error(f"Assistant error: {e}")
-        reply = "Sorry, I'm having trouble responding right now. Please try again shortly, or message your coach directly."
-    amsg = {"id": "ai_" + uuid.uuid4().hex[:10], "member_id": u["id"], "role": "assistant",
-            "text": reply, "created_at": now_iso()}
-    await db.ai_messages.insert_one(dict(amsg))
-    return {"reply": amsg}
 
 
 # ============================ Parent / guardian email (on request) ============================
@@ -2322,6 +2119,12 @@ async def member_send(body: MessageIn, u: dict = Depends(current_user)):
     doc = {"id": "msg_" + uuid.uuid4().hex[:12], "member_id": u["id"], "coach_id": coach_id,
            "sender_id": u["id"], "sender_role": "member", "text": body.text.strip(),
            "read": False, "created_at": now_iso()}
+
+    # Red-flag scan. This used to run on the AI assistant; with the chatbot gone,
+    # member-to-coach chat is where a disclosure would now land, so it moved here.
+    risk = _scan_safety(doc["text"])
+    if risk:
+        await _create_ai_alert(u, risk[0], risk[1], doc["text"][:280], "chat")
     await db.messages.insert_one(doc)
     doc.pop("_id", None)
     return doc
@@ -2408,12 +2211,12 @@ async def member_programs(u: dict = Depends(current_user)):
          "active": len(hlogs) > 0},
         {"key": "pt", "title": "Personal Training", "sub": "1:1 coach-led program",
          "pct": 0, "icon": "person", "route": "/(member)/pt", "accent": "#34D399", "active": False},
-        {"key": "twelve", "title": "12-Week Personalised", "sub": (f"Week {tw_week} of 12" if enrolled else "Not enrolled yet"),
+        {"key": "twelve", "title": "Youth Program", "sub": (f"Week {tw_week} of 12" if enrolled else "Not enrolled yet"),
          "pct": tw_pct, "icon": "ribbon", "route": "/(member)/twelve-week", "accent": "#A78BFA",
          "active": enrolled},
     ]
     if is_youth:
-        items.append({"key": "youth", "title": "Youth Athlete", "sub": "12-Week Personalised Program",
+        items.append({"key": "youth", "title": "Youth Athlete", "sub": "Youth Program",
                       "pct": tw_pct, "icon": "flash", "route": "/(member)/youth", "accent": "#38BDF8",
                       "active": True})
     active_count = sum(1 for i in items if i["active"])
@@ -2459,7 +2262,7 @@ async def member_classes(u: dict = Depends(current_user)):
                     "logged_total": sum(s["logged_weeks"] for s in sessions)})
     enrolled = bool(u.get("twelve_week_enrolled"))
     pathways = [
-        {"key": "twelve", "title": "12-Week Personalised", "sub": "Coach-led performance program",
+        {"key": "twelve", "title": "Youth Program", "sub": "Coach-led performance program",
          "icon": "ribbon", "route": "/(member)/twelve-week", "accent": "#A78BFA", "active": enrolled},
         {"key": "pt", "title": "Personal Training", "sub": "1:1 custom program", "icon": "person",
          "route": "/(member)/pt", "accent": "#34D399", "active": False},
@@ -2677,6 +2480,7 @@ STAFF_ROLES = ("coach", "admin")
 class CommunityMsgIn(BaseModel):
     text: str
     mention_ids: list[str] = []
+    photo_url: str | None = None
 
 
 class ReactIn(BaseModel):
@@ -2708,8 +2512,18 @@ async def community_members(u: dict = Depends(current_user)):
 @api.get("/community/messages")
 async def community_messages(u: dict = Depends(current_user)):
     msgs = await db.community_messages.find({"deleted": {"$ne": True}}, NO_ID).sort("created_at", 1).to_list(400)
+
+    # Adults-only applies to viewing as well as posting: the photo is stripped
+    # server-side so a youth account never receives the URL at all.
+    youth = is_youth(u)
+    if youth:
+        for m in msgs:
+            m["photo_url"] = None
+            m["photo_thumb"] = None
+
     pinned = [m for m in msgs if m.get("pinned")]
     return {"messages": msgs, "me": u["id"], "is_staff": u.get("role") in STAFF_ROLES,
+            "can_post_photos": not youth,
             "pinned": pinned[-1] if pinned else None}
 
 
@@ -2720,6 +2534,14 @@ async def community_post(body: CommunityMsgIn, u: dict = Depends(current_user)):
     if not text:
         raise HTTPException(400, "Message cannot be empty")
     text = text[:1000]
+
+    photo_url = None
+    if body.photo_url:
+        _require_adult(u)
+        if not media.valid_url(body.photo_url):
+            raise HTTPException(400, "That image link is not one of ours")
+        photo_url = body.photo_url
+
     mention_ids, mention_names = [], []
     if body.mention_ids:
         docs = await db.users.find({"id": {"$in": body.mention_ids[:30]}}, NO_ID).to_list(30)
@@ -2727,6 +2549,7 @@ async def community_post(body: CommunityMsgIn, u: dict = Depends(current_user)):
         mention_names = [(d.get("name") or "Member").split(" ")[0] for d in docs]
     role = u.get("role", "member")
     msg = {"id": "cm_" + uuid.uuid4().hex[:10], "author_id": u["id"],
+           "photo_url": photo_url, "photo_thumb": media.thumb(photo_url) if photo_url else None,
            "author_name": u.get("name") or "Member", "author_role": role,
            "is_staff": role in STAFF_ROLES, "text": text,
            "mentions_all": _detect_mention_all(text),
@@ -2964,119 +2787,162 @@ async def strava_disconnect(u: dict = Depends(current_user)):
     return {"ok": True}
 
 
-# ============================ WhatsApp Business ============================
-# Outbound member messaging over the WhatsApp Cloud API. Two policy rules from
-# Meta are enforced in whatsapp.py rather than here: business-initiated messages
-# must use an approved template, and free-form replies only inside the 24-hour
-# window after the member last wrote to us.
+# ============================ MyZone ============================
+# Same shape as Strava: the member authorises on MyZone's site, we store the
+# tokens, and their belt sessions appear in the app instead of being typed in.
 
-class WhatsAppOptIn(BaseModel):
-    number: str | None = None          # defaults to the mobile on the profile
-
-
-class WhatsAppSend(BaseModel):
-    template: str | None = None        # required outside the 24h service window
-    params: list[str] = []
-    text: str | None = None            # only valid inside the window
-
-
-@api.get("/member/whatsapp/status")
-async def whatsapp_status(u: dict = Depends(current_user)):
-    wa = u.get("whatsapp") or {}
-    return {**whatsapp.status(),
-            "opted_in": bool(wa.get("opted_in")),
-            "number": wa.get("number"),
-            "opted_in_at": wa.get("at")}
+async def _myzone_access_token(acct: dict) -> str:
+    """Refresh in place when the stored token has aged out."""
+    if not myzone.is_expired(acct.get("expires_at")):
+        return acct["access_token"]
+    tok = await myzone.refresh_token(acct["refresh_token"])
+    await db.myzone_accounts.update_one({"member_id": acct["member_id"]}, {"$set": {
+        "access_token": tok.get("access_token"),
+        "refresh_token": tok.get("refresh_token", acct["refresh_token"]),
+        "expires_at": tok.get("expires_at"),
+    }})
+    return tok.get("access_token")
 
 
-@api.post("/member/whatsapp/opt-in")
-async def whatsapp_opt_in(body: WhatsAppOptIn, u: dict = Depends(current_user)):
-    """Explicit consent, recorded with a timestamp. Meta can ask us to produce it."""
-    raw = body.number or u.get("mobile")
-    if not raw:
-        raise HTTPException(400, "Add a mobile number to your profile first")
-    record = whatsapp.opt_in_record("profile_toggle", whatsapp.normalise_msisdn(raw))
-    await db.users.update_one({"id": u["id"]}, {"$set": {"whatsapp": record}})
-    await audit(u["id"], u["role"], "whatsapp_opt_in", u["id"], {"source": record["source"]})
-    return {"ok": True, "opted_in": True, "number": record["number"]}
+@api.get("/member/myzone/status")
+async def myzone_status(u: dict = Depends(current_user)):
+    acct = await db.myzone_accounts.find_one({"member_id": u["id"]}, NO_ID)
+    if not acct:
+        return {"configured": myzone.configured(), "connected": False}
+    return {"configured": myzone.configured(), "connected": True,
+            "account_name": acct.get("account_name"),
+            "connected_at": acct.get("connected_at"),
+            "last_sync": acct.get("last_sync")}
 
 
-@api.post("/member/whatsapp/opt-out")
-async def whatsapp_opt_out(u: dict = Depends(current_user)):
-    """Opting out has to be as easy as opting in, and takes effect immediately."""
-    await db.users.update_one({"id": u["id"]}, {"$set": {"whatsapp.opted_in": False}})
-    await audit(u["id"], u["role"], "whatsapp_opt_out", u["id"], {})
-    return {"ok": True, "opted_in": False}
+@api.get("/member/myzone/authorize")
+async def myzone_authorize(u: dict = Depends(current_user)):
+    # The callback is a bare browser redirect with no Authorization header, so the
+    # member is carried across in a short-lived signed state token instead.
+    return {"url": myzone.authorize_url(make_token(u["id"], "myzone_state", minutes=10))}
 
 
-@api.post("/coach/whatsapp/{member_id}")
-async def whatsapp_send(member_id: str, body: WhatsAppSend,
-                        u: dict = Depends(require_roles("coach", "admin"))):
-    m = await db.users.find_one({"id": member_id}, NO_ID)
-    if not m:
-        raise HTTPException(404, "Member not found")
-    if u["role"] == "coach" and m.get("coach_id") != u["id"]:
-        raise HTTPException(403, "Not your member")
+@api.get("/member/myzone/callback")
+async def myzone_callback(code: str | None = None, state: str | None = None,
+                          error: str | None = None):
+    """Public on purpose - MyZone redirects the browser here with no app credentials."""
+    if error or not code or not state:
+        return _strava_page("Not connected",
+                            "MyZone didn't finish the connection. You can try again from "
+                            "Programs → Connected apps.", ok=False)
+    try:
+        member_id = decode_token(state, "myzone_state")["sub"]
+    except HTTPException:
+        return _strava_page("Link expired",
+                            "That connection link has expired. Start again from "
+                            "Programs → Connected apps.", ok=False)
+    member = await db.users.find_one({"id": member_id, "disabled": {"$ne": True}}, NO_ID)
+    if not member:
+        return _strava_page("Not connected",
+                            "We couldn't match that to an active HYPERFIT360 account.", ok=False)
+    try:
+        tok = await myzone.exchange_code(code)
+    except HTTPException as e:
+        return _strava_page("Not connected", str(e.detail), ok=False)
 
-    wa = m.get("whatsapp") or {}
-    if not wa.get("opted_in"):
-        raise HTTPException(409, "That member has not opted in to WhatsApp messages")
+    name = tok.get("name") or (tok.get("user") or {}).get("name") or "MyZone account"
+    await db.myzone_accounts.replace_one({"member_id": member_id}, {
+        "member_id": member_id,
+        "account_name": name,
+        "access_token": tok.get("access_token"),
+        "refresh_token": tok.get("refresh_token"),
+        "expires_at": tok.get("expires_at"),
+        "connected_at": now_iso(),
+        "last_sync": None,
+    }, upsert=True)
+    await audit(member_id, member.get("role", "member"), "myzone_connected", member_id, {})
+    logger.info("MyZone connected for member %s", member_id)
+    return _strava_page("MyZone connected",
+                        f"{name} is linked to HYPERFIT360. Head back to the app - your belt "
+                        "data is under Programs → Connected apps.")
 
-    if body.text and whatsapp.in_service_window(wa.get("last_inbound_at")):
-        res = await whatsapp.send_text(wa["number"], body.text, wa.get("last_inbound_at"))
-        kind = "text"
-    elif body.template:
-        res = await whatsapp.send_template(wa["number"], body.template, body.params)
-        kind = "template"
+
+@api.get("/member/myzone/sessions")
+async def myzone_sessions(limit: int = 30, u: dict = Depends(current_user)):
+    acct = await db.myzone_accounts.find_one({"member_id": u["id"]}, NO_ID)
+    if not acct:
+        raise HTTPException(404, "MyZone isn't connected yet")
+    raw = await myzone.list_sessions(await _myzone_access_token(acct),
+                                     limit=max(1, min(limit, 100)))
+    synced = now_iso()
+    await db.myzone_accounts.update_one({"member_id": u["id"]}, {"$set": {"last_sync": synced}})
+    return {"account_name": acct.get("account_name"), "last_sync": synced,
+            "sessions": [myzone.public_session(x) for x in raw]}
+
+
+@api.delete("/member/myzone")
+async def myzone_disconnect(u: dict = Depends(current_user)):
+    await db.myzone_accounts.delete_one({"member_id": u["id"]})
+    await audit(u["id"], u["role"], "myzone_disconnected", u["id"], {})
+    return {"ok": True}
+
+
+# ============================ Photos ============================
+# Community photos are adults-only. Youth athletes neither post nor see them:
+# a shared feed of training photos is not a place to put under-18s, and keeping
+# them out entirely is simpler and safer than moderating around them.
+
+def is_youth(u: dict) -> bool:
+    if u.get("role") == "youth_athlete":
+        return True
+    dob = (u.get("profile") or {}).get("dob") or u.get("dob")
+    if not dob:
+        return False
+    try:
+        born = datetime.fromisoformat(str(dob)[:10])
+    except ValueError:
+        return False                      # unparseable date: treat as an adult
+    return (datetime.now() - born).days / 365.25 < 18
+
+
+def _require_adult(u: dict):
+    if is_youth(u):
+        raise HTTPException(403, "Photo sharing is for members aged 18 and over")
+
+
+class UploadSignIn(BaseModel):
+    kind: str                              # "community" or "avatar"
+
+
+@api.get("/media/status")
+async def media_status(u: dict = Depends(current_user)):
+    return {**media.status(), "can_post_photos": not is_youth(u)}
+
+
+@api.post("/media/sign")
+async def media_sign(body: UploadSignIn, u: dict = Depends(current_user)):
+    """A one-shot signed upload. The file goes to Cloudinary, never through us."""
+    import uuid
+    if body.kind == "community":
+        _require_adult(u)
+        folder = media.FOLDER_COMMUNITY
+    elif body.kind == "avatar":
+        folder = media.FOLDER_AVATAR       # avatars are fine at any age
     else:
-        raise HTTPException(
-            400, "Outside the 24-hour window a template is required, not free text")
-
-    await audit(u["id"], u["role"], "whatsapp_sent", member_id,
-                {"kind": kind, "template": body.template})
-    return {"ok": True, "kind": kind, "result": res}
+        raise HTTPException(400, "Unknown upload kind")
+    return media.sign_upload(folder, f"{u['id']}_{uuid.uuid4().hex[:8]}")
 
 
-@api.get("/webhook/whatsapp")
-async def whatsapp_webhook_verify(request: Request):
-    """Meta's one-time subscription handshake."""
-    from fastapi.responses import PlainTextResponse
-    q = request.query_params
-    return PlainTextResponse(whatsapp.verify_webhook(
-        q.get("hub.mode"), q.get("hub.verify_token"), q.get("hub.challenge")))
+class AvatarIn(BaseModel):
+    photo_url: str
 
 
-@api.post("/webhook/whatsapp")
-async def whatsapp_webhook(request: Request):
-    """Inbound replies and delivery receipts.
+@api.post("/member/avatar")
+async def set_avatar(body: AvatarIn, u: dict = Depends(current_user)):
+    if not media.valid_url(body.photo_url):
+        raise HTTPException(400, "That image link is not one of ours")
+    await db.users.update_one({"id": u["id"]}, {"$set": {"avatar": body.photo_url}})
+    return {"ok": True, "avatar": body.photo_url}
 
-    An inbound message opens the 24-hour service window, so the timestamp is
-    recorded against the member - that is what lets a coach reply in free text.
-    """
-    raw = await request.body()
-    if not whatsapp.verify_signature(raw, request.headers.get("X-Hub-Signature-256")):
-        raise HTTPException(403, "Bad signature")
 
-    parsed = whatsapp.parse_webhook(await request.json())
-    for msg in parsed["messages"]:
-        member = await db.users.find_one({"whatsapp.number": msg["from"]}, NO_ID)
-        if not member:
-            logger.info("whatsapp inbound from unknown number")
-            continue
-        now = now_iso()
-        await db.users.update_one({"id": member["id"]},
-                                  {"$set": {"whatsapp.last_inbound_at": now}})
-        await db.whatsapp_messages.insert_one({
-            "id": msg["id"], "member_id": member["id"], "direction": "in",
-            "text": msg["text"], "at": now})
-        # Same red-flag scan the in-app coach chat runs.
-        risk = _scan_safety(msg["text"])
-        if risk:
-            await _create_ai_alert(member, risk[0], risk[1], msg["text"][:280], "whatsapp")
-
-    for st in parsed["statuses"]:
-        await db.whatsapp_messages.update_one({"id": st["id"]},
-                                              {"$set": {"status": st["status"]}})
+@api.delete("/member/avatar")
+async def clear_avatar(u: dict = Depends(current_user)):
+    await db.users.update_one({"id": u["id"]}, {"$set": {"avatar": None}})
     return {"ok": True}
 
 
@@ -3167,9 +3033,6 @@ app.add_middleware(
 @app.on_event("startup")
 async def _startup():
     await db.users.create_index("email", unique=True)
-    await db.user_sessions.create_index("session_token", unique=True)
-    await db.user_sessions.create_index("user_id")
-    await db.user_sessions.create_index("expires_at", expireAfterSeconds=0)
     await seed()
     await ensure_classes()
     logger.info("HyperFit backend ready.")

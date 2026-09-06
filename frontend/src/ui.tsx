@@ -299,11 +299,23 @@ export function Field({ label, error, style, ...rest }: any) {
 }
 
 // ---------------- Avatar ----------------
-export function Avatar({ name, size = 40 }: any) {
+export function Avatar({ name, size = 40, uri }: any) {
   const initials = (name || "?").split(" ").map((s: string) => s[0]).slice(0, 2).join("").toUpperCase();
+  const frame = {
+    width: size, height: size, borderRadius: size / 2,
+    backgroundColor: colors.brandDim, alignItems: "center" as const,
+    justifyContent: "center" as const, overflow: "hidden" as const,
+    borderWidth: 1, borderColor: colors.brandSecondary,
+  };
+  // Initials remain the fallback: a member with no photo, or one whose image
+  // fails to load, still gets a filled circle rather than an empty hole.
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.brandSecondary }}>
-      <Text style={{ fontFamily: font.displaySemi, fontSize: size * 0.38, color: colors.brand }}>{initials}</Text>
+    <View style={frame}>
+      {uri ? (
+        <Image source={{ uri }} style={{ width: size, height: size }} resizeMode="cover" />
+      ) : (
+        <Text style={{ fontFamily: font.displaySemi, fontSize: size * 0.38, color: colors.brand }}>{initials}</Text>
+      )}
     </View>
   );
 }
@@ -358,7 +370,7 @@ const styles = StyleSheet.create({
     borderRadius: GLASS_RADIUS,
     // panel2 rather than panel, at a lower alpha: a lighter, more transparent
     // frost. The edge is lifted to match, or it disappears against the fill.
-    padding: space.xl, backgroundColor: "rgba(26,33,41,0.42)",
+    padding: space.xl, backgroundColor: "rgba(26,33,41,0.10)",
   },
   btn: {
     height: 52, borderRadius: radius.md, alignItems: "center", justifyContent: "center",

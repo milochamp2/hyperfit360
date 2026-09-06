@@ -13,7 +13,7 @@ import pytest
 import requests
 
 BASE = os.environ.get("EXPO_PUBLIC_BACKEND_URL",
-                     "https://member-check-in-9.preview.emergentagent.com").rstrip("/")
+                     "http://127.0.0.1:8001").rstrip("/")
 API = f"{BASE}/api"
 
 MEMBER = ("testmember@hyperfit.com.au", "Test1234#")

@@ -39,7 +39,6 @@ export default function MemberLayout() {
       <Tabs.Screen name="health" options={{ title: "Health", tabBarIcon: ({ color, size }) => <Ionicons name="heart" size={size} color={color} /> }} />
       <Tabs.Screen name="profile" options={{ title: "Profile", tabBarIcon: ({ color, size }) => <Ionicons name="person" size={size} color={color} /> }} />
 
-      <Tabs.Screen name="assistant" options={{ href: null }} />
       <Tabs.Screen name="strength" options={{ href: null }} />
       <Tabs.Screen name="boxing" options={{ href: null }} />
       <Tabs.Screen name="health-tracking" options={{ href: null }} />

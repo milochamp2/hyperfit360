@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { View, ScrollView, LayoutAnimation, Platform, UIManager, TextInput } from "react-native";
+import { View, ScrollView, LayoutAnimation, Platform, UIManager, TextInput, Pressable, ActivityIndicator } from "react-native";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import { useAuth } from "@/src/auth";
 import { api } from "@/src/api";
 import { AppText, Header, Card, Button, Avatar } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
+import { pickAndUpload } from "@/src/upload";
 
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -44,6 +45,33 @@ function Line({ label, value }: any) {
 export default function Profile() {
   const { user, logout, refresh } = useAuth();
   const [open, setOpen] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+
+  const changePhoto = async () => {
+    setPhotoError(null);
+    try {
+      const url = await pickAndUpload("avatar");
+      if (!url) return;                       // they backed out of the picker
+      setPhotoBusy(true);
+      await api.post("/member/avatar", { photo_url: url });
+      await refresh();          // re-read the account rather than guessing its new shape
+    } catch (e: any) {
+      setPhotoError(e?.message || "Couldn't update your photo.");
+    } finally { setPhotoBusy(false); }
+  };
+
+  const removePhoto = async () => {
+    setPhotoError(null);
+    setPhotoBusy(true);
+    try {
+      await api.del("/member/avatar");
+      await refresh();
+    } catch (e: any) {
+      setPhotoError(e?.message || "Couldn't remove your photo.");
+    } finally { setPhotoBusy(false); }
+  };
+
   const [delConfirm, setDelConfirm] = useState("");
   const [delPassword, setDelPassword] = useState("");
   const [delError, setDelError] = useState<string | null>(null);
@@ -97,12 +125,46 @@ export default function Profile() {
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}>
         <Card>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-            <Avatar name={user?.name} size={60} />
+            {/* The photo is the tap target - a separate "edit" link would be a
+                second thing to find for something the avatar already implies. */}
+            {/* The wrapper is deliberately larger than the avatar so the badge sits
+                INSIDE its bounds. Hanging it off the edge with negative offsets
+                works on web but is clipped on Android, where a child outside its
+                parent is not drawn. */}
+            <Pressable
+              onPress={changePhoto}
+              disabled={photoBusy}
+              testID="profile-avatar-edit"
+              hitSlop={6}
+              style={{ width: 68, height: 68, alignItems: "flex-start", justifyContent: "flex-start" }}
+            >
+              <Avatar name={user?.name} uri={user?.avatar} size={60} />
+              <View style={{ position: "absolute", right: 0, bottom: 0, width: 24, height: 24, borderRadius: 12, backgroundColor: colors.brand, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: colors.surface }}>
+                {photoBusy
+                  ? <ActivityIndicator size="small" color={colors.onBrand} />
+                  : <Feather name="camera" size={11} color={colors.onBrand} />}
+              </View>
+            </Pressable>
             <View style={{ flex: 1 }}>
               <AppText variant="h2">{user?.name}</AppText>
               <AppText variant="small">{isYouth ? "Youth Athlete" : "Member"} · HYPERFIT360</AppText>
+              <Pressable onPress={changePhoto} disabled={photoBusy} testID="profile-photo-link">
+                <AppText variant="small" style={{ color: colors.brand, marginTop: 4, fontFamily: font.displaySemi }}>
+                  {photoBusy ? "Uploading…" : user?.avatar ? "Change photo" : "Add a photo"}
+                </AppText>
+              </Pressable>
+              {user?.avatar && !photoBusy ? (
+                <Pressable onPress={removePhoto} testID="profile-photo-remove">
+                  <AppText variant="small" style={{ color: colors.faint, marginTop: 2 }}>Remove</AppText>
+                </Pressable>
+              ) : null}
             </View>
           </View>
+          {photoError ? (
+            <AppText testID="profile-photo-error" variant="small" style={{ color: colors.error, marginTop: space.sm }}>
+              {photoError}
+            </AppText>
+          ) : null}
         </Card>
 
         <Row icon="person-outline" title="Personal Information" subtitle="Contact & emergency details" open={open === "personal"} onPress={() => expand("personal")} testID="profile-personal">
@@ -139,10 +201,6 @@ export default function Profile() {
           <AppText variant="body">Notification preferences are managed by the club for now. More controls coming soon.</AppText>
         </Row>
 
-        <Row icon="watch-outline" title="Connected Apps" subtitle="Wearables & future integrations" open={open === "apps"} onPress={() => expand("apps")} testID="profile-apps">
-          <AppText variant="body">Wearable and watch integrations are coming soon — your runs can then sync automatically.</AppText>
-        </Row>
-
         <Row icon="shield-checkmark-outline" title="Privacy & Consent" subtitle="Data access & sharing" open={open === "privacy"} onPress={() => expand("privacy")} testID="profile-privacy">
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Feather name="check-circle" size={15} color={colors.success} /><AppText variant="body" style={{ color: colors.onSurface }}>Waiver & AU privacy accepted</AppText></View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Feather name="check-circle" size={15} color={colors.success} /><AppText variant="body" style={{ color: colors.onSurface }}>Data sharing with coach: on</AppText></View>
@@ -158,7 +216,7 @@ export default function Profile() {
         ) : null}
 
         <Row icon="help-circle-outline" title="Help & Support" subtitle="FAQs and contact" open={open === "help"} onPress={() => expand("help")} testID="profile-help">
-          <AppText variant="body">Questions about your program? Message your coach from the Home screen, or ask the H360 AI assistant anytime.</AppText>
+          <AppText variant="body">Questions about your program? Message your coach on WhatsApp, or send a check-in from your program screen.</AppText>
         </Row>
 
         <Row icon="information-circle-outline" title="About HYPERFIT360" subtitle="Version & legal" open={open === "about"} onPress={() => expand("about")} testID="profile-about">

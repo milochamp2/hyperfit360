@@ -42,7 +42,7 @@ export default function CoachChat() {
         ) : data.threads.map((t: any) => (
           <Card key={t.member.id} testID={`thread-${t.member.id}`} onPress={() => router.push(`/coach-chat/${t.member.id}`)}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <Avatar name={t.member.name} size={46} />
+              <Avatar name={t.member.name} uri={t.member.avatar} size={46} />
               <View style={{ flex: 1 }}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                   <AppText variant="h3" style={{ fontSize: 16 }}>{t.member.name}</AppText>

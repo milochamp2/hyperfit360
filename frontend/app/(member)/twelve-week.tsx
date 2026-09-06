@@ -82,7 +82,7 @@ export default function TwelveWeek() {
   if (!data.enrolled) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.surface }} testID="twelveweek-screen">
-        <Header title="12-Week Personalised" subtitle="Coach-led performance program" onBack={() => router.back()} />
+        <Header title="Youth Program" subtitle="Coach-led performance program" onBack={() => router.back()} />
         <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
           <Card style={{ alignItems: "center", paddingVertical: space.xxl }}>
             <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
@@ -101,7 +101,7 @@ export default function TwelveWeek() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="twelveweek-screen">
-      <Header title="12-Week Personalised" subtitle="Coach-led performance program" onBack={() => router.back()} />
+      <Header title="Youth Program" subtitle="Coach-led performance program" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}>
         {/* Current phase banner */}
         <Card style={{ borderColor: colors.info }} testID="twelveweek-phase">
@@ -179,10 +179,10 @@ export default function TwelveWeek() {
           );
         })}
 
-        <Card testID="tw-assistant" onPress={() => router.push("/(member)/assistant")} style={{ borderColor: colors.brand, marginTop: space.sm }}>
+        <Card testID="tw-checkin" onPress={() => router.push("/(member)/checkin")} style={{ borderColor: colors.brand, marginTop: space.sm }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             <View style={{ width: 46, height: 46, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
-              <Ionicons name="sparkles" size={22} color={colors.brand} />
+              <Ionicons name="clipboard-outline" size={22} color={colors.brand} />
             </View>
             <View style={{ flex: 1 }}>
               <AppText variant="h3" style={{ fontSize: 16 }}>Coach Check-Ins</AppText>

@@ -1,20 +1,25 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
 import { Platform } from "react-native";
 import * as WebBrowser from "expo-web-browser";
-import * as Linking from "expo-linking";
+import * as Google from "expo-auth-session/providers/google";
 import { storage } from "@/src/utils/storage";
 import { api, TOKEN_KEY } from "@/src/api";
 
 WebBrowser.maybeCompleteAuthSession();
 
-// Emergent Google auth is single-use per session_id; dedupe across re-mounts / listeners.
-const processedSessionIds = new Set<string>();
+// Google's client ids are per platform and come from the build environment.
+// Read once at module scope: the value cannot change between renders, which is
+// what makes the guarded hook call below safe.
+const GOOGLE_CLIENT_IDS = {
+  clientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+  iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
+  androidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID,
+};
+const GOOGLE_CONFIGURED = Object.values(GOOGLE_CLIENT_IDS).some(Boolean);
 
-function extractSessionId(url: string | null | undefined): string | null {
-  if (!url) return null;
-  const m = url.match(/[?#&]session_id=([^&#]+)/);
-  return m ? decodeURIComponent(m[1]) : null;
-}
+// Google issues its own client id per platform; all three are valid audiences
+// and the server accepts any of them.
+WebBrowser.maybeCompleteAuthSession();
 
 export type User = {
   id: string;
@@ -49,13 +54,22 @@ export const useAuth = () => useContext(AuthContext);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const capturedUrl = useRef<string | null>(null);
+  // Google returns an ID token straight to the app; the server verifies its
+  // signature against Google's keys before trusting a word of it.
+  // The hook throws outright when no client id is set, which would take the whole
+  // AuthProvider - and so the entire app - down with it. Skipping it is safe
+  // here because GOOGLE_CONFIGURED is fixed at build time, so hook order never
+  // varies between renders.
+  const google = GOOGLE_CONFIGURED
+    ? // eslint-disable-next-line react-hooks/rules-of-hooks
+      Google.useIdTokenAuthRequest(GOOGLE_CLIENT_IDS as any)
+    : [null, null, null];
+  const googleResponse: any = google[1];
+  const promptGoogle: any = google[2];
 
-  const exchangeSession = useCallback(async (sessionId: string) => {
-    if (!sessionId || processedSessionIds.has(sessionId)) return;
-    processedSessionIds.add(sessionId);
-    const res = await api.post("/auth/session", { session_id: sessionId });
-    await storage.secureSet(TOKEN_KEY, res.session_token);
+  const signInWithIdToken = useCallback(async (idToken: string) => {
+    const res = await api.post("/auth/google", { id_token: idToken });
+    await storage.secureSet(TOKEN_KEY, res.access_token);
     setUser(res.user);
   }, []);
 
@@ -81,48 +95,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })();
   }, [loadMe]);
 
-  // Handle the Google auth redirect (cold start + hot deep links + web URL).
+  // expo-auth-session hands the result back here rather than through a URL.
   useEffect(() => {
-    if (Platform.OS === "web") {
-      const sid = extractSessionId(`${window.location.hash}&${window.location.search}`);
-      if (sid) {
-        exchangeSession(sid).finally(() => {
-          try {
-            window.history.replaceState(window.history.state, "", window.location.pathname);
-          } catch {}
-        });
-      }
-      return;
+    const token = (googleResponse as any)?.params?.id_token;
+    if (googleResponse?.type === "success" && token) {
+      signInWithIdToken(token).catch(() => {});
     }
-    Linking.getInitialURL().then((u) => {
-      const s = extractSessionId(u);
-      if (s) exchangeSession(s).catch(() => {});
-    });
-    const sub = Linking.addEventListener("url", ({ url }) => {
-      capturedUrl.current = url;
-      const s = extractSessionId(url);
-      if (s) exchangeSession(s).catch(() => {});
-    });
-    return () => sub.remove();
-  }, [exchangeSession]);
+  }, [googleResponse, signInWithIdToken]);
 
   const loginWithGoogle = useCallback(async () => {
-    const isWeb = Platform.OS === "web";
-    const redirectUrl = isWeb ? window.location.origin + "/" : Linking.createURL("");
-    const authUrl = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
-    if (isWeb) {
-      window.location.href = authUrl;
+    if (!GOOGLE_CONFIGURED || !promptGoogle) {
+      throw new Error("Google sign-in isn't set up yet. Use your email and password.");
+    }
+    const res = await promptGoogle();
+    if (res?.type === "success") {
+      const token = (res as any).params?.id_token;
+      if (!token) throw new Error("Google did not return a sign-in token.");
+      await signInWithIdToken(token);
       return;
     }
-    capturedUrl.current = null;
-    const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUrl);
-    let url: string | null = result.type === "success" ? result.url : null;
-    if (!url) url = capturedUrl.current;
-    if (!url) url = await Linking.getInitialURL();
-    const sid = extractSessionId(url);
-    if (!sid) throw new Error("Google sign-in was cancelled. Please try again.");
-    await exchangeSession(sid);
-  }, [exchangeSession]);
+    // Dismissing the sheet is a normal outcome, not a failure to report.
+    if (res?.type === "error") throw new Error("Google sign-in failed. Please try again.");
+  }, [promptGoogle, signInWithIdToken]);
 
   // Apple verifies on-device and hands back an identity token; the server checks
   // its signature against Apple's keys before trusting anything inside it.

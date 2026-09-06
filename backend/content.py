@@ -279,6 +279,9 @@ GYM_INFO = {
     "phone": "+61421327425",
     "phone_display": "0421 327 425",
     "email": "admin@hyperfit.com.au",
+    # The gym WhatsApp members message their coach on. E.164, no spaces or +.
+    "whatsapp": "61409732117",
+    "whatsapp_display": "0409 732 117",
     "hours": [
         {"label": "Gym · ground floor", "value": "Open 24/7", "always": True},
         {"label": "Boxing · The Hyper Chamber", "value": "5:00am – 9:00pm"},

@@ -42,7 +42,7 @@ export default function Youth() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="youth-screen">
-      <Header title="Youth Athlete" subtitle="12-Week Personalised Program" onBack={() => router.back()} />
+      <Header title="Youth Athlete" subtitle="Youth Program" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}>
         <Card style={{ borderColor: colors.brand }}>
           <AppText variant="label">Current focus</AppText>
@@ -77,18 +77,6 @@ export default function Youth() {
           />
         </Card>
 
-        <Card testID="youth-assistant" onPress={() => router.push("/(member)/assistant")} style={{ borderColor: colors.brand }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <View style={{ width: 46, height: 46, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
-              <Ionicons name="sparkles" size={22} color={colors.brand} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <AppText variant="h3" style={{ fontSize: 16 }}>Coach Check-Ins</AppText>
-              <AppText variant="small">Get a progress report + target macros & training focus</AppText>
-            </View>
-            <Feather name="chevron-right" size={20} color={colors.faint} />
-          </View>
-        </Card>
 
         <Card>
           <AppText variant="label">Coach / guardian update</AppText>

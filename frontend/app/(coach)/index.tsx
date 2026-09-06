@@ -89,7 +89,7 @@ export default function Queue() {
           data.items.map((it: any) => (
             <Card key={it.member.id} testID={`queue-item-${it.member.id}`} onPress={() => router.push(`/coach-member/${it.member.id}`)} style={{ borderLeftWidth: 3, borderLeftColor: it.severity === "high" ? colors.error : it.severity === "medium" ? colors.warning : colors.info }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-                <Avatar name={it.member.name} />
+                <Avatar name={it.member.name} uri={it.member.avatar} />
                 <View style={{ flex: 1 }}>
                   <AppText variant="h3" style={{ fontSize: 16 }}>{it.member.name}</AppText>
                   <AppText variant="small">{it.week ? `Week ${it.week} check-in` : "Awaiting check-in"}</AppText>
