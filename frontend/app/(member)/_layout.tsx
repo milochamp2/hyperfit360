@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "@/src/api";
+import { useTabBarStyle } from "@/src/ui";
 import { colors, font } from "@/src/theme";
 
 export default function MemberLayout() {
   const [unread, setUnread] = useState(0);
+  const tabBarStyle = useTabBarStyle();
 
   useEffect(() => {
     let alive = true;
@@ -21,14 +23,7 @@ export default function MemberLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.brand,
         tabBarInactiveTintColor: colors.faint,
-        tabBarStyle: {
-          backgroundColor: colors.panel,
-          borderTopColor: colors.border,
-          borderTopWidth: 1,
-          height: 84,
-          paddingTop: 8,
-          paddingBottom: 28,
-        },
+        tabBarStyle,
         tabBarLabelStyle: { fontFamily: font.displayMed, fontSize: 10, letterSpacing: 0.2 },
         tabBarBadgeStyle: { backgroundColor: colors.error, fontSize: 10, minWidth: 16, height: 16, lineHeight: 13 },
       }}
@@ -54,7 +49,6 @@ export default function MemberLayout() {
       <Tabs.Screen name="recovery" options={{ href: null }} />
       <Tabs.Screen name="partners" options={{ href: null }} />
       <Tabs.Screen name="checkin" options={{ href: null }} />
-      <Tabs.Screen name="chat" options={{ href: null }} />
       <Tabs.Screen name="strava" options={{ href: null }} />
       <Tabs.Screen name="myzone" options={{ href: null }} />
       <Tabs.Screen name="whatsapp" options={{ href: null }} />

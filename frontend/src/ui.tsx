@@ -34,6 +34,33 @@ export function AppText({
   return <Text style={[TEXT_STYLES[variant], style]} {...rest}>{children}</Text>;
 }
 
+// ---------------- Tab bar ----------------
+/**
+ * Tab bar sizing that survives leaving a phone.
+ *
+ * The height and bottom padding used to be hard-coded at 84/28 for an iPhone
+ * home indicator. Anywhere without one - web, Android with gesture nav off -
+ * that 28px of padding pushes the labels past the bar's own height and they
+ * get clipped. Reading the real inset makes the bar exactly as tall as the
+ * device needs.
+ *
+ * Call from inside a component: it depends on the safe-area context.
+ */
+export function useTabBarStyle() {
+  const insets = useSafeAreaInsets();
+  return {
+    backgroundColor: colors.panel,
+    borderTopColor: colors.border,
+    borderTopWidth: 1,
+    height: TAB_BAR_CONTENT + Math.max(insets.bottom, TAB_BAR_MIN_PAD),
+    paddingTop: 8,
+    paddingBottom: Math.max(insets.bottom, TAB_BAR_MIN_PAD),
+  };
+}
+
+const TAB_BAR_CONTENT = 52;   // icon + label
+const TAB_BAR_MIN_PAD = 10;   // breathing room where there is no inset to respect
+
 // ---------------- Screen ----------------
 export function Screen({ children, style, edges = ["top"], testID }: any) {
   return (

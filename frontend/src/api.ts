@@ -50,6 +50,14 @@ export const api = {
     });
     return handle(res);
   },
+  async patch(path: string, body?: any) {
+    const res = await fetch(`${BASE}${path}`, {
+      method: "PATCH",
+      headers: await authHeaders(),
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return handle(res);
+  },
   async put(path: string, body?: any) {
     const res = await fetch(`${BASE}${path}`, {
       method: "PUT",

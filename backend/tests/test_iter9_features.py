@@ -203,14 +203,18 @@ class TestCommunityEvents:
         assert r.status_code == 403, f"expected 403 got {r.status_code} {r.text}"
 
     def test_admin_can_post(self, admin):
+        # Relative, not a fixed day: members are only shown upcoming events, so a
+        # hard-coded date silently turns this into a test of the past-event filter.
+        from datetime import date, timedelta
+        when = (date.today() + timedelta(days=30)).isoformat()
         r = requests.post(f"{API}/community/events", headers=admin["h"],
                           json={"title": "TEST_iter9 Community Meetup",
-                                "date": "2026-02-10",
+                                "date": when,
                                 "body": "TEST_iter9 details"}, timeout=30)
         assert r.status_code == 200, r.text
         ev = r.json()["event"]
         assert ev["title"] == "TEST_iter9 Community Meetup"
-        assert ev["date"] == "2026-02-10"
+        assert ev["date"] == when
         TestCommunityEvents._created_id = ev["id"]
 
     def test_event_visible_to_member(self, member):

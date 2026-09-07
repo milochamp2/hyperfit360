@@ -317,16 +317,6 @@ async def seed():
          "active": True, "used_by": [], "created_by": "u_admin", "created_at": now_iso()},
     ])
 
-    # Demo coach<->member chat thread (Ella <-> Sam)
-    await db.messages.insert_many([
-        {"id": "msg_1", "member_id": "u_member", "coach_id": "u_coach", "sender_id": "u_coach",
-         "sender_role": "coach", "text": "Great squat PB this week Sam \U0001F4AA keep it up!",
-         "read": True, "created_at": iso_days_ago(2)},
-        {"id": "msg_2", "member_id": "u_member", "coach_id": "u_coach", "sender_id": "u_member",
-         "sender_role": "member", "text": "Thanks Ella! Feeling strong. Ready for the HYROX block.",
-         "read": True, "created_at": iso_days_ago(2)},
-    ])
-
     await db.meta.update_one({"_id": "seed"}, {"$set": {"version": SEED_VERSION, "at": now_iso()}}, upsert=True)
 
 

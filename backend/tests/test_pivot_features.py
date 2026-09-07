@@ -1,4 +1,8 @@
-"""Backend tests for the progress-tracking pivot: access codes, HYROX, nutrition, chat, onboarding, admin programs, retention regression."""
+"""Backend tests for the progress-tracking pivot: access codes, HYROX, nutrition, onboarding, admin programs, retention regression.
+
+Chat was removed when coach messaging moved to WhatsApp; test_events.py asserts
+those endpoints stay gone.
+"""
 import uuid
 import pytest
 import requests
@@ -190,49 +194,6 @@ class TestNutrition:
 
 
 # ---------- Chat ----------
-class TestChat:
-    def test_member_chat_thread_shape(self, api, s, member_auth):
-        r = s.get(f"{api}/member/chat", headers=member_auth["headers"])
-        assert r.status_code == 200
-        j = r.json()
-        assert "coach" in j and "messages" in j and j["me"] == member_auth["user"]["id"]
-        assert isinstance(j["messages"], list)
-
-    def test_member_sends_and_coach_sees_thread_with_unread(self, api, s, member_auth, coach_auth):
-        txt = f"TEST_MEMBER_{uuid.uuid4().hex[:6]}"
-        r = s.post(f"{api}/member/chat", headers=member_auth["headers"], json={"text": txt})
-        assert r.status_code == 200 and r.json()["text"] == txt
-
-        threads = s.get(f"{api}/coach/chat/threads", headers=coach_auth["headers"]).json()["threads"]
-        sam = next(t for t in threads if t["member"]["id"] == member_auth["user"]["id"])
-        assert sam["last"]["text"] == txt
-        assert sam["unread"] >= 1
-
-        # Coach opens thread -> messages contain txt, unread marked read
-        thr = s.get(f"{api}/coach/chat/{member_auth['user']['id']}", headers=coach_auth["headers"]).json()
-        assert any(m["text"] == txt for m in thr["messages"])
-
-        # After open, unread should be 0 in threads list
-        threads2 = s.get(f"{api}/coach/chat/threads", headers=coach_auth["headers"]).json()["threads"]
-        sam2 = next(t for t in threads2 if t["member"]["id"] == member_auth["user"]["id"])
-        assert sam2["unread"] == 0
-
-    def test_coach_sends_message(self, api, s, member_auth, coach_auth):
-        txt = f"TEST_COACH_{uuid.uuid4().hex[:6]}"
-        r = s.post(f"{api}/coach/chat/{member_auth['user']['id']}", headers=coach_auth["headers"], json={"text": txt})
-        assert r.status_code == 200
-
-    def test_coach_403_on_non_athlete(self, api, s, coach_auth, admin_auth):
-        # admin is not Ella's athlete
-        r = s.get(f"{api}/coach/chat/{admin_auth['user']['id']}", headers=coach_auth["headers"])
-        assert r.status_code in (403, 404)
-
-    def test_empty_message_rejected(self, api, s, member_auth):
-        r = s.post(f"{api}/member/chat", headers=member_auth["headers"], json={"text": "   "})
-        assert r.status_code == 400
-
-
-# ---------- Onboarding (pathway removed) ----------
 class TestOnboardingNoPathway:
     def _new_member(self, s, api):
         email = f"TEST_{uuid.uuid4().hex[:8]}@example.com"

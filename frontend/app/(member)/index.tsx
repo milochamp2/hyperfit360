@@ -24,6 +24,28 @@ function greeting() {
 }
 const DATE_FMT = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 
+/** Coaches enter an ISO day; members should read a real date. */
+function prettyDate(iso?: string) {
+  if (!iso) return "Date to be confirmed";
+  const d = new Date(`${iso}T00:00:00`);
+  if (isNaN(d.getTime())) return iso;          // free text from an older event
+  return d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+}
+
+/** "Today" and "Tomorrow" are what people actually act on. */
+function whenLabel(iso?: string) {
+  if (!iso) return null;
+  const d = new Date(`${iso}T00:00:00`);
+  if (isNaN(d.getTime())) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const days = Math.round((d.getTime() - today.getTime()) / 86400000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  if (days > 1 && days < 7) return `In ${days} days`;
+  return null;
+}
+
 export default function Home() {
   const { user } = useAuth();
   const router = useRouter();
@@ -124,31 +146,89 @@ export default function Home() {
           <AppText variant="small">{DATE_FMT}</AppText>
         </View>
 
-        {/* Community updates — the top box: unread mentions and the next event,
-            both of which live in Community, which is where this opens. */}
-        {(events.length || unread > 0) ? (
-          <Glass testID="home-events" onPress={() => router.push("/(member)/community")}>
+        {/* Unread mentions lead to Community; events do not, so they are
+            separate rows rather than one line that had to serve both. */}
+        {unread > 0 ? (
+          <Glass testID="home-mentions" onPress={() => router.push("/(member)/community")}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
               <View style={{ width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name="megaphone-outline" size={21} color={colors.brand} />
+                <Ionicons name="chatbubbles-outline" size={21} color={colors.brand} />
               </View>
               <View style={{ flex: 1 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <AppText variant="h3" style={{ fontSize: 15 }}>Community updates</AppText>
-                  {unread > 0 ? (
-                    <View style={{ backgroundColor: colors.error, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 1 }}>
-                      <AppText style={{ color: "#fff", fontFamily: font.displaySemi, fontSize: 11 }}>{unread}</AppText>
-                    </View>
-                  ) : null}
+                  <AppText variant="h3" style={{ fontSize: 15 }}>Community</AppText>
+                  <View style={{ backgroundColor: colors.error, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 1 }}>
+                    <AppText style={{ color: "#fff", fontFamily: font.displaySemi, fontSize: 11 }}>{unread}</AppText>
+                  </View>
                 </View>
                 <AppText variant="small" style={{ marginTop: 2, color: colors.subtle }} numberOfLines={1}>
-                  {unread > 0
-                    ? `${unread} new mention${unread > 1 ? "s" : ""}${events.length ? ` · ${events[0].title}` : ""}`
-                    : `${events[0].date ? `${events[0].date} · ` : ""}${events[0].title}`}
+                  {unread} new mention{unread > 1 ? "s" : ""}
                 </AppText>
               </View>
               <Feather name="chevron-right" size={18} color={colors.brand} />
             </View>
+          </Glass>
+        ) : null}
+
+        {/* Upcoming events, posted by the coaches from their Events tab. The
+            server already drops anything in the past and sorts soonest first,
+            so this renders the list as given. */}
+        {events.length ? (
+          <Glass testID="home-events">
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <View style={{ width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
+                <Ionicons name="calendar" size={21} color={colors.brand} />
+              </View>
+              <AppText variant="h3" style={{ flex: 1, fontSize: 15 }}>Upcoming events</AppText>
+            </View>
+
+            {events.slice(0, 4).map((ev: any, i: number) => {
+              const soon = whenLabel(ev.date);
+              return (
+                <View
+                  key={ev.id}
+                  testID={`home-event-${ev.id}`}
+                  style={{
+                    marginTop: space.md, paddingTop: i === 0 ? 0 : space.md,
+                    borderTopWidth: i === 0 ? 0 : 1, borderTopColor: colors.border,
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <AppText variant="body" style={{ color: colors.onSurface, fontFamily: font.displaySemi }}>
+                      {ev.title}
+                    </AppText>
+                    {soon ? (
+                      <View style={{ backgroundColor: colors.brandDim, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 }}>
+                        <AppText style={{ fontFamily: font.displaySemi, fontSize: 10, color: colors.brand }}>{soon}</AppText>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  <AppText variant="small" style={{ color: colors.subtle, marginTop: 3 }}>
+                    {prettyDate(ev.date)}{ev.time_label ? ` · ${ev.time_label}` : ""}
+                  </AppText>
+
+                  {ev.location ? (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 3 }}>
+                      <Ionicons name="location-outline" size={13} color={colors.faint} />
+                      <AppText variant="small" style={{ color: colors.faint }}>{ev.location}</AppText>
+                    </View>
+                  ) : null}
+
+                  {ev.body ? (
+                    <AppText variant="small" style={{ color: colors.subtle, marginTop: 5, lineHeight: 18 }}>
+                      {ev.body}
+                    </AppText>
+                  ) : null}
+                </View>
+              );
+            })}
+
+            {events.length > 4 ? (
+              <AppText variant="small" style={{ color: colors.faint, marginTop: space.md }}>
+                +{events.length - 4} more coming up
+              </AppText>
+            ) : null}
           </Glass>
         ) : null}
 

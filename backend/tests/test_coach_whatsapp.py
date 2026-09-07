@@ -74,7 +74,11 @@ class TestAssistantIsGone:
                          headers=member_auth["headers"], timeout=TIMEOUT)
         assert r.status_code == 404
 
-    def test_member_chat_still_works(self, api, member_auth):
-        """In-app coach chat stays - it is where the safety scan now runs."""
+    def test_in_app_chat_is_gone_too(self, api, member_auth):
+        """Coach messaging is WhatsApp now, so the in-app thread went with it.
+
+        This asserted the opposite when only the AI assistant was removed. Leaving
+        the endpoint up would accept messages into a thread no coach ever opens.
+        """
         r = requests.get(f"{api}/member/chat", headers=member_auth["headers"], timeout=TIMEOUT)
-        assert r.status_code == 200
+        assert r.status_code == 404

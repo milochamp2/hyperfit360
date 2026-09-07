@@ -2131,103 +2131,6 @@ async def email_assessment(body: EmailAssessmentIn, u: dict = Depends(current_us
     return {"ok": True, "sent_to": masked}
 
 
-# ============================ Coach <-> member chat ============================
-class MessageIn(BaseModel):
-    text: str
-
-
-async def _thread(member_id: str, coach_id: str):
-    return await db.messages.find({"member_id": member_id, "coach_id": coach_id}, NO_ID).sort("created_at", 1).to_list(500)
-
-
-@api.get("/member/chat")
-async def member_chat(u: dict = Depends(current_user)):
-    coach_id = u.get("coach_id") or "u_coach"
-    coach = await db.users.find_one({"id": coach_id}, NO_ID)
-    msgs = await _thread(u["id"], coach_id)
-    await db.messages.update_many(
-        {"member_id": u["id"], "coach_id": coach_id, "sender_role": "coach", "read": False},
-        {"$set": {"read": True}})
-    return {"coach": {"id": coach_id, "name": coach.get("name") if coach else "Your coach",
-                      "avatar": coach.get("avatar") if coach else None},
-            "messages": msgs, "me": u["id"]}
-
-
-@api.post("/member/chat")
-async def member_send(body: MessageIn, u: dict = Depends(current_user)):
-    import uuid
-    if not (body.text or "").strip():
-        raise HTTPException(400, "Message cannot be empty")
-    coach_id = u.get("coach_id") or "u_coach"
-    doc = {"id": "msg_" + uuid.uuid4().hex[:12], "member_id": u["id"], "coach_id": coach_id,
-           "sender_id": u["id"], "sender_role": "member", "text": body.text.strip(),
-           "read": False, "created_at": now_iso()}
-
-    # Red-flag scan. This used to run on the AI assistant; with the chatbot gone,
-    # member-to-coach chat is where a disclosure would now land, so it moved here.
-    risk = _scan_safety(doc["text"])
-    if risk:
-        await _create_ai_alert(u, risk[0], risk[1], doc["text"][:280], "chat")
-    await db.messages.insert_one(doc)
-    doc.pop("_id", None)
-    return doc
-
-
-@api.get("/coach/chat/threads")
-async def coach_threads(u: dict = Depends(require_roles("coach", "admin"))):
-    q = {"role": {"$in": ["member", "youth_athlete"]}}
-    if u["role"] == "coach":
-        q["coach_id"] = u["id"]
-    members = await db.users.find(q, NO_ID).to_list(500)
-    threads = []
-    for m in members:
-        coach_id = u["id"] if u["role"] == "coach" else (m.get("coach_id") or "u_coach")
-        last = await db.messages.find({"member_id": m["id"], "coach_id": coach_id}, NO_ID).sort("created_at", -1).to_list(1)
-        last = last[0] if last else None
-        unread = await db.messages.count_documents(
-            {"member_id": m["id"], "coach_id": coach_id, "sender_role": "member", "read": False})
-        threads.append({"member": {"id": m["id"], "name": m.get("name"), "avatar": m.get("avatar")},
-                        "last": ({"text": last["text"], "created_at": last["created_at"], "from": last["sender_role"]} if last else None),
-                        "unread": unread})
-    threads.sort(key=lambda t: (t["last"]["created_at"] if t["last"] else ""), reverse=True)
-    return {"threads": threads}
-
-
-@api.get("/coach/chat/{member_id}")
-async def coach_thread(member_id: str, u: dict = Depends(require_roles("coach", "admin"))):
-    m = await db.users.find_one({"id": member_id}, NO_ID)
-    if not m:
-        raise HTTPException(404, "Member not found")
-    if u["role"] == "coach" and m.get("coach_id") != u["id"]:
-        raise HTTPException(403, "Not your athlete")
-    coach_id = u["id"] if u["role"] == "coach" else (m.get("coach_id") or "u_coach")
-    msgs = await _thread(member_id, coach_id)
-    await db.messages.update_many(
-        {"member_id": member_id, "coach_id": coach_id, "sender_role": "member", "read": False},
-        {"$set": {"read": True}})
-    return {"member": {"id": m["id"], "name": m.get("name"), "avatar": m.get("avatar")},
-            "messages": msgs, "me": u["id"]}
-
-
-@api.post("/coach/chat/{member_id}")
-async def coach_send(member_id: str, body: MessageIn, u: dict = Depends(require_roles("coach", "admin"))):
-    import uuid
-    if not (body.text or "").strip():
-        raise HTTPException(400, "Message cannot be empty")
-    m = await db.users.find_one({"id": member_id}, NO_ID)
-    if not m:
-        raise HTTPException(404, "Member not found")
-    if u["role"] == "coach" and m.get("coach_id") != u["id"]:
-        raise HTTPException(403, "Not your athlete")
-    coach_id = u["id"] if u["role"] == "coach" else (m.get("coach_id") or "u_coach")
-    doc = {"id": "msg_" + uuid.uuid4().hex[:12], "member_id": member_id, "coach_id": coach_id,
-           "sender_id": u["id"], "sender_role": "coach", "text": body.text.strip(),
-           "read": False, "created_at": now_iso()}
-    await db.messages.insert_one(doc)
-    doc.pop("_id", None)
-    return doc
-
-
 # ============================ Programs hub (per PDF) ============================
 @api.get("/member/programs")
 async def member_programs(u: dict = Depends(current_user)):
@@ -2537,7 +2440,9 @@ class ReactIn(BaseModel):
 class CommunityEventIn(BaseModel):
     title: str
     body: str | None = None
-    date: str | None = None  # display date string e.g. "Sat 12 Jul · 9am"
+    date: str | None = None       # ISO day, "2026-10-12" - what ordering uses
+    time_label: str | None = None  # free text shown to members, e.g. "9am - 11am"
+    location: str | None = None
 
 
 def _detect_mention_all(text: str) -> bool:
@@ -2792,10 +2697,35 @@ async def community_unread(u: dict = Depends(current_user)):
 
 
 # ---- Community events (coach/admin post upcoming events) ----
+def _event_is_past(ev: dict, today: str) -> bool:
+    """Only a real ISO date can be in the past.
+
+    Events created before dates were structured carry free text like
+    "Sat 12 Jul", which cannot be compared - those are never hidden, because
+    silently dropping an event nobody can see again is worse than showing a
+    stale one a coach can delete.
+    """
+    d = (ev.get("date") or "").strip()
+    return len(d) == 10 and d[4] == "-" and d < today
+
+
 @api.get("/community/events")
-async def community_events(u: dict = Depends(current_user)):
-    events = await db.community_events.find({"deleted": {"$ne": True}}, NO_ID).sort("created_at", -1).to_list(100)
-    return {"events": events, "is_staff": u.get("role") in STAFF_ROLES}
+async def community_events(include_past: bool = False, u: dict = Depends(current_user)):
+    events = await db.community_events.find({"deleted": {"$ne": True}}, NO_ID).to_list(200)
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    upcoming = [e for e in events if not _event_is_past(e, today)]
+    past = [e for e in events if _event_is_past(e, today)]
+
+    # Soonest first, and anything undated after the dated ones - an event with a
+    # real date is more actionable than one still being pencilled in.
+    upcoming.sort(key=lambda e: (not (e.get("date") or "").strip(),
+                                 (e.get("date") or ""), e.get("created_at") or ""))
+    past.sort(key=lambda e: e.get("date") or "", reverse=True)
+
+    return {"events": upcoming if not include_past else upcoming + past,
+            "upcoming_count": len(upcoming), "past": past if include_past else [],
+            "is_staff": u.get("role") in STAFF_ROLES}
 
 
 @api.post("/community/events")
@@ -2808,10 +2738,43 @@ async def community_add_event(body: CommunityEventIn, u: dict = Depends(current_
         raise HTTPException(400, "Event title is required")
     doc = {"id": "ev_" + uuid.uuid4().hex[:10], "title": title[:120],
            "body": (body.body or "").strip()[:1000], "date": (body.date or "").strip()[:80],
+           "time_label": (body.time_label or "").strip()[:60] or None,
+           "location": (body.location or "").strip()[:120] or None,
            "author_id": u["id"], "author_name": u.get("name") or "Coach",
            "created_at": now_iso()}
     await db.community_events.insert_one(dict(doc))
+    await audit(u["id"], u["role"], "event_posted", doc["id"], {"title": doc["title"]})
     return {"event": doc}
+
+
+class EventUpdateIn(BaseModel):
+    title: str | None = None
+    body: str | None = None
+    date: str | None = None
+    time_label: str | None = None
+    location: str | None = None
+
+
+@api.patch("/community/events/{eid}")
+async def community_edit_event(eid: str, body: EventUpdateIn,
+                               u: dict = Depends(require_roles("coach", "admin"))):
+    """A date or a time changes far more often than an event is cancelled."""
+    ev = await db.community_events.find_one({"id": eid, "deleted": {"$ne": True}})
+    if not ev:
+        raise HTTPException(404, "Event not found")
+
+    limits = {"title": 120, "body": 1000, "date": 80, "time_label": 60, "location": 120}
+    changes = {}
+    for field, cap in limits.items():
+        value = getattr(body, field)
+        if value is not None:
+            changes[field] = value.strip()[:cap] or None
+    if changes.get("title") is None and "title" in changes:
+        raise HTTPException(400, "Event title is required")
+    if changes:
+        await db.community_events.update_one({"id": eid}, {"$set": changes})
+    updated = await db.community_events.find_one({"id": eid}, NO_ID)
+    return {"ok": True, "id": eid, "event": updated}
 
 
 @api.delete("/community/events/{eid}")
@@ -2819,6 +2782,7 @@ async def community_delete_event(eid: str, u: dict = Depends(current_user)):
     if u.get("role") not in STAFF_ROLES:
         raise HTTPException(403, "Only coaches can remove events")
     await db.community_events.update_one({"id": eid}, {"$set": {"deleted": True}})
+    await audit(u["id"], u["role"], "event_removed", eid, {})
     return {"ok": True, "id": eid}
 
 
