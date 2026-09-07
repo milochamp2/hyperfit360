@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { View, ScrollView, TextInput, Pressable, Platform, Modal } from "react-native";
+import { View, ScrollView, TextInput, Pressable, Platform, Modal, Image, Alert } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useFocusEffect } from "expo-router";
 import { Ionicons, Feather } from "@expo/vector-icons";
@@ -7,8 +7,18 @@ import * as Haptics from "expo-haptics";
 import { api } from "@/src/api";
 import { AppText, Header, Loading } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
+import { pickAndUpload } from "@/src/upload";
 
 const QUICK_EMOJIS = ["🔥", "💪", "👏", "❤️", "😂", "🙌", "👍", "🎉"];
+
+// Plain words, not policy language - people pick the honest one faster.
+const REPORT_REASONS: { key: string; label: string }[] = [
+  { key: "harassment", label: "Bullying or harassment" },
+  { key: "nudity", label: "Nudity or sexual content" },
+  { key: "violence", label: "Violence or threats" },
+  { key: "spam", label: "Spam or a scam" },
+  { key: "other", label: "Something else" },
+];
 
 function initials(name: string) {
   return (name || "?").split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
@@ -44,6 +54,9 @@ export function CommunityRoom({ onBack }: { onBack?: () => void }) {
   const [sending, setSending] = useState(false);
   const [reactTarget, setReactTarget] = useState<string | null>(null);
   const [moderate, setModerate] = useState<any>(null);
+  const [reportTarget, setReportTarget] = useState<any>(null);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [customMode, setCustomMode] = useState(false);
   const [customEmoji, setCustomEmoji] = useState("");
   const [showMention, setShowMention] = useState(false);
@@ -99,12 +112,30 @@ export function CommunityRoom({ onBack }: { onBack?: () => void }) {
     if (!msg || sending) return;
     const low = msg.toLowerCase();
     const ids = pendingMentions.filter((p) => low.includes(`@${p.first_name.toLowerCase()}`)).map((p) => p.id);
-    setText(""); setPendingMentions([]);
+    const attached = photo;
+    setText(""); setPendingMentions([]); setPhoto(null);
     setSending(true);
     try {
-      const res = await api.post("/community/messages", { text: msg, mention_ids: ids });
+      const res = await api.post("/community/messages", { text: msg, mention_ids: ids, photo_url: attached });
       setData((d: any) => ({ ...d, messages: [...(d?.messages || []), res.message] }));
-    } catch {} finally { setSending(false); }
+    } catch (e: any) {
+      // Put the message back rather than silently eating what they typed.
+      setText(msg); setPhoto(attached);
+      Alert.alert("Not sent", e?.message || "That message could not be posted.");
+    } finally { setSending(false); }
+  };
+
+  // The picker and the upload both happen here, so by send time the photo is
+  // already hosted and posting is just one more field on the message.
+  const attachPhoto = async () => {
+    if (uploading) return;
+    setUploading(true);
+    try {
+      const url = await pickAndUpload("community");
+      if (url) setPhoto(url);
+    } catch (e: any) {
+      Alert.alert("Photo", e?.message || "That photo could not be added.");
+    } finally { setUploading(false); }
   };
 
   const react = async (mid: string, emoji: string) => {
@@ -126,6 +157,44 @@ export function CommunityRoom({ onBack }: { onBack?: () => void }) {
       await api.del(`/community/messages/${m.id}`);
       setData((d: any) => ({ ...d, messages: d.messages.filter((x: any) => x.id !== m.id), pinned: d.pinned?.id === m.id ? null : d.pinned }));
     } catch {}
+  };
+
+  const submitReport = async (reason: string) => {
+    const m = reportTarget;
+    setReportTarget(null);
+    if (!m) return;
+    // Gone from their feed immediately - the server hides it for this reporter,
+    // and waiting for the next poll would look like nothing happened.
+    setData((d: any) => ({ ...d, messages: d.messages.filter((x: any) => x.id !== m.id) }));
+    try {
+      await api.post(`/community/messages/${m.id}/report`, { reason });
+      Alert.alert("Reported", "Thanks — a coach will review this. You won't see the post again.");
+    } catch (e: any) {
+      Alert.alert("Report", e?.message || "That report could not be sent.");
+      await load();
+    }
+  };
+
+  const blockAuthor = (m: any) => {
+    setModerate(null);
+    Alert.alert(
+      `Block ${m.author_name || "this member"}?`,
+      "You won't see their posts in the community. You can undo this in your profile.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Block", style: "destructive",
+          onPress: async () => {
+            try {
+              await api.post("/member/block", { member_id: m.author_id });
+              await load();
+            } catch (e: any) {
+              Alert.alert("Block", e?.message || "That member could not be blocked.");
+            }
+          },
+        },
+      ],
+    );
   };
 
   const pickMention = (person: any) => {
@@ -215,7 +284,6 @@ export function CommunityRoom({ onBack }: { onBack?: () => void }) {
             const mine = m.author_id === me;
             const reactions = m.reactions || {};
             const emojis = Object.keys(reactions).filter((e) => (reactions[e] || []).length > 0);
-            const canModerate = isStaff || mine;
             return (
               <View key={m.id} style={{ flexDirection: "row", gap: 8, alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "88%" }}>
                 {!mine ? (
@@ -243,7 +311,7 @@ export function CommunityRoom({ onBack }: { onBack?: () => void }) {
                   ) : null}
 
                   <Pressable
-                    onLongPress={() => (canModerate ? setModerate(m) : setReactTarget(m.id))}
+                    onLongPress={() => setModerate(m)}
                     delayLongPress={250} testID={`msg-${m.id}`}
                     style={{
                       backgroundColor: mine ? colors.brand : colors.panel,
@@ -252,6 +320,14 @@ export function CommunityRoom({ onBack }: { onBack?: () => void }) {
                       borderRadius: radius.lg, borderBottomRightRadius: mine ? 3 : radius.lg,
                       borderBottomLeftRadius: mine ? radius.lg : 3, paddingHorizontal: 14, paddingVertical: 9,
                     }}>
+                    {m.photo_url ? (
+                      <Image
+                        testID={`msg-photo-${m.id}`}
+                        source={{ uri: m.photo_thumb || m.photo_url }}
+                        style={{ width: 210, height: 210, borderRadius: radius.md, marginBottom: m.text ? 8 : 0, backgroundColor: colors.panel2 }}
+                        resizeMode="cover"
+                      />
+                    ) : null}
                     <MessageText text={m.text} mine={mine} names={m.mention_names || []} />
                   </Pressable>
 
@@ -271,12 +347,11 @@ export function CommunityRoom({ onBack }: { onBack?: () => void }) {
                       style={{ width: 26, height: 22, borderRadius: radius.pill, backgroundColor: colors.panel2, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" }}>
                       <Ionicons name="happy-outline" size={13} color={colors.faint} />
                     </Pressable>
-                    {canModerate ? (
-                      <Pressable testID={`more-${m.id}`} onPress={() => setModerate(m)} hitSlop={6}
-                        style={{ width: 26, height: 22, borderRadius: radius.pill, backgroundColor: colors.panel2, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" }}>
-                        <Ionicons name="ellipsis-horizontal" size={13} color={colors.faint} />
-                      </Pressable>
-                    ) : null}
+                    {/* Everyone gets this now - it is where report and block live. */}
+                    <Pressable testID={`more-${m.id}`} onPress={() => setModerate(m)} hitSlop={6}
+                      style={{ width: 26, height: 22, borderRadius: radius.pill, backgroundColor: colors.panel2, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" }}>
+                      <Ionicons name="ellipsis-horizontal" size={13} color={colors.faint} />
+                    </Pressable>
                   </View>
 
                   <AppText variant="small" style={{ fontSize: 10, color: colors.faint, marginTop: 3, alignSelf: mine ? "flex-end" : "flex-start", marginHorizontal: 4 }}>{timeLabel(m.created_at)}</AppText>
@@ -300,7 +375,25 @@ export function CommunityRoom({ onBack }: { onBack?: () => void }) {
           </Pressable>
         </View>
 
+        {photo ? (
+          <View testID="community-photo-preview" style={{ paddingHorizontal: space.md, paddingTop: 8 }}>
+            <View style={{ width: 84, height: 84 }}>
+              <Image source={{ uri: photo }} style={{ width: 84, height: 84, borderRadius: radius.md, backgroundColor: colors.panel2 }} />
+              <Pressable testID="community-photo-clear" onPress={() => setPhoto(null)} hitSlop={8}
+                style={{ position: "absolute", top: 0, right: 0, width: 24, height: 24, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" }}>
+                <Ionicons name="close" size={14} color={colors.onSurface} />
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+
         <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10, padding: space.md, paddingTop: 8, paddingBottom: Platform.OS === "ios" ? 28 : 14, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface }}>
+          {data.can_post_photos ? (
+            <Pressable testID="community-attach" onPress={attachPhoto} disabled={uploading}
+              style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: colors.panel2, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center", opacity: uploading ? 0.5 : 1 }}>
+              <Ionicons name={uploading ? "hourglass-outline" : "image-outline"} size={20} color={colors.faint} />
+            </Pressable>
+          ) : null}
           <TextInput
             testID="community-input" value={text} onChangeText={setText}
             placeholder="Message the community…" placeholderTextColor={colors.faint} multiline
@@ -378,6 +471,28 @@ export function CommunityRoom({ onBack }: { onBack?: () => void }) {
         </View>
       </Modal>
 
+      {/* Report reasons */}
+      <Modal visible={!!reportTarget} transparent animationType="fade" onRequestClose={() => setReportTarget(null)}>
+        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" }} onPress={() => setReportTarget(null)}>
+          <Pressable style={{ backgroundColor: colors.panel, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.lg, paddingBottom: Platform.OS === "ios" ? 40 : space.lg, borderTopWidth: 1, borderColor: colors.border }}>
+            <AppText variant="label">Report this message</AppText>
+            <AppText variant="small" style={{ color: colors.faint, marginTop: 4, marginBottom: 6, lineHeight: 18 }}>
+              A coach reviews reports within 24 hours. The post disappears from your feed straight away.
+            </AppText>
+            {REPORT_REASONS.map((r) => (
+              <Pressable key={r.key} testID={`report-${r.key}`} onPress={() => submitReport(r.key)}
+                style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, borderTopWidth: 1, borderTopColor: colors.border }}>
+                <AppText variant="body" style={{ flex: 1, color: colors.onSurface }}>{r.label}</AppText>
+                <Ionicons name="chevron-forward" size={16} color={colors.faint} />
+              </Pressable>
+            ))}
+            <Pressable testID="report-cancel" onPress={() => setReportTarget(null)} style={{ paddingVertical: 14, alignItems: "center" }}>
+              <AppText variant="body" style={{ color: colors.faint }}>Cancel</AppText>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       {/* Moderation sheet */}
       <Modal visible={!!moderate} transparent animationType="fade" onRequestClose={() => setModerate(null)}>
         <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" }} onPress={() => setModerate(null)}>
@@ -391,9 +506,25 @@ export function CommunityRoom({ onBack }: { onBack?: () => void }) {
                 <Ionicons name={moderate?.pinned ? "bookmark" : "bookmark-outline"} size={20} color={colors.brand} /><AppText variant="body" style={{ color: colors.onSurface }}>{moderate?.pinned ? "Unpin message" : "Pin message"}</AppText>
               </Pressable>
             ) : null}
-            <Pressable testID="mod-delete" onPress={() => removeMsg(moderate)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, borderTopWidth: 1, borderTopColor: colors.border }}>
-              <Feather name="trash-2" size={19} color={colors.error} /><AppText variant="body" style={{ color: colors.error }}>Remove message</AppText>
-            </Pressable>
+            {(isStaff || moderate?.author_id === me) ? (
+              <Pressable testID="mod-delete" onPress={() => removeMsg(moderate)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, borderTopWidth: 1, borderTopColor: colors.border }}>
+                <Feather name="trash-2" size={19} color={colors.error} /><AppText variant="body" style={{ color: colors.error }}>Remove message</AppText>
+              </Pressable>
+            ) : null}
+
+            {/* Reporting and blocking are for other people's posts only. */}
+            {moderate?.author_id !== me ? (
+              <>
+                <Pressable testID="mod-report" onPress={() => { const m = moderate; setModerate(null); setReportTarget(m); }}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, borderTopWidth: 1, borderTopColor: colors.border }}>
+                  <Ionicons name="flag-outline" size={20} color={colors.warning} /><AppText variant="body" style={{ color: colors.onSurface }}>Report message</AppText>
+                </Pressable>
+                <Pressable testID="mod-block" onPress={() => blockAuthor(moderate)}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, borderTopWidth: 1, borderTopColor: colors.border }}>
+                  <Ionicons name="ban-outline" size={20} color={colors.error} /><AppText variant="body" style={{ color: colors.error }}>Block {moderate?.author_name?.split(" ")[0] || "member"}</AppText>
+                </Pressable>
+              </>
+            ) : null}
           </Pressable>
         </Pressable>
       </Modal>

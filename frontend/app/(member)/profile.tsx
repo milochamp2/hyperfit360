@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { View, ScrollView, LayoutAnimation, Platform, UIManager, TextInput, Pressable, ActivityIndicator } from "react-native";
 import { Ionicons, Feather } from "@expo/vector-icons";
+import { useFocusEffect } from "expo-router";
 import { useAuth } from "@/src/auth";
 import { api } from "@/src/api";
 import { AppText, Header, Card, Button, Avatar } from "@/src/ui";
@@ -47,6 +48,18 @@ export default function Profile() {
   const [open, setOpen] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState<any[]>([]);
+
+  // Blocking has to be reversible somewhere the member can find, which is here.
+  const loadBlocks = useCallback(async () => {
+    try { setBlocked((await api.get("/member/blocks")).blocked || []); } catch {}
+  }, []);
+  useFocusEffect(useCallback(() => { loadBlocks(); }, [loadBlocks]));
+
+  const unblock = async (id: string) => {
+    setBlocked((b) => b.filter((x) => x.id !== id));   // optimistic: it is one row
+    try { await api.del(`/member/block/${id}`); } catch { await loadBlocks(); }
+  };
 
   const changePhoto = async () => {
     setPhotoError(null);
@@ -214,6 +227,28 @@ export default function Profile() {
             <AppText variant="small" style={{ marginTop: 4 }}>Guardian communications are consent-controlled.</AppText>
           </Row>
         ) : null}
+
+        <Row icon="ban-outline" title="Blocked Members"
+          subtitle={blocked.length ? `${blocked.length} blocked` : "No one blocked"}
+          open={open === "blocked"} onPress={() => expand("blocked")} testID="profile-blocked">
+          {blocked.length ? (
+            blocked.map((b) => (
+              <View key={b.id} testID={`blocked-${b.id}`}
+                style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 }}>
+                <AppText variant="body" style={{ flex: 1, color: colors.onSurface }}>{b.name}</AppText>
+                <Pressable testID={`unblock-${b.id}`} onPress={() => unblock(b.id)} hitSlop={8}
+                  style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border }}>
+                  <AppText style={{ fontFamily: font.displaySemi, fontSize: 12, color: colors.brand }}>Unblock</AppText>
+                </Pressable>
+              </View>
+            ))
+          ) : (
+            <AppText variant="body">
+              You haven't blocked anyone. Blocking someone from a community post hides
+              everything they write, and you can undo it here at any time.
+            </AppText>
+          )}
+        </Row>
 
         <Row icon="help-circle-outline" title="Help & Support" subtitle="FAQs and contact" open={open === "help"} onPress={() => expand("help")} testID="profile-help">
           <AppText variant="body">Questions about your program? Message your coach on WhatsApp, or send a check-in from your program screen.</AppText>

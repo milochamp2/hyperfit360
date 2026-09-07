@@ -2483,6 +2483,10 @@ class CommunityMsgIn(BaseModel):
     photo_url: str | None = None
 
 
+class ResolveReportIn(BaseModel):
+    action: str = "dismiss"
+
+
 class ReactIn(BaseModel):
     emoji: str
 
@@ -2511,7 +2515,15 @@ async def community_members(u: dict = Depends(current_user)):
 
 @api.get("/community/messages")
 async def community_messages(u: dict = Depends(current_user)):
-    msgs = await db.community_messages.find({"deleted": {"$ne": True}}, NO_ID).sort("created_at", 1).to_list(400)
+    # Three separate things hide a message, and they are deliberately not the
+    # same thing: the author removed it, a moderator withheld it after reports,
+    # or this particular person reported or blocked their way out of seeing it.
+    q = {"deleted": {"$ne": True}, "withheld": {"$ne": True},
+         "hidden_for": {"$ne": u["id"]}}
+    blocked = u.get("blocked_ids") or []
+    if blocked:
+        q["author_id"] = {"$nin": blocked}
+    msgs = await db.community_messages.find(q, NO_ID).sort("created_at", 1).to_list(400)
 
     # Adults-only applies to viewing as well as posting: the photo is stripped
     # server-side so a youth account never receives the URL at all.
@@ -2523,7 +2535,7 @@ async def community_messages(u: dict = Depends(current_user)):
 
     pinned = [m for m in msgs if m.get("pinned")]
     return {"messages": msgs, "me": u["id"], "is_staff": u.get("role") in STAFF_ROLES,
-            "can_post_photos": not youth,
+            "can_post_photos": not youth, "blocked_ids": blocked,
             "pinned": pinned[-1] if pinned else None}
 
 
@@ -2602,6 +2614,123 @@ async def community_delete(mid: str, u: dict = Depends(current_user)):
         raise HTTPException(403, "You can only remove your own messages")
     await db.community_messages.update_one({"id": mid}, {"$set": {"deleted": True, "pinned": False}})
     return {"ok": True, "id": mid}
+
+
+# --- moderation: report, block, and the staff queue -------------------------
+#
+# App Store guideline 1.2 requires all three on any app carrying member photos:
+# a way to report content, a way to block another member, and evidence that
+# reports are acted on. Everything below is that requirement, not a nice-to-have.
+
+REPORT_REASONS = ("harassment", "nudity", "spam", "violence", "other")
+
+# Enough independent complaints and the post goes dark on its own. Waiting for a
+# human is right for a judgement call but wrong for the obvious cases, which are
+# exactly the ones that attract several reports in a row.
+AUTO_WITHHOLD_AT = 3
+
+
+class ContentReportIn(BaseModel):
+    reason: str = "other"
+    detail: str | None = None
+
+
+class BlockIn(BaseModel):
+    member_id: str
+
+
+@api.post("/community/messages/{mid}/report")
+async def community_report(mid: str, body: ContentReportIn, u: dict = Depends(current_user)):
+    import uuid
+    msg = await db.community_messages.find_one({"id": mid})
+    if not msg or msg.get("deleted"):
+        raise HTTPException(404, "Message not found")
+    if msg.get("author_id") == u["id"]:
+        raise HTTPException(400, "You cannot report your own message")
+
+    reason = body.reason if body.reason in REPORT_REASONS else "other"
+
+    # One report each. A second tap should be a no-op, not a way for one person
+    # to run the auto-withhold counter up single-handed.
+    existing = await db.content_reports.find_one({"message_id": mid, "reporter_id": u["id"]})
+    if not existing:
+        await db.content_reports.insert_one({
+            "id": "rep_" + uuid.uuid4().hex[:10],
+            "message_id": mid, "reporter_id": u["id"],
+            "reporter_name": u.get("name") or "Member",
+            "author_id": msg.get("author_id"), "author_name": msg.get("author_name"),
+            "reason": reason, "detail": (body.detail or "").strip()[:500] or None,
+            # Snapshot the content: the author can delete the post, and the queue
+            # still has to show a moderator what was actually reported.
+            "text_snapshot": msg.get("text"), "photo_url": msg.get("photo_url"),
+            "status": "open", "created_at": now_iso()})
+
+    # Out of the reporter's feed straight away, whatever a moderator later decides.
+    await db.community_messages.update_one({"id": mid}, {"$addToSet": {"hidden_for": u["id"]}})
+
+    count = await db.content_reports.count_documents({"message_id": mid, "status": "open"})
+    if count >= AUTO_WITHHOLD_AT and not msg.get("withheld"):
+        await db.community_messages.update_one(
+            {"id": mid}, {"$set": {"withheld": True, "withheld_at": now_iso(), "pinned": False}})
+
+    return {"ok": True, "id": mid, "reports": count}
+
+
+@api.get("/member/blocks")
+async def member_blocks(u: dict = Depends(current_user)):
+    ids = u.get("blocked_ids") or []
+    docs = await db.users.find({"id": {"$in": ids}}, NO_ID).to_list(200) if ids else []
+    return {"blocked": [{"id": d["id"], "name": d.get("name") or "Member"} for d in docs]}
+
+
+@api.post("/member/block")
+async def member_block(body: BlockIn, u: dict = Depends(current_user)):
+    target = (body.member_id or "").strip()
+    if not target or target == u["id"]:
+        raise HTTPException(400, "That is not someone you can block")
+    if not await db.users.find_one({"id": target}):
+        raise HTTPException(404, "Member not found")
+    await db.users.update_one({"id": u["id"]}, {"$addToSet": {"blocked_ids": target}})
+    return {"ok": True, "blocked": target}
+
+
+@api.delete("/member/block/{member_id}")
+async def member_unblock(member_id: str, u: dict = Depends(current_user)):
+    await db.users.update_one({"id": u["id"]}, {"$pull": {"blocked_ids": member_id}})
+    return {"ok": True, "unblocked": member_id}
+
+
+@api.get("/coach/reports")
+async def coach_reports(u: dict = Depends(require_roles("coach", "admin"))):
+    """The moderation queue. Open reports first - those are the clock-ticking ones."""
+    docs = await db.content_reports.find({}, NO_ID).sort("created_at", -1).to_list(200)
+    return {"reports": [d for d in docs if d.get("status") == "open"],
+            "resolved": [d for d in docs if d.get("status") != "open"]}
+
+
+@api.post("/coach/reports/{report_id}/resolve")
+async def coach_resolve_report(report_id: str, body: ResolveReportIn,
+                               u: dict = Depends(require_roles("coach", "admin"))):
+    rep = await db.content_reports.find_one({"id": report_id})
+    if not rep:
+        raise HTTPException(404, "Report not found")
+    action = body.action if body.action in ("remove", "dismiss") else "dismiss"
+
+    if action == "remove":
+        await db.community_messages.update_one(
+            {"id": rep["message_id"]}, {"$set": {"deleted": True, "pinned": False}})
+    else:
+        # Dismissed: the post goes back up for everyone except the people who
+        # reported it. Someone who complained should not have it handed back.
+        await db.community_messages.update_one(
+            {"id": rep["message_id"]}, {"$set": {"withheld": False}})
+
+    # Every report on that message closes together - they are all about one post.
+    await db.content_reports.update_many(
+        {"message_id": rep["message_id"], "status": "open"},
+        {"$set": {"status": action, "resolved_by": u["id"],
+                  "resolved_by_name": u.get("name"), "resolved_at": now_iso()}})
+    return {"ok": True, "action": action, "message_id": rep["message_id"]}
 
 
 @api.post("/community/seen")

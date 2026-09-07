@@ -13,7 +13,8 @@
       "usesAppleSignIn": true,
       "bundleIdentifier": "au.com.hyperfit.app",
       "infoPlist": {
-        "NSCameraUsageDescription": "Scan your access code to unlock the app"
+        "NSCameraUsageDescription": "Scan your access code to unlock the app",
+        "NSPhotoLibraryUsageDescription": "Choose a photo to set your profile picture or share your progress with the HYPERFIT360 community."
       }
     },
     "android": {
@@ -23,7 +24,10 @@
       },
       "edgeToEdgeEnabled": true,
       "package": "au.com.hyperfit.app",
-      "permissions": ["android.permission.CAMERA"]
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -46,6 +50,12 @@
           "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#080B0D"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose a photo to set your profile picture or share your progress with the HYPERFIT360 community."
         }
       ]
     ],

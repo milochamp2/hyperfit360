@@ -1,7 +1,7 @@
 import React from "react";
 import {
   View, Text, StyleSheet, Pressable, TextInput, ActivityIndicator,
-  ScrollView, StyleProp, ViewStyle, TextStyle, Platform, Image,
+  ScrollView, StyleProp, ViewStyle, TextStyle, TextProps, Platform, Image,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons, Feather } from "@expo/vector-icons";
@@ -30,7 +30,7 @@ const TEXT_STYLES: Record<TextVariant, TextStyle> = {
 };
 export function AppText({
   variant = "body", style, children, ...rest
-}: { variant?: TextVariant; style?: StyleProp<TextStyle>; children: React.ReactNode } & any) {
+}: { variant?: TextVariant; style?: StyleProp<TextStyle>; children?: React.ReactNode } & TextProps) {
   return <Text style={[TEXT_STYLES[variant], style]} {...rest}>{children}</Text>;
 }
 
