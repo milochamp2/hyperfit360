@@ -2924,6 +2924,8 @@ async def _myzone_access_token(acct: dict) -> str:
     """Refresh in place when the stored token has aged out."""
     if not myzone.is_expired(acct.get("expires_at")):
         return acct["access_token"]
+    if not acct.get("refresh_token"):
+        raise HTTPException(401, "MyZone access expired, please reconnect")
     tok = await myzone.refresh_token(acct["refresh_token"])
     await db.myzone_accounts.update_one({"member_id": acct["member_id"]}, {"$set": {
         "access_token": tok.get("access_token"),
@@ -2948,7 +2950,16 @@ async def myzone_status(u: dict = Depends(current_user)):
 async def myzone_authorize(u: dict = Depends(current_user)):
     # The callback is a bare browser redirect with no Authorization header, so the
     # member is carried across in a short-lived signed state token instead.
-    return {"url": myzone.authorize_url(make_token(u["id"], "myzone_state", minutes=10))}
+    state = make_token(u["id"], "myzone_state", minutes=10)
+    url, verifier = myzone.authorize_url(state)
+
+    # PKCE: the verifier must never travel with the browser, so it is parked here
+    # against the state and read back at the callback. Keyed by member so a
+    # second attempt replaces the first rather than piling up.
+    await db.myzone_pkce.replace_one({"member_id": u["id"]}, {
+        "member_id": u["id"], "state": state, "verifier": verifier,
+        "created_at": now_iso()}, upsert=True)
+    return {"url": url}
 
 
 @api.get("/member/myzone/callback")
@@ -2969,20 +2980,43 @@ async def myzone_callback(code: str | None = None, state: str | None = None,
     if not member:
         return _strava_page("Not connected",
                             "We couldn't match that to an active HYPERFIT360 account.", ok=False)
+    pkce = await db.myzone_pkce.find_one_and_delete({"member_id": member_id, "state": state})
+    if not pkce:
+        # One verifier, one use. A replayed callback has nothing left to spend.
+        return _strava_page("Link expired",
+                            "That connection link has already been used. Start again from "
+                            "the MyZone screen in the app.", ok=False)
     try:
-        tok = await myzone.exchange_code(code)
+        tok = await myzone.exchange_code(code, pkce["verifier"])
     except HTTPException as e:
         return _strava_page("Not connected", str(e.detail), ok=False)
 
-    name = tok.get("name") or (tok.get("user") or {}).get("name") or "MyZone account"
+    # Moves are addressed per account, so the id has to be resolved now - without
+    # it the connection would succeed and then return nothing.
+    access = tok.get("access_token")
+    try:
+        account = await myzone.get_account(access)
+    except HTTPException as e:
+        logger.warning("myzone account lookup failed for %s: %s", member_id, e.detail)
+        account = {}
+    account_id = account.get("accountId")
+    if not account_id:
+        return _strava_page("Not connected",
+                            "MyZone connected but wouldn't tell us which account to read. "
+                            "Please try again, or let the team know.", ok=False)
+    name = myzone.account_name(account)
+
     await db.myzone_accounts.replace_one({"member_id": member_id}, {
         "member_id": member_id,
         "account_name": name,
-        "access_token": tok.get("access_token"),
+        "account_id": account_id,
+        "access_token": access,
         "refresh_token": tok.get("refresh_token"),
         "expires_at": tok.get("expires_at"),
         "connected_at": now_iso(),
         "last_sync": None,
+        "cached_at": None,
+        "cached_sessions": None,
     }, upsert=True)
     await audit(member_id, member.get("role", "member"), "myzone_connected", member_id, {})
     logger.info("MyZone connected for member %s", member_id)
@@ -2991,21 +3025,51 @@ async def myzone_callback(code: str | None = None, state: str | None = None,
                         "data is under Programs → Connected apps.")
 
 
+def _cache_is_fresh(cached_at: str | None) -> bool:
+    if not cached_at:
+        return False
+    try:
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(cached_at)
+    except ValueError:
+        return False
+    return age.total_seconds() < myzone.CACHE_MINUTES * 60
+
+
 @api.get("/member/myzone/sessions")
-async def myzone_sessions(limit: int = 30, u: dict = Depends(current_user)):
+async def myzone_sessions(limit: int = 30, refresh: bool = False,
+                          u: dict = Depends(current_user)):
     acct = await db.myzone_accounts.find_one({"member_id": u["id"]}, NO_ID)
     if not acct:
         raise HTTPException(404, "MyZone isn't connected yet")
-    raw = await myzone.list_sessions(await _myzone_access_token(acct),
-                                     limit=max(1, min(limit, 100)))
+    if not acct.get("account_id"):
+        raise HTTPException(409, "Please reconnect MyZone to finish setting it up")
+
+    # MyZone's starter tier is 100 requests a minute and 50,000 a month for the
+    # whole gym, and this screen reloads on every focus. Serve the cache unless
+    # the member actually pulled to refresh.
+    if not refresh and acct.get("cached_sessions") is not None \
+            and _cache_is_fresh(acct.get("cached_at")):
+        return {"account_name": acct.get("account_name"), "last_sync": acct.get("last_sync"),
+                "cached": True, "sessions": acct["cached_sessions"]}
+
+    raw = await myzone.list_moves(await _myzone_access_token(acct), acct["account_id"],
+                                  limit=max(1, min(limit, 100)))
+    sessions = [myzone.public_session(x) for x in raw]
     synced = now_iso()
-    await db.myzone_accounts.update_one({"member_id": u["id"]}, {"$set": {"last_sync": synced}})
+    await db.myzone_accounts.update_one({"member_id": u["id"]}, {"$set": {
+        "last_sync": synced, "cached_at": synced, "cached_sessions": sessions}})
     return {"account_name": acct.get("account_name"), "last_sync": synced,
-            "sessions": [myzone.public_session(x) for x in raw]}
+            "cached": False, "sessions": sessions}
 
 
 @api.delete("/member/myzone")
 async def myzone_disconnect(u: dict = Depends(current_user)):
+    # Hand the token back to MyZone as well as forgetting it here, so a member
+    # who disconnects really has revoked our access rather than just hiding it.
+    acct = await db.myzone_accounts.find_one({"member_id": u["id"]}, NO_ID)
+    if acct and acct.get("access_token"):
+        await myzone.revoke(acct["access_token"])
+    await db.myzone_pkce.delete_many({"member_id": u["id"]})
     await db.myzone_accounts.delete_one({"member_id": u["id"]})
     await audit(u["id"], u["role"], "myzone_disconnected", u["id"], {})
     return {"ok": True}

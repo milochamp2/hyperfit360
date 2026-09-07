@@ -1,30 +1,32 @@
 """MyZone: OAuth connect and belt-data sync.
 
-Members connect their own MyZone account; their sessions then appear in
+Members connect their own MyZone account; their moves then appear in
 HYPERFIT360 instead of being typed in by hand.
 
-Config comes from env (all optional at import time - a missing key must never stop
-the module importing, or a handler that imports it turns into an unhandled 500):
+The values below are MyZone's real published endpoints (docs.myzone.org), not
+guesses. Each is still env-overridable so a change on their side does not need
+a redeploy.
 
   MYZONE_CLIENT_ID
   MYZONE_CLIENT_SECRET
   MYZONE_REDIRECT_URI    defaults to <PUBLIC_BASE_URL>/api/member/myzone/callback
 
-  MYZONE_AUTH_URL        \\
-  MYZONE_TOKEN_URL        > override these from MyZone's own API documentation
-  MYZONE_API_BASE        /
-  MYZONE_SCOPE
+Two things about their API shape drive the code here:
 
-  ------------------------------------------------------------------
-  IMPORTANT: the four URL/scope defaults below are PLACEHOLDERS. MyZone does not
-  publish its API openly, so they have not been verified against the real
-  service. Take the exact values from your MyZone developer account and set them
-  in .env - the OAuth2 authorization-code flow itself is standard, so only these
-  constants and `public_session` (the field mapping) should need changing.
-  ------------------------------------------------------------------
+* PKCE is required, so `authorize_url` returns a verifier the caller must keep
+  until the callback and hand back to `exchange_code`.
+* Moves are addressed by account, not by "me" - `GET /v1/moves/{accountId}` -
+  so connecting has to resolve an accountId first and store it.
+
+MyZone has no sandbox, and the starter tier allows 100 requests a minute and
+50,000 a month across the whole gym. Both are the reason `list_moves` is
+called behind a cache rather than on every screen focus.
 """
+import base64
+import hashlib
 import logging
 import os
+import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlencode
@@ -37,18 +39,25 @@ load_dotenv(Path(__file__).parent / ".env")
 
 logger = logging.getLogger("hyperfit.myzone")
 
-# --- placeholders: replace from MyZone's documentation -----------------------
-AUTH_URL = os.environ.get("MYZONE_AUTH_URL") or "https://openapi.myzone.org/oauth/authorize"
-TOKEN_URL = os.environ.get("MYZONE_TOKEN_URL") or "https://openapi.myzone.org/oauth/token"
-API_BASE = (os.environ.get("MYZONE_API_BASE") or "https://openapi.myzone.org/v1").rstrip("/")
-SCOPE = os.environ.get("MYZONE_SCOPE") or "read"
-# ----------------------------------------------------------------------------
+AUTH_URL = os.environ.get("MYZONE_AUTH_URL") or "https://auth.myzone.org/authorize"
+TOKEN_URL = os.environ.get("MYZONE_TOKEN_URL") or "https://auth.myzone.org/access_token"
+REVOKE_URL = os.environ.get("MYZONE_REVOKE_URL") or "https://auth.myzone.org/revoke"
+API_BASE = (os.environ.get("MYZONE_API_BASE") or "https://ext-api.myzone.org/v1").rstrip("/")
+
+# read-only throughout: openid/profile identify the person, read:accounts resolves
+# their accountId, and the two moves scopes cover sessions and heart rate.
+SCOPE = os.environ.get("MYZONE_SCOPE") or "openid profile read:accounts read:moves read:moves:hr"
 
 CLIENT_ID = os.environ.get("MYZONE_CLIENT_ID")
 CLIENT_SECRET = os.environ.get("MYZONE_CLIENT_SECRET")
 PUBLIC_BASE_URL = (os.environ.get("PUBLIC_BASE_URL") or "http://127.0.0.1:8001").rstrip("/")
 REDIRECT_URI = os.environ.get("MYZONE_REDIRECT_URI") or f"{PUBLIC_BASE_URL}/api/member/myzone/callback"
 APP_WEB_URL = (os.environ.get("APP_WEB_URL") or "http://localhost:8081").rstrip("/")
+
+# How long a fetched list of moves is reused before going back to MyZone.
+# Belt data lands minutes after a session, so a few minutes stale costs the
+# member nothing and keeps the whole gym inside the monthly request budget.
+CACHE_MINUTES = int(os.environ.get("MYZONE_CACHE_MINUTES") or 5)
 
 
 def configured() -> bool:
@@ -64,22 +73,50 @@ def status() -> dict:
     return {"configured": configured(), "api_base": API_BASE}
 
 
-def authorize_url(state: str) -> str:
-    """Where the member is sent to approve the connection."""
+# --- PKCE --------------------------------------------------------------------
+
+def _b64url(raw: bytes) -> str:
+    """base64url with no padding, which is what RFC 7636 asks for."""
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def new_verifier() -> str:
+    return _b64url(secrets.token_bytes(32))
+
+
+def challenge_for(verifier: str) -> str:
+    return _b64url(hashlib.sha256(verifier.encode()).digest())
+
+
+def authorize_url(state: str) -> tuple[str, str]:
+    """Where the member approves the connection.
+
+    Returns (url, code_verifier). The verifier never leaves our server - it has
+    to be stored against the state and replayed at the callback, which is the
+    whole point of PKCE.
+    """
     _require_config()
-    return AUTH_URL + "?" + urlencode({
-        "client_id": CLIENT_ID,
+    verifier = new_verifier()
+    url = AUTH_URL + "?" + urlencode({
         "response_type": "code",
+        "client_id": CLIENT_ID,
         "redirect_uri": REDIRECT_URI,
         "scope": SCOPE,
         "state": state,
+        "code_challenge": challenge_for(verifier),
+        "code_challenge_method": "S256",
     })
+    return url, verifier
 
+
+# --- tokens ------------------------------------------------------------------
 
 async def _token_request(payload: dict) -> dict:
     _require_config()
     try:
         async with httpx.AsyncClient(timeout=20) as client:
+            # client_secret_post: MyZone supports it alongside basic, and it keeps
+            # the credentials in one place rather than split across a header.
             r = await client.post(TOKEN_URL, data={
                 "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, **payload})
     except Exception as e:
@@ -88,16 +125,46 @@ async def _token_request(payload: dict) -> dict:
     if r.status_code >= 400:
         logger.warning("myzone token request failed %s: %s", r.status_code, r.text[:200])
         raise HTTPException(502, "MyZone refused the connection")
-    return r.json()
+    return with_expiry(r.json())
 
 
-async def exchange_code(code: str) -> dict:
+def with_expiry(tok: dict) -> dict:
+    """Turn the relative `expires_in` into an absolute timestamp.
+
+    OAuth returns a lifetime in seconds; storing that verbatim makes it look
+    permanently valid on the next read, so the token would never be refreshed.
+    """
+    tok = dict(tok)
+    secs = tok.get("expires_in")
+    if secs:
+        try:
+            tok["expires_at"] = int(datetime.now(timezone.utc).timestamp()) + int(secs)
+        except (TypeError, ValueError):
+            pass
+    return tok
+
+
+async def exchange_code(code: str, verifier: str) -> dict:
     return await _token_request({"grant_type": "authorization_code", "code": code,
-                                 "redirect_uri": REDIRECT_URI})
+                                 "redirect_uri": REDIRECT_URI, "code_verifier": verifier})
 
 
 async def refresh_token(refresh: str) -> dict:
     return await _token_request({"grant_type": "refresh_token", "refresh_token": refresh})
+
+
+async def revoke(token: str) -> bool:
+    """Best effort: a member disconnecting must succeed locally regardless."""
+    if not configured() or not token:
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            r = await client.post(REVOKE_URL, data={
+                "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, "token": token})
+        return r.status_code < 400
+    except Exception as e:
+        logger.warning("myzone revoke failed (ignored): %s", e)
+        return False
 
 
 def is_expired(expires_at: int | None) -> bool:
@@ -107,33 +174,67 @@ def is_expired(expires_at: int | None) -> bool:
     return datetime.now(timezone.utc).timestamp() > (expires_at - 60)
 
 
-async def list_sessions(access_token: str, limit: int = 30) -> list[dict]:
-    """Recent belt sessions. Endpoint name comes from MyZone's docs."""
+# --- API ---------------------------------------------------------------------
+
+async def _get(access_token: str, path: str, params: dict | None = None) -> dict:
     _require_config()
     try:
         async with httpx.AsyncClient(timeout=20) as client:
-            r = await client.get(f"{API_BASE}/sessions",
+            r = await client.get(f"{API_BASE}{path}",
                                  headers={"Authorization": f"Bearer {access_token}"},
-                                 params={"limit": limit})
+                                 params=params or {})
     except Exception as e:
         logger.error("could not reach MyZone: %s", e)
         raise HTTPException(503, "Could not reach MyZone, please try again")
     if r.status_code == 401:
         raise HTTPException(401, "MyZone access expired, please reconnect")
+    if r.status_code == 429:
+        # Their limit, not the member's fault - say so plainly.
+        raise HTTPException(429, "MyZone is rate limiting us, please try again shortly")
     if r.status_code >= 400:
-        logger.warning("myzone sessions failed %s: %s", r.status_code, r.text[:200])
-        raise HTTPException(502, "MyZone could not return your sessions")
-    body = r.json()
-    # Providers differ on whether a list is bare or wrapped; accept both.
-    return body if isinstance(body, list) else (body.get("sessions") or body.get("data") or [])
+        logger.warning("myzone GET %s failed %s: %s", path, r.status_code, r.text[:200])
+        raise HTTPException(502, "MyZone could not return your data")
+    return r.json()
+
+
+async def get_account_id(access_token: str) -> str | None:
+    """Resolve the connected member's own accountId.
+
+    Moves are addressed per account, so this has to happen once at connect time
+    and be stored. A user token scopes the list to that user, so the first item
+    is theirs.
+    """
+    body = await _get(access_token, "/accounts", {"limit": 1})
+    items = body.get("items") or []
+    if not items:
+        return None
+    return items[0].get("accountId")
+
+
+def account_name(acct: dict) -> str:
+    parts = [acct.get("firstname"), acct.get("surname")]
+    name = " ".join(p for p in parts if p).strip()
+    return name or acct.get("nickname") or "MyZone account"
+
+
+async def get_account(access_token: str) -> dict:
+    body = await _get(access_token, "/accounts", {"limit": 1})
+    items = body.get("items") or []
+    return items[0] if items else {}
+
+
+async def list_moves(access_token: str, account_id: str, limit: int = 30) -> list[dict]:
+    """Recent belt sessions, newest first."""
+    body = await _get(access_token, f"/moves/{account_id}",
+                      {"limit": max(1, min(limit, 100)), "offset": 0})
+    return body.get("items") or []
 
 
 def public_session(s: dict) -> dict:
-    """Map one MyZone session onto the four numbers the app already shows.
+    """Map one MyZone move onto the numbers the app shows.
 
-    Field names are the part most likely to differ from the real API - they are
-    all read here so adapting is a single-function change. Several spellings are
-    accepted because providers are inconsistent about casing.
+    The primary names are MyZone's own; the alternatives are kept because the
+    same mapper is used on cached documents written before this shape was known.
     """
     def pick(*names, default=None):
         for n in names:
@@ -142,10 +243,13 @@ def public_session(s: dict) -> dict:
         return default
 
     return {
-        "id": str(pick("id", "sessionId", "session_id", default="")),
-        "date": pick("date", "startDate", "start_time", "startTime"),
+        "id": str(pick("moveId", "id", "sessionId", "session_id", default="")),
+        "date": pick("start", "date", "startDate", "start_time", "startTime"),
         "meps": pick("meps", "MEPs", "effortPoints", "effort_points", default=0),
-        "effort": pick("effort", "averageEffort", "avg_effort", "intensity", default=0),
+        "effort": pick("avgEffort", "effort", "averageEffort", "avg_effort", default=0),
         "duration_min": pick("duration", "durationMinutes", "duration_min", default=0),
         "calories": pick("calories", "kcal", "caloriesBurned", default=0),
+        "avg_hr": pick("avgHr", "avg_hr", default=None),
+        "peak_hr": pick("peakHr", "peak_hr", default=None),
+        "title": pick("title", default=None),
     }

@@ -27,9 +27,16 @@ function SessionCard({ s }: any) {
         <View style={{ width: 34, height: 34, borderRadius: radius.sm, backgroundColor: MYZONE_RED + "22", alignItems: "center", justifyContent: "center" }}>
           <Ionicons name="heart-outline" size={17} color={MYZONE_RED} />
         </View>
-        <AppText variant="small" style={{ flex: 1, color: colors.subtle }}>
-          {s.date ? String(s.date).slice(0, 10) : "Recent session"}
-        </AppText>
+        <View style={{ flex: 1 }}>
+          <AppText variant="small" style={{ color: colors.subtle }}>
+            {s.title || (s.date ? String(s.date).slice(0, 10) : "Recent session")}
+          </AppText>
+          {s.title && s.date ? (
+            <AppText variant="small" style={{ color: colors.faint, fontSize: 11 }}>
+              {String(s.date).slice(0, 10)}
+            </AppText>
+          ) : null}
+        </View>
       </View>
       <View style={{ flexDirection: "row", gap: 10, marginTop: space.md }}>
         {stat("MEPS", s.meps)}
@@ -37,6 +44,13 @@ function SessionCard({ s }: any) {
         {stat("TIME", s.duration_min, "min")}
         {stat("KCAL", s.calories)}
       </View>
+      {(s.avg_hr || s.peak_hr) ? (
+        <View style={{ flexDirection: "row", gap: 10, marginTop: space.sm }}>
+          {stat("AVG HR", s.avg_hr, "bpm")}
+          {stat("PEAK HR", s.peak_hr, "bpm")}
+          <View style={{ flex: 2 }} />
+        </View>
+      ) : null}
     </Card>
   );
 }
@@ -50,13 +64,17 @@ export default function MyZone() {
   const [refreshing, setRefreshing] = useState(false);
   const [confirmOff, setConfirmOff] = useState(false);
 
-  const load = useCallback(async () => {
+  // `force` skips the server-side cache. Opening the screen should be cheap;
+  // deliberately pulling to refresh is the one time going to MyZone is right.
+  const load = useCallback(async (force = false) => {
     try {
       const s = await api.get("/member/myzone/status");
       setStatus(s);
       if (s.connected) {
-        try { setData(await api.get("/member/myzone/sessions")); }
-        catch (e: any) { setError(e?.message || "Couldn't load your MyZone sessions."); }
+        try {
+          setData(await api.get(`/member/myzone/sessions${force ? "?refresh=true" : ""}`));
+          setError(null);
+        } catch (e: any) { setError(e?.message || "Couldn't load your MyZone sessions."); }
       }
     } catch { setStatus(null); }
   }, []);
@@ -93,7 +111,7 @@ export default function MyZone() {
       <ScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brand}
-          onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
+          onRefresh={async () => { setRefreshing(true); await load(true); setRefreshing(false); }} />}
       >
         {!status.connected ? (
           <>

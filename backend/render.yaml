@@ -80,6 +80,20 @@ services:
       - key: APPLE_CLIENT_ID
         value: au.com.hyperfit.app
 
+      # --- MyZone: members link their belt account (docs.myzone.org) ---
+      # MyZone does not allow localhost redirects, so MYZONE_REDIRECT_URI must be
+      # the production callback and must match what their API team registered.
+      - key: MYZONE_CLIENT_ID
+        sync: false
+      - key: MYZONE_CLIENT_SECRET
+        sync: false
+      - key: MYZONE_REDIRECT_URI
+        value: https://api.hyperfit.com.au/api/member/myzone/callback
+      # Starter tier: 100 requests/minute, 50,000/month for the whole gym.
+      # Raising this lowers request volume; lowering it makes data fresher.
+      - key: MYZONE_CACHE_MINUTES
+        value: "5"
+
       # --- Strava (optional: the app explains itself when unset) ---
       - key: STRAVA_CLIENT_ID
         sync: false
