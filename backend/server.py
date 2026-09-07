@@ -2443,6 +2443,7 @@ class CommunityEventIn(BaseModel):
     date: str | None = None       # ISO day, "2026-10-12" - what ordering uses
     time_label: str | None = None  # free text shown to members, e.g. "9am - 11am"
     location: str | None = None
+    photo_url: str | None = None
 
 
 def _detect_mention_all(text: str) -> bool:
@@ -2736,10 +2737,18 @@ async def community_add_event(body: CommunityEventIn, u: dict = Depends(current_
     title = (body.title or "").strip()
     if not title:
         raise HTTPException(400, "Event title is required")
+    photo_url = None
+    if body.photo_url:
+        if not media.valid_url(body.photo_url):
+            raise HTTPException(400, "That image link is not one of ours")
+        photo_url = body.photo_url
+
     doc = {"id": "ev_" + uuid.uuid4().hex[:10], "title": title[:120],
            "body": (body.body or "").strip()[:1000], "date": (body.date or "").strip()[:80],
            "time_label": (body.time_label or "").strip()[:60] or None,
            "location": (body.location or "").strip()[:120] or None,
+           "photo_url": photo_url,
+           "photo_thumb": media.thumb(photo_url) if photo_url else None,
            "author_id": u["id"], "author_name": u.get("name") or "Coach",
            "created_at": now_iso()}
     await db.community_events.insert_one(dict(doc))
@@ -2753,6 +2762,9 @@ class EventUpdateIn(BaseModel):
     date: str | None = None
     time_label: str | None = None
     location: str | None = None
+    # "" clears the photo, absent leaves it alone - the two have to stay distinct
+    # or removing a picture becomes impossible.
+    photo_url: str | None = None
 
 
 @api.patch("/community/events/{eid}")
@@ -2771,6 +2783,13 @@ async def community_edit_event(eid: str, body: EventUpdateIn,
             changes[field] = value.strip()[:cap] or None
     if changes.get("title") is None and "title" in changes:
         raise HTTPException(400, "Event title is required")
+
+    if body.photo_url is not None:
+        url = body.photo_url.strip()
+        if url and not media.valid_url(url):
+            raise HTTPException(400, "That image link is not one of ours")
+        changes["photo_url"] = url or None
+        changes["photo_thumb"] = media.thumb(url) if url else None
     if changes:
         await db.community_events.update_one({"id": eid}, {"$set": changes})
     updated = await db.community_events.find_one({"id": eid}, NO_ID)
@@ -3123,6 +3142,12 @@ async def media_sign(body: UploadSignIn, u: dict = Depends(current_user)):
         folder = media.FOLDER_COMMUNITY
     elif body.kind == "avatar":
         folder = media.FOLDER_AVATAR       # avatars are fine at any age
+    elif body.kind == "event":
+        # Events go to every member's dashboard, so this is gated on being staff
+        # rather than on age the way a community post is.
+        if u.get("role") not in STAFF_ROLES:
+            raise HTTPException(403, "Only coaches can add event photos")
+        folder = media.FOLDER_EVENT
     else:
         raise HTTPException(400, "Unknown upload kind")
     return media.sign_upload(folder, f"{u['id']}_{uuid.uuid4().hex[:8]}")

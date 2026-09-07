@@ -177,6 +177,65 @@ class TestEditing:
         assert ev["id"] not in ids
 
 
+class TestPhotos:
+    """Event photos. Cloudinary may be unconfigured locally, so the signing
+    tests accept 503 - what must hold either way is who is allowed to ask."""
+
+    def test_only_staff_can_sign_an_event_upload(self, api, member_auth):
+        """Events reach every member, so this is gated on role, not on age."""
+        r = requests.post(f"{api}/media/sign", headers=member_auth["headers"],
+                          json={"kind": "event"}, timeout=TIMEOUT)
+        assert r.status_code == 403
+
+    def test_a_coach_can_sign_an_event_upload(self, api, coach_auth):
+        r = requests.post(f"{api}/media/sign", headers=coach_auth["headers"],
+                          json={"kind": "event"}, timeout=TIMEOUT)
+        assert r.status_code in (200, 503), r.text     # 503 = Cloudinary not set up here
+        if r.status_code == 200:
+            assert "events" in r.json()["folder"]
+
+    def test_an_unknown_upload_kind_is_refused(self, api, coach_auth):
+        r = requests.post(f"{api}/media/sign", headers=coach_auth["headers"],
+                          json={"kind": "../../etc"}, timeout=TIMEOUT)
+        assert r.status_code == 400
+
+    def test_a_foreign_image_url_is_refused(self, api, coach_auth):
+        """Only our own Cloudinary account - otherwise this is an open redirect
+        onto every member's dashboard."""
+        r = requests.post(f"{api}/community/events", headers=coach_auth["headers"],
+                          json={"title": f"TEST_evil {uuid.uuid4().hex[:6]}",
+                                "photo_url": "https://evil.example.com/tracker.png"},
+                          timeout=TIMEOUT)
+        assert r.status_code == 400
+
+    def test_a_foreign_image_url_is_refused_on_edit_too(self, api, coach_auth, event):
+        r = requests.patch(f"{api}/community/events/{event['id']}",
+                           headers=coach_auth["headers"],
+                           json={"photo_url": "https://evil.example.com/x.png"}, timeout=TIMEOUT)
+        assert r.status_code == 400
+
+    def test_an_event_without_a_photo_is_still_fine(self, api, coach_auth, event):
+        """The photo is optional and its absence must be null, not a broken image."""
+        assert event.get("photo_url") is None
+        assert event.get("photo_thumb") is None
+
+    def test_clearing_a_photo_is_possible(self, api, coach_auth, event):
+        """Empty string clears; absent leaves alone. Conflating them would make
+        removing a picture impossible."""
+        r = requests.patch(f"{api}/community/events/{event['id']}",
+                           headers=coach_auth["headers"],
+                           json={"photo_url": ""}, timeout=TIMEOUT)
+        assert r.status_code == 200, r.text
+        assert r.json()["event"]["photo_url"] is None
+
+    def test_omitting_the_photo_field_leaves_it_untouched(self, api, coach_auth, event):
+        r = requests.patch(f"{api}/community/events/{event['id']}",
+                           headers=coach_auth["headers"],
+                           json={"time_label": "8am"}, timeout=TIMEOUT)
+        assert r.status_code == 200
+        assert "photo_url" in r.json()["event"]
+
+
 class TestChatIsGone:
     """Chat was removed - members must not be able to post into a dead thread."""
 

@@ -37,6 +37,7 @@ API_SECRET = os.environ.get("CLOUDINARY_API_SECRET")
 # purged - independently.
 FOLDER_COMMUNITY = "hyperfit/community"
 FOLDER_AVATAR = "hyperfit/avatars"
+FOLDER_EVENT = "hyperfit/events"
 
 MAX_BYTES = 8 * 1024 * 1024          # a phone photo, not a RAW file
 

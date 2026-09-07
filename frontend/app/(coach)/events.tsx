@@ -1,12 +1,13 @@
 import { useCallback, useState } from "react";
-import { View, ScrollView, RefreshControl, Pressable, Modal, TextInput, Platform, Alert } from "react-native";
+import { View, ScrollView, RefreshControl, Pressable, Modal, TextInput, Platform, Alert, Image } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import { api } from "@/src/api";
 import { AppText, Header, Card, Button, Loading, EmptyState } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
+import { pickAndUpload } from "@/src/upload";
 
-const BLANK = { title: "", date: "", time_label: "", location: "", body: "" };
+const BLANK = { title: "", date: "", time_label: "", location: "", body: "", photo_url: "" };
 
 /** Members see the day spelled out; coaches type the ISO date so it sorts. */
 function prettyDate(iso?: string) {
@@ -41,11 +42,17 @@ export default function CoachEvents() {
   const [editing, setEditing] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [photosOn, setPhotosOn] = useState(true);
 
   const load = useCallback(async () => {
     try { setData(await api.get("/community/events?include_past=true")); }
     catch { setData({ events: [], past: [] }); }
+    // Say photos are unavailable up front rather than after someone has gone
+    // and chosen one from their library.
+    try { setPhotosOn(!!(await api.get("/media/status")).configured); }
+    catch { setPhotosOn(false); }
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -53,7 +60,7 @@ export default function CoachEvents() {
   const startEdit = (ev: any) => {
     setForm({
       title: ev.title || "", date: ev.date || "", time_label: ev.time_label || "",
-      location: ev.location || "", body: ev.body || "",
+      location: ev.location || "", body: ev.body || "", photo_url: ev.photo_url || "",
     });
     setEditing(ev.id); setError(null); setOpen(true);
   };
@@ -69,12 +76,23 @@ export default function CoachEvents() {
     setSaving(true); setError(null);
     try {
       if (editing) await api.patch(`/community/events/${editing}`, form);
-      else await api.post("/community/events", form);
+      else await api.post("/community/events", { ...form, photo_url: form.photo_url || null });
       setOpen(false); setForm(BLANK); setEditing(null);
       await load();
     } catch (e: any) {
       setError(e?.message || "That event could not be saved.");
     } finally { setSaving(false); }
+  };
+
+  const attachPhoto = async () => {
+    if (uploading) return;
+    setUploading(true); setError(null);
+    try {
+      const url = await pickAndUpload("event");
+      if (url) setForm((f: any) => ({ ...f, photo_url: url }));
+    } catch (e: any) {
+      setError(e?.message || "That photo could not be added.");
+    } finally { setUploading(false); }
   };
 
   const remove = (ev: any) =>
@@ -167,6 +185,14 @@ export default function CoachEvents() {
                       <Feather name="trash-2" size={17} color={colors.error} />
                     </Pressable>
                   </View>
+                  {ev.photo_url ? (
+                    <Image
+                      testID={`event-photo-${ev.id}`}
+                      source={{ uri: ev.photo_thumb || ev.photo_url }}
+                      style={{ width: "100%", height: 130, borderRadius: radius.md, marginTop: space.sm, backgroundColor: colors.panel2 }}
+                      resizeMode="cover"
+                    />
+                  ) : null}
                   {ev.body ? (
                     <AppText variant="body" style={{ marginTop: space.sm }}>{ev.body}</AppText>
                   ) : null}
@@ -208,6 +234,46 @@ export default function CoachEvents() {
               <AppText variant="small" style={{ color: colors.faint, marginTop: 4 }}>
                 Members see this on their home screen the moment you save it.
               </AppText>
+
+              <View style={{ marginTop: space.md }}>
+                <AppText variant="label">Photo</AppText>
+                {form.photo_url ? (
+                  <View style={{ marginTop: 6 }}>
+                    <Image
+                      testID="event-photo-preview"
+                      source={{ uri: form.photo_url }}
+                      style={{ width: "100%", height: 150, borderRadius: radius.md, backgroundColor: colors.panel2 }}
+                      resizeMode="cover"
+                    />
+                    <View style={{ flexDirection: "row", gap: 10, marginTop: 8 }}>
+                      <Pressable testID="event-photo-replace" onPress={attachPhoto} disabled={uploading}
+                        style={{ flex: 1, alignItems: "center", paddingVertical: 9, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, opacity: uploading ? 0.5 : 1 }}>
+                        <AppText style={{ fontFamily: font.displaySemi, fontSize: 13, color: colors.subtle }}>Replace</AppText>
+                      </Pressable>
+                      <Pressable testID="event-photo-clear" onPress={() => setForm((f: any) => ({ ...f, photo_url: "" }))}
+                        style={{ flex: 1, alignItems: "center", paddingVertical: 9, borderRadius: radius.md, borderWidth: 1, borderColor: colors.error }}>
+                        <AppText style={{ fontFamily: font.displaySemi, fontSize: 13, color: colors.error }}>Remove</AppText>
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : !photosOn ? (
+                  <View testID="event-photos-off"
+                    style={{ marginTop: 6, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.panel2 }}>
+                    <AppText variant="small" style={{ color: colors.warning }}>
+                      Photo uploads aren't switched on for this server yet. You can still post
+                      the event — add the photo once it's configured.
+                    </AppText>
+                  </View>
+                ) : (
+                  <Pressable testID="event-photo-add" onPress={attachPhoto} disabled={uploading}
+                    style={{ marginTop: 6, height: 96, borderRadius: radius.md, borderWidth: 1, borderStyle: "dashed", borderColor: colors.border, backgroundColor: colors.panel2, alignItems: "center", justifyContent: "center", gap: 6, opacity: uploading ? 0.5 : 1 }}>
+                    <Ionicons name={uploading ? "hourglass-outline" : "image-outline"} size={22} color={colors.faint} />
+                    <AppText variant="small" style={{ color: colors.faint }}>
+                      {uploading ? "Uploading…" : "Add a photo (optional)"}
+                    </AppText>
+                  </Pressable>
+                )}
+              </View>
 
               {field("Title", "title", "HYROX simulation morning")}
               {field("Date", "date", "2026-10-12")}

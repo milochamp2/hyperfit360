@@ -215,6 +215,15 @@ export default function Home() {
                     </View>
                   ) : null}
 
+                  {ev.photo_url ? (
+                    <Image
+                      testID={`home-event-photo-${ev.id}`}
+                      source={{ uri: ev.photo_thumb || ev.photo_url }}
+                      style={{ width: "100%", height: 140, borderRadius: radius.md, marginTop: space.sm, backgroundColor: colors.panel2 }}
+                      resizeMode="cover"
+                    />
+                  ) : null}
+
                   {ev.body ? (
                     <AppText variant="small" style={{ color: colors.subtle, marginTop: 5, lineHeight: 18 }}>
                       {ev.body}

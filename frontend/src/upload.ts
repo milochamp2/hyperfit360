@@ -10,14 +10,16 @@ import { api } from "@/src/api";
  * Returns null when the person backs out of the picker - that is a normal
  * outcome, not an error worth showing them.
  */
-export async function pickAndUpload(kind: "avatar" | "community"): Promise<string | null> {
+export async function pickAndUpload(kind: "avatar" | "community" | "event"): Promise<string | null> {
   const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!perm.granted) throw new Error("HYPERFIT360 needs permission to open your photos.");
 
   const picked = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ["images"],
     allowsEditing: true,
-    aspect: kind === "avatar" ? [1, 1] : undefined,   // avatars are shown in a circle
+    // Avatars are shown in a circle; an event photo is a wide banner on both
+    // the coach's list and the member's dashboard, so crop it that way up front.
+    aspect: kind === "avatar" ? [1, 1] : kind === "event" ? [16, 9] : undefined,
     quality: 0.8,                                     // a phone photo, not a print master
   });
   if (picked.canceled || !picked.assets?.length) return null;
