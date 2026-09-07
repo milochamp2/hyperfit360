@@ -51,6 +51,22 @@ export default function CoachMemberDetail() {
 
   const m = data.member;
 
+  // Mirrors the member's own home screen. Deliberately the same fields, from
+  // the same server-side computation, so a coach and a member discussing
+  // "this week" are looking at one set of numbers.
+  const onTrack = m.weekly_target ? m.completed_this_week >= m.weekly_target : false;
+  const vital = (label: string, value: any, unit?: string, tone?: string) => (
+    <View style={{ flex: 1 }}>
+      <AppText style={{ fontFamily: font.displaySemi, fontSize: 17, color: tone || colors.onSurface }}>
+        {value ?? "—"}
+        <AppText style={{ fontSize: 11, color: colors.faint }}>{unit ? ` ${unit}` : ""}</AppText>
+      </AppText>
+      <AppText style={{ fontFamily: font.displaySemi, fontSize: 9, letterSpacing: 1, color: colors.faint, marginTop: 1 }}>
+        {label}
+      </AppText>
+    </View>
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="coach-member-detail">
       <Header title={m.name} subtitle={m.pathway} onBack={() => router.back()} />
@@ -70,6 +86,46 @@ export default function CoachMemberDetail() {
             </Pressable>
           </View>
           {summary ? <AppText variant="body" style={{ marginTop: space.md, fontStyle: "italic" }}>{summary}</AppText> : null}
+        </Card>
+
+        {/* The member's own dashboard, as the coach sees it. */}
+        <Card testID="detail-vitals">
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <AppText variant="label">This week</AppText>
+            <AppText variant="small" style={{ color: colors.faint }}>
+              Week {m.current_week ?? "—"} of {m.total_weeks ?? "—"}
+            </AppText>
+          </View>
+
+          <View style={{ flexDirection: "row", gap: 10, marginTop: space.md }}>
+            {vital("SESSIONS", `${m.completed_this_week ?? 0}/${m.weekly_target ?? 0}`, undefined,
+              onTrack ? colors.success : colors.warning)}
+            {vital("STREAK", m.streak, m.streak === 1 ? "wk" : "wks")}
+            {vital("READINESS", m.readiness, "%",
+              m.readiness_band === "Low" ? colors.error
+                : m.readiness_band === "Great" ? colors.success : undefined)}
+            {vital("RECOVERY", m.recovery_this_week, "days")}
+          </View>
+
+          <View style={{ flexDirection: "row", gap: 10, marginTop: space.md }}>
+            {vital("NUTRITION", m.nutrition_has_plan ? m.nutrition_pct : null, "%")}
+            {vital("VOLUME", m.total_volume, "kg")}
+            {vital("MYZONE", m.myzone_connected ? "Linked" : "—")}
+            <View style={{ flex: 1 }} />
+          </View>
+
+          {/* Say when a number is missing because nothing was logged, rather
+              than letting a dash read as a zero. */}
+          {m.readiness === null || m.readiness === undefined ? (
+            <AppText variant="small" style={{ color: colors.faint, marginTop: space.md }}>
+              No readiness logged today — the dash is missing data, not a low score.
+            </AppText>
+          ) : null}
+          {!m.nutrition_has_plan ? (
+            <AppText variant="small" style={{ color: colors.faint, marginTop: 4 }}>
+              No nutrition plan set for this member yet.
+            </AppText>
+          ) : null}
         </Card>
 
         {/* Progress report — always available */}

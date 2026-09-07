@@ -510,21 +510,15 @@ def _today_session(program):
 
 @api.get("/member/home")
 async def member_home(u: dict = Depends(current_user)):
-    program, logs, current_week = await _program_state(u)
+    state = await _program_state(u)
+    program, logs, current_week = state
     sched_entry, day = _today_session(program)
     session = await db.sessions.find_one({"id": sched_entry["session_id"]}, NO_ID)
     logged_today = any(l["week"] == current_week and l["day"] == day for l in logs)
 
-    target = len(program["schedule"])
-    done_this_week = len({l["day"] for l in logs if l["week"] == current_week})
-
-    # streak: consecutive weeks (ending at last logged) with >=1 session
-    weeks_set = {l["week"] for l in logs}
-    streak = 0
-    w = max(weeks_set) if weeks_set else 0
-    while w in weeks_set:
-        streak += 1
-        w -= 1
+    # Adherence, streak, readiness and nutrition all come from the same helper
+    # the coach's view uses, so the two screens cannot drift apart.
+    v = await _member_vitals(u, state)
 
     # check-in due
     ci = await db.checkins.find_one({"member_id": u["id"], "week": current_week}, NO_ID)
@@ -533,26 +527,10 @@ async def member_home(u: dict = Depends(current_user)):
 
     # progress snapshot
     squat_best = 0
-    total_vol = sum(l.get("volume", 0) for l in logs)
     for l in logs:
         for e in l["entries"]:
             if e["exercise_id"] == "ex_backsquat":
                 squat_best = max(squat_best, max((s["load"] for s in e["sets"]), default=0))
-
-    # ---- At-a-glance (readiness / nutrition / recovery) ----
-    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    rec_daily = await db.recovery_daily.find_one({"member_id": u["id"], "date": today_str}, NO_ID)
-    readiness = compute_readiness(rec_daily) if rec_daily else None
-    nut_plan = u.get("nutrition_plan")
-    nut_doc = await db.nutrition_daily.find_one({"member_id": u["id"], "date": today_str}, NO_ID)
-    nut_consumed = sum(((nut_doc.get("meals") if nut_doc else {}) or {}).values())
-    nut_target = nut_plan["calorie"] if nut_plan else None
-    nut_pct = round(nut_consumed / nut_target * 100) if nut_target else None
-    rec_all = await db.recovery_daily.find({"member_id": u["id"]}, NO_ID).to_list(60)
-    from datetime import date as _date, timedelta as _td
-    week_start = _date.today() - _td(days=_date.today().weekday())
-    rec_this_week = sum(1 for r in rec_all if r.get("date", "") >= week_start.strftime("%Y-%m-%d")
-                        and (r.get("activities") or any(r.get(k) is not None for k in READINESS_KEYS)))
 
     # ---- Latest progress (best recent HYROX station improvement or lift PB) ----
     latest_progress = None
@@ -569,19 +547,22 @@ async def member_home(u: dict = Depends(current_user)):
     interval = fmt_mmss(hyrox_target_seconds(min(12, current_week)))
 
     return {
-        "current_week": current_week, "total_weeks": program["weeks"], "program_name": program["name"],
+        "current_week": v["current_week"], "total_weeks": v["total_weeks"],
+        "program_name": v["program_name"],
         "today": {"day": day, "session_id": sched_entry["session_id"], "title": session["title"] if session else "",
                   "focus": session["focus"] if session else "", "logged": logged_today,
                   "pods": len(session["pods"]) if session else 0},
-        "weekly_target": target, "completed_this_week": done_this_week, "streak": streak,
+        "weekly_target": v["weekly_target"], "completed_this_week": v["completed_this_week"],
+        "streak": v["streak"],
         "checkin": {"due": ci is None, "week": current_week,
                     "last_status": (last_ci.get("coach_reply") and "answered") if last_ci else None,
                     "last_reply": last_ci.get("coach_reply") if last_ci else None,
                     "action_item": last_ci.get("action_item") if last_ci else None},
-        "snapshot": {"squat_best": squat_best, "total_volume": round(total_vol), "sessions_logged": len(logs)},
-        "glance": {"readiness": readiness, "readiness_band": readiness_band(readiness),
-                   "nutrition_pct": nut_pct, "nutrition_has_plan": bool(nut_plan),
-                   "recovery_this_week": rec_this_week},
+        "snapshot": {"squat_best": squat_best, "total_volume": v["total_volume"],
+                     "sessions_logged": v["sessions_logged"]},
+        "glance": {"readiness": v["readiness"], "readiness_band": v["readiness_band"],
+                   "nutrition_pct": v["nutrition_pct"], "nutrition_has_plan": v["nutrition_has_plan"],
+                   "recovery_this_week": v["recovery_this_week"]},
         "interval": interval,
         "latest_progress": latest_progress,
         "announcements": await db.announcements.find({}, NO_ID).sort("date", -1).to_list(5),
@@ -716,23 +697,85 @@ async def my_assessments(u: dict = Depends(current_user)):
 
 
 # ============================ Coach ============================
+async def _member_vitals(m: dict, state=None) -> dict:
+    """The numbers that describe how a member is going, computed once.
+
+    Both sides of the app answer the same questions - how far through the
+    program are they, are they on track this week, how are they sleeping, are
+    they eating to plan - and before this they answered them from separate
+    queries with different limits. A member reading 62 sessions while their
+    coach read 50 is not a rounding difference, it is two different stories
+    about the same person, so everything shared now comes from here.
+    """
+    program, logs, current_week = state if state else await _program_state(m)
+
+    weeks_set = {l["week"] for l in logs}
+    streak = 0
+    w = max(weeks_set) if weeks_set else 0
+    while w in weeks_set:
+        streak += 1
+        w -= 1
+
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    rec_daily = await db.recovery_daily.find_one({"member_id": m["id"], "date": today_str}, NO_ID)
+    readiness = compute_readiness(rec_daily) if rec_daily else None
+
+    nut_plan = m.get("nutrition_plan")
+    nut_doc = await db.nutrition_daily.find_one({"member_id": m["id"], "date": today_str}, NO_ID)
+    nut_consumed = sum(((nut_doc.get("meals") if nut_doc else {}) or {}).values())
+    nut_target = nut_plan["calorie"] if nut_plan else None
+    nut_pct = round(nut_consumed / nut_target * 100) if nut_target else None
+
+    from datetime import date as _date, timedelta as _td
+    week_start = _date.today() - _td(days=_date.today().weekday())
+    rec_all = await db.recovery_daily.find({"member_id": m["id"]}, NO_ID).to_list(60)
+    rec_this_week = sum(1 for r in rec_all if r.get("date", "") >= week_start.strftime("%Y-%m-%d")
+                        and (r.get("activities") or any(r.get(k) is not None for k in READINESS_KEYS)))
+
+    return {
+        "program_name": program["name"] if program else "Hyperfit Program",
+        "current_week": current_week,
+        "total_weeks": program["weeks"] if program else 0,
+        "weekly_target": len(program["schedule"]) if program else 0,
+        "completed_this_week": len({l["day"] for l in logs if l["week"] == current_week}),
+        "sessions_logged": len(logs),
+        "weeks_logged": len(weeks_set),
+        "streak": streak,
+        "total_volume": round(sum(l.get("volume", 0) for l in logs)),
+        "last_activity": max((l["date"] for l in logs if l.get("date")), default=None),
+        "readiness": readiness,
+        "readiness_band": readiness_band(readiness),
+        "nutrition_pct": nut_pct,
+        "nutrition_has_plan": bool(nut_plan),
+        "recovery_this_week": rec_this_week,
+    }
+
+
 async def _member_summary(m: dict):
-    logs = await db.workout_logs.find({"member_id": m["id"]}, NO_ID).sort("week", -1).to_list(50)
-    last_activity = logs[0]["date"] if logs else None
+    v = await _member_vitals(m)
     latest_ci = await db.checkins.find({"member_id": m["id"]}, NO_ID).sort("week", -1).to_list(1)
     latest_ci = latest_ci[0] if latest_ci else None
-    program = await db.programs.find_one({"id": m.get("program_id", "prog_8wk")}, NO_ID)
-    weeks_logged = {l["week"] for l in logs}
+    myzone = await db.myzone_accounts.find_one({"member_id": m["id"]}, NO_ID)
     return {
         "id": m["id"], "name": m.get("name"), "role": m["role"], "avatar": m.get("avatar"),
-        "pathway": program["name"] if program else "Hyperfit Program",
-        "last_activity": last_activity, "sessions_logged": len(logs),
+        "pathway": v["program_name"],
+        "last_activity": v["last_activity"], "sessions_logged": v["sessions_logged"],
         "checkin": None if not latest_ci else {
             "week": latest_ci["week"], "flags": latest_ci.get("flags", []),
             "answered": bool(latest_ci.get("coach_reply")), "submitted_at": latest_ci.get("submitted_at"),
             "help_requested": latest_ci.get("help_requested"),
         },
-        "weeks_logged": len(weeks_logged),
+        "weeks_logged": v["weeks_logged"],
+        # Everything below is what the member sees on their own home screen.
+        # A coach opening the record should be reading the same thing.
+        "current_week": v["current_week"], "total_weeks": v["total_weeks"],
+        "weekly_target": v["weekly_target"], "completed_this_week": v["completed_this_week"],
+        "streak": v["streak"], "total_volume": v["total_volume"],
+        "readiness": v["readiness"], "readiness_band": v["readiness_band"],
+        "nutrition_pct": v["nutrition_pct"], "nutrition_has_plan": v["nutrition_has_plan"],
+        "recovery_this_week": v["recovery_this_week"],
+        "myzone_connected": bool(myzone),
+        "myzone_last_sync": myzone.get("last_sync") if myzone else None,
     }
 
 

@@ -38,8 +38,20 @@ export default function Members() {
               <Avatar name={m.name} uri={m.avatar} />
               <View style={{ flex: 1 }}>
                 <AppText variant="h3" style={{ fontSize: 16 }}>{m.name}</AppText>
-                <AppText variant="small">{m.pathway} · {m.sessions_logged} sessions</AppText>
+                <AppText variant="small">
+                  {m.pathway} · Wk {m.current_week ?? "—"}/{m.total_weeks ?? "—"} · {m.sessions_logged} sessions
+                </AppText>
                 <View style={{ flexDirection: "row", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+                  {/* This week's adherence, so the list answers "who is falling
+                      behind" without opening every record. */}
+                  {m.weekly_target ? (
+                    <Tag
+                      label={`${m.completed_this_week}/${m.weekly_target} this week`}
+                      severity={m.completed_this_week >= m.weekly_target ? "low"
+                        : m.completed_this_week === 0 ? "high" : "medium"}
+                    />
+                  ) : null}
+                  {m.readiness_band === "Low" ? <Tag label="Low readiness" severity="high" /> : null}
                   {m.checkin ? (
                     m.checkin.answered ? <Tag label={`Wk ${m.checkin.week} answered`} severity="low" /> :
                     m.checkin.flags?.length ? m.checkin.flags.slice(0, 2).map((f: any, i: number) => <Tag key={i} label={f.label} severity={f.severity} />) :

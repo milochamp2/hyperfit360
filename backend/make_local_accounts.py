@@ -47,6 +47,11 @@ async def main():
             # rather than the one under test.
             "profile": {"dob": "1990-01-01"},
         }
+        # Coach views are ownership-gated ("Not your athlete"), so the local
+        # members have to belong to the local coach or half the coach-side
+        # endpoints answer 403 instead of exercising anything.
+        if role != "coach":
+            doc["coach_id"] = "u_coach_local"
         existing = await db.users.find_one({"email": email})
         if existing:
             doc.pop("hashed_password", None)     # don't clobber a password in use
