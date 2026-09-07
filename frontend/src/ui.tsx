@@ -48,17 +48,25 @@ export function AppText({
  */
 export function useTabBarStyle() {
   const insets = useSafeAreaInsets();
+  const bottom = Math.max(insets.bottom, TAB_BAR_MIN_PAD);
   return {
     backgroundColor: colors.panel,
     borderTopColor: colors.border,
     borderTopWidth: 1,
-    height: TAB_BAR_CONTENT + Math.max(insets.bottom, TAB_BAR_MIN_PAD),
-    paddingTop: 8,
-    paddingBottom: Math.max(insets.bottom, TAB_BAR_MIN_PAD),
+    // height has to cover BOTH paddings plus the content, or the labels render
+    // outside the bar and get clipped - which is exactly what happened when the
+    // top padding was left out of this sum.
+    height: TAB_BAR_PAD_TOP + TAB_BAR_CONTENT + bottom,
+    paddingTop: TAB_BAR_PAD_TOP,
+    paddingBottom: bottom,
   };
 }
 
-const TAB_BAR_CONTENT = 52;   // icon + label
+// Icon (24) + the gap under it (4) + a label line at 11px (~16), plus a few
+// pixels spare so a larger system font does not immediately clip. This matches
+// the 48px the old hard-coded iOS layout actually gave its content.
+const TAB_BAR_CONTENT = 48;
+const TAB_BAR_PAD_TOP = 8;
 const TAB_BAR_MIN_PAD = 10;   // breathing room where there is no inset to respect
 
 // ---------------- Screen ----------------

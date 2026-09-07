@@ -6,7 +6,10 @@ export const colors = {
   onSurface: "#FFFFFF",
   muted: "#E5E7EB",
   subtle: "#9AA5B1",
-  faint: "#5B6672",
+  // #5B6672 measured 2.77:1 on panel2 and 3.37:1 on surface - under the 4.5:1
+  // WCAG AA wants for small text, and this token dresses 149 labels. Lightened
+  // until the worst background clears AA while staying dimmer than `subtle`.
+  faint: "#7F8A96",
   brand: "#22E4E4",
   onBrand: "#080B0D",
   brandDim: "#0B4242",
