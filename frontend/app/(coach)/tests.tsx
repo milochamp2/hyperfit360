@@ -26,6 +26,26 @@ export default function Tests() {
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const battery = batteries.find((b) => b.id === batteryId);
+  const member = members.find((m) => m.id === memberId);
+
+  /**
+   * Selecting an athlete pins the battery they were tested on before.
+   *
+   * The server now refuses a retest on a different battery, because comparing
+   * a sprint time against a squat weight produced real percentages in a real
+   * member's report. Defaulting it here means a coach never hits that error.
+   */
+  const pickMember = (m: any) => {
+    setMemberId(m.id);
+    setValues({});
+    if (m.test_battery_id && batteries.some((b) => b.id === m.test_battery_id)) {
+      setBatteryId(m.test_battery_id);
+    }
+  };
+
+  // Locked once a baseline exists: changing it is the mistake, not the intent.
+  const batteryLocked = !!(member?.test_battery_id
+    && batteries.some((b) => b.id === member.test_battery_id));
 
   const submit = async () => {
     if (!memberId || !battery) { setMsg("Select a member and battery."); return; }
@@ -52,22 +72,48 @@ export default function Tests() {
           <AppText variant="label" style={{ marginBottom: space.sm }}>Athlete</AppText>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {members.map((m) => (
-              <Pressable key={m.id} testID={`test-member-${m.id}`} onPress={() => setMemberId(m.id)} style={[styles.pick, memberId === m.id && { backgroundColor: colors.brand, borderColor: colors.brand }]}>
-                <AppText style={{ color: memberId === m.id ? colors.onBrand : colors.muted, fontFamily: font.displayMed, fontSize: 13 }}>{m.name}</AppText>
+              <Pressable key={m.id} testID={`test-member-${m.id}`} onPress={() => pickMember(m)} style={[styles.pick, memberId === m.id && { backgroundColor: colors.brand, borderColor: colors.brand }]}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <AppText style={{ color: memberId === m.id ? colors.onBrand : colors.muted, fontFamily: font.displayMed, fontSize: 13 }}>{m.name}</AppText>
+                  {/* Week 1/12 only means something on the 12-week program. */}
+                  {!m.twelve_week_enrolled ? (
+                    <Feather name="alert-circle" size={12}
+                      color={memberId === m.id ? colors.onBrand : colors.warning} />
+                  ) : null}
+                </View>
               </Pressable>
             ))}
           </View>
+
+          {member && !member.twelve_week_enrolled ? (
+            <AppText testID="test-not-enrolled" variant="small" style={{ color: colors.warning, marginTop: space.sm }}>
+              {member.name.split(" ")[0]} isn't on the 12-Week Program, so a Week 12 retest
+              will never come around. You can still record a baseline.
+            </AppText>
+          ) : null}
         </Card>
 
         <Card>
           <AppText variant="label" style={{ marginBottom: space.sm }}>Battery</AppText>
           <View style={{ flexDirection: "row", gap: 8, marginBottom: space.md }}>
             {batteries.map((b) => (
-              <Pressable key={b.id} testID={`test-battery-${b.id}`} onPress={() => setBatteryId(b.id)} style={[styles.pick, batteryId === b.id && { backgroundColor: colors.brand, borderColor: colors.brand }]}>
+              <Pressable key={b.id} testID={`test-battery-${b.id}`}
+                onPress={() => !batteryLocked && setBatteryId(b.id)}
+                disabled={batteryLocked && b.id !== batteryId}
+                style={[styles.pick, batteryId === b.id && { backgroundColor: colors.brand, borderColor: colors.brand },
+                  batteryLocked && b.id !== batteryId && { opacity: 0.35 }]}>
                 <AppText style={{ color: batteryId === b.id ? colors.onBrand : colors.muted, fontFamily: font.displayMed, fontSize: 13 }}>{b.name}</AppText>
               </Pressable>
             ))}
           </View>
+
+          {batteryLocked ? (
+            <AppText testID="battery-locked-hint" variant="small" style={{ color: colors.faint, marginBottom: space.md }}>
+              Locked to the battery {member.name.split(" ")[0]} was tested on at Week 1 — a
+              retest has to measure the same things to compare.
+            </AppText>
+          ) : null}
+
           <AppText variant="label" style={{ marginBottom: space.sm }}>Testing point</AppText>
           <View style={{ flexDirection: "row", gap: 8 }}>
             {[1, 12].map((w) => (

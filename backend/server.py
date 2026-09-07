@@ -776,6 +776,10 @@ async def _member_summary(m: dict):
         "recovery_this_week": v["recovery_this_week"],
         "myzone_connected": bool(myzone),
         "myzone_last_sync": myzone.get("last_sync") if myzone else None,
+        # For the test recorder: who a Week 1/12 assessment is even meaningful
+        # for, and which battery they were tested on last time.
+        "twelve_week_enrolled": bool(m.get("twelve_week_enrolled")),
+        "test_battery_id": m.get("test_battery_id"),
     }
 
 
@@ -897,25 +901,70 @@ async def test_batteries(u: dict = Depends(require_roles("coach", "admin"))):
 @api.post("/coach/test")
 async def record_test(body: AssessmentIn, u: dict = Depends(require_roles("coach", "admin"))):
     battery = await db.test_batteries.find_one({"id": body.battery_id}, NO_ID)
+    if not battery:
+        # This was fetched and then ignored, so an unknown battery id produced an
+        # assessment nothing could ever interpret.
+        raise HTTPException(400, "Unknown test battery")
+
+    member = await db.users.find_one({"id": body.member_id}, NO_ID)
+    if not member:
+        raise HTTPException(404, "Member not found")
+
+    # Every result has to belong to the battery it claims. Without this a retest
+    # recorded against the wrong battery still lands in the database and the
+    # comparison happily divides a sprint time by a squat weight.
+    allowed = {t["key"] for t in battery.get("tests", [])}
+    unknown = [r.key for r in body.results if r.key not in allowed]
+    if unknown:
+        raise HTTPException(400,
+                            f"These measures are not part of {battery['name']}: "
+                            + ", ".join(sorted(unknown)))
+
+    # A retest has to be comparable with its own baseline, so it must use the
+    # same battery. Catching it here is the difference between "please use the
+    # general battery" and a member reading that they got 91% worse.
+    if body.week != 1:
+        baseline = await db.assessments.find(
+            {"member_id": body.member_id, "week": 1}, NO_ID).sort("date", -1).to_list(1)
+        if baseline and baseline[0].get("battery_id") != body.battery_id:
+            prior = await db.test_batteries.find_one({"id": baseline[0]["battery_id"]}, NO_ID)
+            raise HTTPException(400,
+                                "This member's Week 1 test used "
+                                f"{prior['name'] if prior else 'a different battery'}. "
+                                "Retest with the same one so the results compare.")
+
     import uuid
     doc = {"id": "assess_" + uuid.uuid4().hex[:10], "member_id": body.member_id, "coach_id": u["id"],
            "battery_id": body.battery_id, "week": body.week, "phase": f"Week {body.week}",
            "date": now_iso(), "complete": body.complete, "notes": body.notes,
            "results": [r.model_dump() for r in body.results]}
     await db.assessments.insert_one(doc)
+
+    # Remember which battery this athlete is tested on, so the retest defaults to
+    # it instead of relying on the coach remembering months later.
+    await db.users.update_one({"id": body.member_id},
+                              {"$set": {"test_battery_id": body.battery_id}})
+
     await audit(u["id"], u["role"], "test_recorded", doc["id"], {"member": body.member_id, "week": body.week})
     doc.pop("_id", None)
     return {"ok": True, "assessment": doc}
 
 
 async def _assessment_compare(member_id: str):
-    assessments = await db.assessments.find({"member_id": member_id}, NO_ID).to_list(50)
+    # Sorted newest first, so re-recording a week takes effect. Unsorted, `next`
+    # returned whichever was written first and a coach could never fix a typo -
+    # the wrong baseline stayed in the member's report for good.
+    assessments = await db.assessments.find(
+        {"member_id": member_id}, NO_ID).sort("date", -1).to_list(50)
     w1 = next((a for a in assessments if a["week"] == 1), None)
     w12 = next((a for a in assessments if a["week"] == 12), None)
     comparison = []
     if w1:
         b = {r["key"]: r for r in w1["results"]}
-        a12 = {r["key"]: r for r in (w12["results"] if w12 else [])}
+        # Historical rows were written before batteries were enforced, so guard
+        # here too rather than trusting what is already stored.
+        comparable = w12 is not None and w12.get("battery_id") == w1.get("battery_id")
+        a12 = {r["key"]: r for r in (w12["results"] if comparable else [])}
         battery = await db.test_batteries.find_one({"id": w1["battery_id"]}, NO_ID)
         dirs = {t["key"]: t.get("direction", "up") for t in (battery["tests"] if battery else [])}
         cats = {t["key"]: t.get("category", "strength") for t in (battery["tests"] if battery else [])}
@@ -930,8 +979,12 @@ async def _assessment_compare(member_id: str):
                                "category": cats.get(k, "strength"),
                                "week1": base["value"], "week12": later["value"] if later else None,
                                "change_pct": change, "improved": improved})
-    return {"has_baseline": w1 is not None, "has_retest": w12 is not None,
+    # has_retest drives "your report is ready" in the member's journey, so it has
+    # to mean a retest that actually compares, not merely one that exists.
+    retest = w12 is not None and (w1 is None or w12.get("battery_id") == w1.get("battery_id"))
+    return {"has_baseline": w1 is not None, "has_retest": retest,
             "week1_date": w1["date"] if w1 else None, "week12_date": w12["date"] if w12 else None,
+            "battery_id": w1.get("battery_id") if w1 else None,
             "comparison": comparison, "raw": assessments}
 
 
