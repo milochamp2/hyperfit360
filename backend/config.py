@@ -57,7 +57,7 @@ def check() -> list[str]:
             "insecure OAuth redirects.")
     # An explicitly-set callback overrides everything above, so it can still be
     # a localhost address even when the base URL is right.
-    for var in ("MYZONE_REDIRECT_URI", "STRAVA_REDIRECT_URI"):
+    for var in ("MYZONE_REDIRECT_URI",):
         value = os.environ.get(var) or ""
         if IS_HOSTED and value and is_local(value):
             problems.append(

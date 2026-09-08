@@ -7,11 +7,9 @@ import { AppText, Header, Card, Loading } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 import { CLASS_LOGOS } from "@/src/class-logos";
 
-const STRAVA_ORANGE = "#FC4C02";
 const MYZONE_RED = "#E11D2A";
 const WHATSAPP_GREEN = "#25D366";
 const MYZONE_LOGO = require("@/assets/images/myzone.png");
-const STRAVA_LOGO = require("@/assets/images/strava.png");
 
 /** One program row. Collapsed by default; expands in place rather than navigating. */
 function ProgramRow({ c, open, onToggle, router }: any) {
@@ -144,21 +142,16 @@ function ConnectRow({ name, sub, colour, logo, logoFill, icon, connected, onPres
 export default function Programs() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
-  const [strava, setStrava] = useState<any>(null);
   const [mz, setMz] = useState<any>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try { setData(await api.get("/member/classes")); } catch {}
-    try { setStrava(await api.get("/member/strava/status")); } catch { setStrava(null); }
     try { setMz(await api.get("/member/myzone/status")); } catch { setMz(null); }
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  // Always via the Strava screen rather than kicking off OAuth from here: that screen is
-  // where a refusal (Strava not configured, or unreachable) can actually be shown.
-  const openStrava = () => router.push("/(member)/strava");
 
   if (!data) return <Loading testID="programs-loading" />;
 
@@ -196,12 +189,6 @@ export default function Programs() {
         ))}
 
         <AppText variant="label" style={{ marginTop: space.md }}>Connected apps</AppText>
-        <ConnectRow
-          testID="connect-strava" name="Strava" colour={STRAVA_ORANGE} logo={STRAVA_LOGO} logoFill
-          connected={!!strava?.connected}
-          sub={strava?.connected ? `Synced as ${strava.athlete_name}` : "Sync your runs and rides"}
-          onPress={openStrava}
-        />
         <ConnectRow
           testID="connect-whatsapp" name="Message your coach" colour={WHATSAPP_GREEN} icon="logo-whatsapp"
           connected={false} cta="OPEN"

@@ -81,8 +81,7 @@ PRIVACY = {
             "coach, and reports you make about other members' content.",
 
             "Connected services, if you link them: session data from MyZone "
-            "(effort points, heart rate, duration, calories) and activity data "
-            "from Strava.",
+            "(effort points, heart rate, duration and calories).",
 
             "Technical information needed to run the service: your device's IP "
             "address in server logs, and records of failed sign-in attempts used "
@@ -134,8 +133,8 @@ PRIVACY = {
             "reply, the relevant details are sent to Anthropic's Claude API to "
             "generate that draft. Anthropic does not use this to train models. "
             "A coach reviews every suggestion before you see it.",
-            "MyZone and Strava — only if you connect them, and only to read your "
-            "own activity data. We never write anything back to those accounts.",
+            "MyZone — only if you connect it, and only to read your own belt "
+            "data. We never write anything back to your MyZone account.",
             "Apple and Google — if you use their sign-in.",
             "Some of these providers store or process data outside Australia, "
             "including in the United States and Singapore. By using the app you "
@@ -168,7 +167,7 @@ PRIVACY = {
             "and, if you have a password, to enter it.",
             "This removes your profile, training history, check-ins, assessments, "
             "nutrition and recovery logs, health records and photos, and revokes "
-            "our access to any MyZone or Strava account you connected.",
+            "our access to your MyZone account if you connected one.",
             "Posts you made in the community feed are kept but detached from you "
             "and shown as \"Former member\". Deleting them outright would remove "
             "parts of conversations other members are still having. If you want a "
@@ -335,8 +334,8 @@ HEALTH = {
         ]},
 
         {"heading": "Heart rate and belt data", "body": [
-            "Heart rate, effort and calorie figures from MyZone or Strava are "
-            "estimates produced by those devices. They are not clinical "
+            "Heart rate, effort and calorie figures from MyZone are "
+            "estimates produced by that device. They are not clinical "
             "measurements and should not be used to make health decisions.",
         ]},
 

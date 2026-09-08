@@ -81,7 +81,7 @@ class TestPolicyAccuracy:
     def test_the_privacy_policy_names_every_third_party_we_send_data_to(self):
         text = " ".join(p for s in legal.PRIVACY["sections"] for p in s["body"])
         for provider in ("Cloudinary", "MongoDB", "Render", "Anthropic",
-                         "MyZone", "Strava", "Apple", "Google"):
+                         "MyZone", "Apple", "Google"):
             assert provider in text, f"{provider} receives data but is not disclosed"
 
     def test_it_explains_how_to_delete_an_account(self):
@@ -145,11 +145,12 @@ class TestDeletionKeepsThePromise:
             "deletion must revoke MyZone, not just forget the token"
         assert "myzone_accounts" in body and "myzone_pkce" in body
 
-    def test_strava_is_in_the_deletion_path(self):
+    def test_old_strava_rows_are_still_cleared(self):
+        """Strava was removed, but accounts linked while it existed still hold rows."""
         source = (Path(__file__).resolve().parents[1] / "server.py").read_text(encoding="utf-8")
         start = source.index('@api.delete("/member/account")')
         body = source[start:start + 4000]
-        assert "strava.deauthorize" in body
+        assert "strava_accounts" in body
 
     def test_every_member_keyed_collection_is_deleted_or_anonymised(self):
         """A collection added later and forgotten here leaves data behind."""

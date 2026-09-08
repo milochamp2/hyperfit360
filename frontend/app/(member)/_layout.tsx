@@ -49,7 +49,6 @@ export default function MemberLayout() {
       <Tabs.Screen name="recovery" options={{ href: null }} />
       <Tabs.Screen name="partners" options={{ href: null }} />
       <Tabs.Screen name="checkin" options={{ href: null }} />
-      <Tabs.Screen name="strava" options={{ href: null }} />
       <Tabs.Screen name="myzone" options={{ href: null }} />
       <Tabs.Screen name="whatsapp" options={{ href: null }} />
     </Tabs>

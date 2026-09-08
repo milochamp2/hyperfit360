@@ -293,7 +293,7 @@ export default function Profile() {
           open={open === "delete"} onPress={() => expand("delete")} testID="profile-delete">
           <AppText variant="small" style={{ color: colors.subtle, lineHeight: 19 }}>
             This erases your profile, training history, check-ins, nutrition and recovery
-            logs, and disconnects Strava. Your posts in Community stay but are shown as
+            logs, and disconnects MyZone. Your posts in Community stay but are shown as
             "Former member". This cannot be undone.
           </AppText>
           <TextInput

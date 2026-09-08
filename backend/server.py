@@ -17,7 +17,6 @@ from security import (
 import config
 import legal
 from seed import seed, ensure_classes
-import strava
 import apple_auth
 import google_auth
 import media
@@ -2858,14 +2857,16 @@ async def community_delete_event(eid: str, u: dict = Depends(current_user)):
     return {"ok": True, "id": eid}
 
 
-# ============================ Strava (connected app) ============================
-# OAuth lives here, not in strava.py, so that module stays a thin HTTP client with no
-# database or auth knowledge.
+# ============================ OAuth landing page ============================
+# Shared by every provider that redirects a member's browser back to us.
 
-def _strava_page(title: str, message: str, ok: bool = True):
-    """Landing page for Strava's redirect. Strava sends the member's *browser* here, and
-    on a phone that's an external browser with no route back into the app — so this says
-    "go back to the app" rather than pretending it can redirect them there."""
+def _oauth_page(title: str, message: str, ok: bool = True):
+    """Landing page for an OAuth provider's redirect.
+
+    The provider sends the member's *browser* here, and on a phone that is an
+    external browser with no route back into the app - so this says "go back to
+    the app" rather than pretending it can redirect them there.
+    """
     from fastapi.responses import HTMLResponse
     from html import escape
     accent = "#22E4E4" if ok else "#F87171"
@@ -2879,120 +2880,12 @@ def _strava_page(title: str, message: str, ok: bool = True):
         f'<div style="color:#22E4E4;letter-spacing:3px;font-size:11px;margin-top:2px">SELF. CARE. CLUB.</div>'
         f'<h1 style="font-size:20px;color:{accent};margin:34px 0 12px">{escape(title)}</h1>'
         f'<p style="color:#9AA5B1;font-size:15px;line-height:22px;margin:0">{escape(message)}</p>'
-        f'<p style="margin:30px 0 0"><a href="{escape(strava.APP_WEB_URL)}" '
+        f'<p style="margin:30px 0 0"><a href="{escape(config.APP_WEB_URL)}" '
         f'style="background:#22E4E4;color:#04110F;text-decoration:none;padding:12px 22px;'
         f'border-radius:8px;font-weight:bold;font-size:14px">Back to HYPERFIT360</a></p>'
         f'</div></body>',
         status_code=200 if ok else 400,
     )
-
-
-async def _strava_access_token(acct: dict) -> str:
-    """A usable access token for an account, refreshing and persisting it when stale."""
-    if not strava.is_expired(acct.get("expires_at")):
-        return acct["access_token"]
-    tok = await strava.refresh_token(acct["refresh_token"])
-    # Strava rotates the refresh token on most refreshes; keep the old one if it doesn't.
-    await db.strava_accounts.update_one({"member_id": acct["member_id"]}, {"$set": {
-        "access_token": tok.get("access_token"),
-        "refresh_token": tok.get("refresh_token") or acct["refresh_token"],
-        "expires_at": tok.get("expires_at"),
-    }})
-    return tok["access_token"]
-
-
-@api.get("/member/strava/status")
-async def strava_status(u: dict = Depends(current_user)):
-    acct = await db.strava_accounts.find_one({"member_id": u["id"]}, NO_ID)
-    if not acct:
-        return {"configured": strava.configured(), "connected": False}
-    return {
-        "configured": strava.configured(),
-        "connected": True,
-        "athlete_name": acct.get("athlete_name"),
-        "athlete_id": acct.get("athlete_id"),
-        "connected_at": acct.get("connected_at"),
-        "last_sync": acct.get("last_sync"),
-        # Strava lets the member untick activity access on the consent screen. The
-        # connection still succeeds, so the app has to be told the list will be empty.
-        "can_read_activities": "activity:read" in (acct.get("scope") or ""),
-    }
-
-
-@api.get("/member/strava/authorize")
-async def strava_authorize(u: dict = Depends(current_user)):
-    # The callback arrives as a bare browser redirect with no Authorization header, so
-    # the member is carried across in a short-lived signed state token instead.
-    return {"url": strava.authorize_url(make_token(u["id"], "strava_state", minutes=10))}
-
-
-@api.get("/member/strava/callback")
-async def strava_callback(code: str | None = None, state: str | None = None,
-                          scope: str = "", error: str | None = None):
-    """Public on purpose — Strava redirects the browser here with no app credentials."""
-    if error or not code or not state:
-        return _strava_page("Not connected",
-                            "Strava didn't finish the connection. You can try again from "
-                            "Programs → Connected apps.", ok=False)
-    try:
-        member_id = decode_token(state, "strava_state")["sub"]
-    except HTTPException:
-        return _strava_page("Link expired",
-                            "That connection link has expired. Start again from "
-                            "Programs → Connected apps.", ok=False)
-    member = await db.users.find_one({"id": member_id, "disabled": {"$ne": True}}, NO_ID)
-    if not member:
-        return _strava_page("Not connected",
-                            "We couldn't match that to an active HYPERFIT360 account.", ok=False)
-    try:
-        tok = await strava.exchange_code(code)
-    except HTTPException as e:
-        return _strava_page("Not connected", str(e.detail), ok=False)
-
-    athlete = tok.get("athlete") or {}
-    name = (" ".join(x for x in (athlete.get("firstname"), athlete.get("lastname")) if x).strip()
-            or athlete.get("username") or "Strava athlete")
-    await db.strava_accounts.replace_one({"member_id": member_id}, {
-        "member_id": member_id,
-        "athlete_id": athlete.get("id"),
-        "athlete_name": name,
-        "access_token": tok.get("access_token"),
-        "refresh_token": tok.get("refresh_token"),
-        "expires_at": tok.get("expires_at"),
-        "scope": scope,
-        "connected_at": now_iso(),
-        "last_sync": None,
-    }, upsert=True)
-    await audit(member_id, member.get("role", "member"), "strava_connected", member_id,
-                {"athlete_id": athlete.get("id")})
-    logger.info(f"Strava connected for member {member_id}")
-    return _strava_page("Strava connected",
-                        f"{name} is linked to HYPERFIT360. Head back to the app — your runs "
-                        "and rides are under Programs → Connected apps.")
-
-
-@api.get("/member/strava/activities")
-async def strava_activities(limit: int = 20, u: dict = Depends(current_user)):
-    acct = await db.strava_accounts.find_one({"member_id": u["id"]}, NO_ID)
-    if not acct:
-        raise HTTPException(404, "Strava isn't connected yet")
-    raw = await strava.list_activities(await _strava_access_token(acct),
-                                       per_page=max(1, min(limit, 50)))
-    synced = now_iso()
-    await db.strava_accounts.update_one({"member_id": u["id"]}, {"$set": {"last_sync": synced}})
-    return {"athlete_name": acct.get("athlete_name"), "last_sync": synced,
-            "can_read_activities": "activity:read" in (acct.get("scope") or ""),
-            "activities": [strava.public_activity(a) for a in raw]}
-
-
-@api.delete("/member/strava")
-async def strava_disconnect(u: dict = Depends(current_user)):
-    acct = await db.strava_accounts.find_one({"member_id": u["id"]}, NO_ID)
-    if acct and acct.get("access_token"):
-        await strava.deauthorize(acct["access_token"])
-    await db.strava_accounts.delete_one({"member_id": u["id"]})
-    await audit(u["id"], u["role"], "strava_disconnected", u["id"], {})
-    return {"ok": True}
 
 
 # ============================ MyZone ============================
@@ -3046,29 +2939,29 @@ async def myzone_callback(code: str | None = None, state: str | None = None,
                           error: str | None = None):
     """Public on purpose - MyZone redirects the browser here with no app credentials."""
     if error or not code or not state:
-        return _strava_page("Not connected",
+        return _oauth_page("Not connected",
                             "MyZone didn't finish the connection. You can try again from "
                             "Programs → Connected apps.", ok=False)
     try:
         member_id = decode_token(state, "myzone_state")["sub"]
     except HTTPException:
-        return _strava_page("Link expired",
+        return _oauth_page("Link expired",
                             "That connection link has expired. Start again from "
                             "Programs → Connected apps.", ok=False)
     member = await db.users.find_one({"id": member_id, "disabled": {"$ne": True}}, NO_ID)
     if not member:
-        return _strava_page("Not connected",
+        return _oauth_page("Not connected",
                             "We couldn't match that to an active HYPERFIT360 account.", ok=False)
     pkce = await db.myzone_pkce.find_one_and_delete({"member_id": member_id, "state": state})
     if not pkce:
         # One verifier, one use. A replayed callback has nothing left to spend.
-        return _strava_page("Link expired",
+        return _oauth_page("Link expired",
                             "That connection link has already been used. Start again from "
                             "the MyZone screen in the app.", ok=False)
     try:
         tok = await myzone.exchange_code(code, pkce["verifier"])
     except HTTPException as e:
-        return _strava_page("Not connected", str(e.detail), ok=False)
+        return _oauth_page("Not connected", str(e.detail), ok=False)
 
     # Moves are addressed per account, so the id has to be resolved now - without
     # it the connection would succeed and then return nothing.
@@ -3080,7 +2973,7 @@ async def myzone_callback(code: str | None = None, state: str | None = None,
         account = {}
     account_id = account.get("accountId")
     if not account_id:
-        return _strava_page("Not connected",
+        return _oauth_page("Not connected",
                             "MyZone connected but wouldn't tell us which account to read. "
                             "Please try again, or let the team know.", ok=False)
     name = myzone.account_name(account)
@@ -3099,7 +2992,7 @@ async def myzone_callback(code: str | None = None, state: str | None = None,
     }, upsert=True)
     await audit(member_id, member.get("role", "member"), "myzone_connected", member_id, {})
     logger.info("MyZone connected for member %s", member_id)
-    return _strava_page("MyZone connected",
+    return _oauth_page("MyZone connected",
                         f"{name} is linked to HYPERFIT360. Head back to the app - your belt "
                         "data is under Programs → Connected apps.")
 
@@ -3256,18 +3149,8 @@ async def delete_account(body: DeleteAccountIn, u: dict = Depends(current_user))
 
     uid = u["id"]
 
-    # Let Strava know, so our access is revoked at their end rather than merely
-    # forgotten at ours.
-    acct = await db.strava_accounts.find_one({"member_id": uid}, NO_ID)
-    if acct and acct.get("access_token"):
-        try:
-            await strava.deauthorize(acct["access_token"])
-        except Exception:
-            logger.warning("strava deauthorize failed during account deletion")
-    await db.strava_accounts.delete_many({"member_id": uid})
-
-    # Same for MyZone. Keeping a live access token for an account that no longer
-    # exists would mean we could still read their belt data after they left.
+    # Keeping a live access token for an account that no longer exists would mean
+    # we could still read their belt data after they left.
     mz = await db.myzone_accounts.find_one({"member_id": uid}, NO_ID)
     if mz and mz.get("access_token"):
         try:
@@ -3276,6 +3159,9 @@ async def delete_account(body: DeleteAccountIn, u: dict = Depends(current_user))
             logger.warning("myzone revoke failed during account deletion")
     await db.myzone_accounts.delete_many({"member_id": uid})
     await db.myzone_pkce.delete_many({"member_id": uid})
+
+    # Strava was removed, but rows written while it existed still have to go.
+    await db.strava_accounts.delete_many({"member_id": uid})
 
     deleted = {}
     for name in MEMBER_DATA_COLLECTIONS:
