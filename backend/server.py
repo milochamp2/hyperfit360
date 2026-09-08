@@ -14,6 +14,7 @@ from security import (
     STAFF, hash_password, verify_password, make_token, decode_token, current_user,
     require_roles, public_user,
 )
+import config
 import legal
 from seed import seed, ensure_classes
 import strava
@@ -1110,9 +1111,7 @@ async def coach_send_report(member_id: str, body: SendReportIn, u: dict = Depend
         "token": token, "member_id": member_id, "snapshot": _public_snapshot(report),
         "created_at": existing["created_at"] if existing else now_iso(), "updated_at": now_iso(),
         "created_by": u["id"]}, upsert=True)
-    import os
-    base = (os.environ.get("EXPO_BACKEND_URL") or os.environ.get("PUBLIC_BASE_URL") or "").rstrip("/")
-    link = f"{base}/api/share/report/{token}" if base else None
+    link = f"{config.PUBLIC_BASE_URL}/api/share/report/{token}"
     name = m.get("name") or "Your athlete"
     stats = report.get("stats", {})
     link_html = (f'<p style="margin:16px 0"><a href="{escape(link)}" '
@@ -3369,6 +3368,9 @@ async def _startup():
     await db.users.create_index("email", unique=True)
     await seed()
     await ensure_classes()
+    # Print where this server thinks it lives, and complain loudly about the
+    # settings that look fine locally and are broken in production.
+    config.log_startup()
     logger.info("HyperFit backend ready.")
 
 

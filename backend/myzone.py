@@ -35,6 +35,8 @@ import httpx
 from dotenv import load_dotenv
 from fastapi import HTTPException
 
+import config
+
 load_dotenv(Path(__file__).parent / ".env")
 
 logger = logging.getLogger("hyperfit.myzone")
@@ -48,11 +50,13 @@ API_BASE = (os.environ.get("MYZONE_API_BASE") or "https://ext-api.myzone.org/v1"
 # their accountId, and the two moves scopes cover sessions and heart rate.
 SCOPE = os.environ.get("MYZONE_SCOPE") or "openid profile read:accounts read:moves read:moves:hr"
 
+# Resolved once in config.py so a hosted deploy never falls back to localhost.
+PUBLIC_BASE_URL = config.PUBLIC_BASE_URL
+APP_WEB_URL = config.APP_WEB_URL
+
 CLIENT_ID = os.environ.get("MYZONE_CLIENT_ID")
 CLIENT_SECRET = os.environ.get("MYZONE_CLIENT_SECRET")
-PUBLIC_BASE_URL = (os.environ.get("PUBLIC_BASE_URL") or "http://127.0.0.1:8001").rstrip("/")
 REDIRECT_URI = os.environ.get("MYZONE_REDIRECT_URI") or f"{PUBLIC_BASE_URL}/api/member/myzone/callback"
-APP_WEB_URL = (os.environ.get("APP_WEB_URL") or "http://localhost:8081").rstrip("/")
 
 # How long a fetched list of moves is reused before going back to MyZone.
 # Belt data lands minutes after a session, so a few minutes stale costs the

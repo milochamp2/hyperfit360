@@ -15,6 +15,8 @@ from urllib.parse import urlencode
 
 import httpx
 from fastapi import HTTPException
+
+import config
 from dotenv import load_dotenv
 from pathlib import Path
 
@@ -27,11 +29,13 @@ TOKEN_URL = "https://www.strava.com/oauth/token"
 DEAUTH_URL = "https://www.strava.com/oauth/deauthorize"
 API_BASE = "https://www.strava.com/api/v3"
 
+# Resolved once in config.py so a hosted deploy never falls back to localhost.
+PUBLIC_BASE_URL = config.PUBLIC_BASE_URL
+APP_WEB_URL = config.APP_WEB_URL
+
 CLIENT_ID = os.environ.get("STRAVA_CLIENT_ID")
 CLIENT_SECRET = os.environ.get("STRAVA_CLIENT_SECRET")
-PUBLIC_BASE_URL = (os.environ.get("PUBLIC_BASE_URL") or "http://127.0.0.1:8001").rstrip("/")
 REDIRECT_URI = os.environ.get("STRAVA_REDIRECT_URI") or f"{PUBLIC_BASE_URL}/api/member/strava/callback"
-APP_WEB_URL = (os.environ.get("APP_WEB_URL") or "http://localhost:8081").rstrip("/")
 
 # Read-only: profile + activity list. We never write to a member's Strava.
 SCOPE = "read,activity:read"
