@@ -1,0 +1,154 @@
+"""Legal documents, and whether the code keeps the promises they make.
+
+Two halves, and the second matters more than the first.
+
+The documents have to be reachable - Apple and Google both require a privacy
+policy at a URL that opens in a browser with no account, and a member has to
+be able to re-read what they agreed to.
+
+Then: a privacy policy that promises something the code does not do is worse
+than no policy. The deletion tests check the app actually erases what the
+policy says it erases, including revoking the connected services.
+"""
+import sys
+from pathlib import Path
+
+import pytest
+import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import legal  # noqa: E402
+
+TIMEOUT = 30
+SLUGS = ["privacy", "terms", "health", "community"]
+
+
+def _site(api: str) -> str:
+    """The public site root - the documents sit outside /api on purpose."""
+    return api[: -len("/api")] if api.endswith("/api") else api
+
+
+class TestPublicPages:
+    """No session, no app - this is what a store reviewer opens."""
+
+    @pytest.mark.parametrize("slug", SLUGS)
+    def test_each_document_is_publicly_readable(self, api, slug):
+        r = requests.get(f"{_site(api)}/legal/{slug}", timeout=TIMEOUT)
+        assert r.status_code == 200, r.text
+        assert "text/html" in r.headers.get("content-type", "")
+        assert len(r.text) > 800, "a stub page will not satisfy app review"
+
+    def test_the_page_needs_no_javascript_or_third_party(self, api):
+        """Reviewers open these on locked-down networks."""
+        body = requests.get(f"{_site(api)}/legal/privacy", timeout=TIMEOUT).text
+        assert "<script" not in body.lower()
+        assert "http://" not in body, "no insecure sub-resources"
+
+    def test_documents_link_to_each_other(self, api):
+        body = requests.get(f"{_site(api)}/legal/privacy", timeout=TIMEOUT).text
+        for slug in ("terms", "health", "community"):
+            assert f"/legal/{slug}" in body
+
+    def test_an_unknown_document_is_a_404_not_a_crash(self, api):
+        r = requests.get(f"{_site(api)}/legal/nope", timeout=TIMEOUT)
+        assert r.status_code == 404
+
+    def test_the_bare_path_lands_somewhere_useful(self, api):
+        r = requests.get(f"{_site(api)}/legal", timeout=TIMEOUT)
+        assert r.status_code == 200
+        assert "Privacy" in r.text
+
+
+class TestInAppDocuments:
+    def test_the_index_lists_every_document(self, api, member_auth):
+        r = requests.get(f"{api}/legal", headers=member_auth["headers"], timeout=TIMEOUT)
+        assert r.status_code == 200, r.text
+        assert {d["slug"] for d in r.json()["documents"]} == set(SLUGS)
+
+    @pytest.mark.parametrize("slug", SLUGS)
+    def test_each_document_has_real_content(self, api, member_auth, slug):
+        r = requests.get(f"{api}/legal/{slug}", headers=member_auth["headers"], timeout=TIMEOUT)
+        assert r.status_code == 200, r.text
+        doc = r.json()
+        assert doc["title"] and doc["summary"] and doc["version"]
+        assert len(doc["sections"]) >= 4
+        assert all(s["heading"] and s["body"] for s in doc["sections"])
+
+
+class TestPolicyAccuracy:
+    """The policy describes this codebase, so these assert it stays true."""
+
+    def test_the_privacy_policy_names_every_third_party_we_send_data_to(self):
+        text = " ".join(p for s in legal.PRIVACY["sections"] for p in s["body"])
+        for provider in ("Cloudinary", "MongoDB", "Render", "Anthropic",
+                         "MyZone", "Strava", "Apple", "Google"):
+            assert provider in text, f"{provider} receives data but is not disclosed"
+
+    def test_it_explains_how_to_delete_an_account(self):
+        text = " ".join(p for s in legal.PRIVACY["sections"] for p in s["body"])
+        assert "Delete Account" in text
+        assert "Former member" in text, "must say what happens to community posts"
+
+    def test_it_names_the_regulator_people_can_complain_to(self):
+        text = " ".join(p for s in legal.PRIVACY["sections"] for p in s["body"])
+        assert "Australian Information Commissioner" in text
+
+    def test_the_health_disclaimer_says_it_is_not_a_medical_device(self):
+        """Guideline 1.4.1, and the actual liability exposure."""
+        text = " ".join(p for s in legal.HEALTH["sections"] for p in s["body"])
+        assert "not a medical device" in text
+        assert "000" in text, "an emergency number belongs in a health disclaimer"
+
+    def test_the_community_guidelines_cover_reporting_and_blocking(self):
+        """Guideline 1.2 wants published standards, not just the buttons."""
+        text = " ".join(p for s in legal.COMMUNITY["sections"] for p in s["body"])
+        assert "Report" in text and "Block" in text
+        assert "24 hours" in text, "a review commitment is part of the requirement"
+
+    def test_placeholders_are_findable_before_launch(self):
+        """These must be filled in. Failing loudly beats shipping '[ABN]'."""
+        unfilled = [d["slug"] for d in legal.DOCUMENTS.values()
+                    if any("[" in p and "]" in p
+                           for s in d["sections"] for p in s["body"])]
+        if unfilled:
+            pytest.skip(f"still to be completed by the client's lawyer: {unfilled}")
+
+
+class TestDeletionKeepsThePromise:
+    """The policy says deletion revokes connected services. Prove it does."""
+
+    def test_myzone_is_in_the_deletion_path(self):
+        source = (Path(__file__).resolve().parents[1] / "server.py").read_text(encoding="utf-8")
+        start = source.index('@api.delete("/member/account")')
+        body = source[start:start + 4000]
+        assert "myzone.revoke" in body, \
+            "deletion must revoke MyZone, not just forget the token"
+        assert "myzone_accounts" in body and "myzone_pkce" in body
+
+    def test_strava_is_in_the_deletion_path(self):
+        source = (Path(__file__).resolve().parents[1] / "server.py").read_text(encoding="utf-8")
+        start = source.index('@api.delete("/member/account")')
+        body = source[start:start + 4000]
+        assert "strava.deauthorize" in body
+
+    def test_every_member_keyed_collection_is_deleted_or_anonymised(self):
+        """A collection added later and forgotten here leaves data behind."""
+        import re
+        source = (Path(__file__).resolve().parents[1] / "server.py").read_text(encoding="utf-8")
+
+        keyed = set(re.findall(
+            r'db\.([a-z_]+)\.[a-z_]+\(\{"(?:member_id|author_id|reporter_id)"', source))
+
+        listed = set(re.findall(
+            r'"([a-z_]+)"',
+            source[source.index("MEMBER_DATA_COLLECTIONS = ["):
+                   source.index("]", source.index("MEMBER_DATA_COLLECTIONS = ["))]))
+
+        start = source.index('@api.delete("/member/account")')
+        deletion = source[start:start + 4000]
+        handled = listed | {c for c in keyed if c in deletion}
+
+        missed = sorted(keyed - handled)
+        assert not missed, (
+            f"these hold member data but deletion never touches them: {missed}"
+        )

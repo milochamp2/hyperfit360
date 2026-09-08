@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { View, Pressable, ScrollView } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useAuth } from "@/src/auth";
 import { api } from "@/src/api";
@@ -63,6 +64,7 @@ function MultiChips({ options, value, onToggle, testIDPrefix }: any) {
 }
 
 export default function Onboarding() {
+  const router = useRouter();
   const { refresh, logout } = useAuth();
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
@@ -182,8 +184,20 @@ export default function Onboarding() {
               </Card>
             )}
             <AppText variant="h2" style={{ marginBottom: space.md }}>Waiver & consent</AppText>
-            <ConsentRow label="I accept the pre-exercise waiver and assumption of risk." value={waiver} onToggle={() => setWaiver((v) => !v)} testID="ob-waiver" />
-            <ConsentRow label="I accept the Privacy Policy (AU privacy & health records). Consent is revocable." value={privacy} onToggle={() => setPrivacy((v) => !v)} testID="ob-privacy" />
+            <ConsentRow label="I accept the pre-exercise waiver and assumption of risk."
+              value={waiver} onToggle={() => setWaiver((v) => !v)} testID="ob-waiver"
+              readSlug="health" readLabel="Health & Safety Disclaimer" />
+            <ConsentRow label="I accept the Privacy Policy and Terms of Use. Consent is revocable."
+              value={privacy} onToggle={() => setPrivacy((v) => !v)} testID="ob-privacy"
+              readSlug="privacy" readLabel="Privacy Policy" />
+
+            <Pressable testID="ob-read-terms" onPress={() => router.push("/legal/terms")}
+              style={{ flexDirection: "row", alignItems: "center", gap: 5, marginLeft: 36, marginTop: 2 }}>
+              <Feather name="file-text" size={12} color={colors.brand} />
+              <AppText style={{ color: colors.brand, fontFamily: font.displayMed, fontSize: 12 }}>
+                Read the Terms of Use
+              </AppText>
+            </Pressable>
             {error ? <AppText variant="small" style={{ color: colors.error, marginTop: space.sm }} testID="ob-error">{error}</AppText> : null}
           </View>
         )}
@@ -201,13 +215,27 @@ export default function Onboarding() {
   );
 }
 
-function ConsentRow({ label, value, onToggle, testID }: any) {
+function ConsentRow({ label, value, onToggle, testID, readSlug, readLabel }: any) {
+  const router = useRouter();
   return (
-    <Pressable onPress={onToggle} testID={testID} style={{ flexDirection: "row", gap: 12, alignItems: "center", paddingVertical: 10 }}>
-      <View style={{ width: 24, height: 24, borderRadius: 6, borderWidth: 1.5, borderColor: value ? colors.brand : colors.borderStrong, backgroundColor: value ? colors.brand : "transparent", alignItems: "center", justifyContent: "center" }}>
-        {value ? <Feather name="check" size={16} color={colors.onBrand} /> : null}
-      </View>
-      <AppText variant="body" style={{ flex: 1 }}>{label}</AppText>
-    </Pressable>
+    <View style={{ paddingVertical: 10 }}>
+      <Pressable onPress={onToggle} testID={testID} style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+        <View style={{ width: 24, height: 24, borderRadius: 6, borderWidth: 1.5, borderColor: value ? colors.brand : colors.borderStrong, backgroundColor: value ? colors.brand : "transparent", alignItems: "center", justifyContent: "center" }}>
+          {value ? <Feather name="check" size={16} color={colors.onBrand} /> : null}
+        </View>
+        <AppText variant="body" style={{ flex: 1 }}>{label}</AppText>
+      </Pressable>
+
+      {/* Agreeing to something you cannot open is not consent. */}
+      {readSlug ? (
+        <Pressable testID={`${testID}-read`} onPress={() => router.push(`/legal/${readSlug}`)}
+          style={{ flexDirection: "row", alignItems: "center", gap: 5, marginLeft: 36, marginTop: 2 }}>
+          <Feather name="file-text" size={12} color={colors.brand} />
+          <AppText style={{ color: colors.brand, fontFamily: font.displayMed, fontSize: 12 }}>
+            Read the {readLabel}
+          </AppText>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }

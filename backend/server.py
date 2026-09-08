@@ -14,6 +14,7 @@ from security import (
     STAFF, hash_password, verify_password, make_token, decode_token, current_user,
     require_roles, public_user,
 )
+import legal
 from seed import seed, ensure_classes
 import strava
 import apple_auth
@@ -3266,6 +3267,17 @@ async def delete_account(body: DeleteAccountIn, u: dict = Depends(current_user))
             logger.warning("strava deauthorize failed during account deletion")
     await db.strava_accounts.delete_many({"member_id": uid})
 
+    # Same for MyZone. Keeping a live access token for an account that no longer
+    # exists would mean we could still read their belt data after they left.
+    mz = await db.myzone_accounts.find_one({"member_id": uid}, NO_ID)
+    if mz and mz.get("access_token"):
+        try:
+            await myzone.revoke(mz["access_token"])
+        except Exception:
+            logger.warning("myzone revoke failed during account deletion")
+    await db.myzone_accounts.delete_many({"member_id": uid})
+    await db.myzone_pkce.delete_many({"member_id": uid})
+
     deleted = {}
     for name in MEMBER_DATA_COLLECTIONS:
         res = await db[name].delete_many({"member_id": uid})
@@ -3281,6 +3293,15 @@ async def delete_account(body: DeleteAccountIn, u: dict = Depends(current_user))
     if anon.modified_count:
         deleted["community_messages_anonymised"] = anon.modified_count
 
+    # Moderation reports name both the reporter and the author, so a departing
+    # member's name has to come out of them. The report itself stays: it is the
+    # record of a decision a moderator made, and other people are party to it.
+    for field, label in (("reporter_id", "reporter"), ("author_id", "author")):
+        res = await db.content_reports.update_many(
+            {field: uid}, {"$set": {field: None, f"{label}_name": "Former member"}})
+        if res.modified_count:
+            deleted[f"content_reports_{label}_anonymised"] = res.modified_count
+
     # The audit trail is kept on purpose - it is the record of what staff did,
     # and it must survive the subject leaving. It holds ids, not personal detail.
     await audit(uid, u.get("role", "member"), "account_deleted", uid,
@@ -3292,6 +3313,41 @@ async def delete_account(body: DeleteAccountIn, u: dict = Depends(current_user))
 
 
 # ============================ App wiring ============================
+# ============================ Legal documents ============================
+# Served rather than bundled, so wording can be revised without an app release.
+# The public HTML routes sit outside /api because Apple and Google both require
+# a privacy policy at a URL that opens in a browser with no account.
+
+
+@api.get("/legal")
+async def legal_index():
+    return {"documents": legal.index(), "version": legal.VERSION}
+
+
+@api.get("/legal/{slug}")
+async def legal_document(slug: str):
+    doc = legal.get(slug)
+    if not doc:
+        raise HTTPException(404, "No such document")
+    return doc
+
+
+@app.get("/legal/{slug}", include_in_schema=False)
+async def legal_page(slug: str):
+    from fastapi.responses import HTMLResponse
+    html = legal.as_html(slug)
+    if not html:
+        raise HTTPException(404, "No such document")
+    return HTMLResponse(html)
+
+
+@app.get("/legal", include_in_schema=False)
+async def legal_pages():
+    """Store reviewers land here as often as on a specific document."""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse("/legal/privacy")
+
+
 app.include_router(api)
 # Auth is a Bearer header, never a cookie, so credentials must be off: pairing
 # allow_credentials with "*" is rejected by browsers and would let any origin

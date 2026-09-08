@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { View, ScrollView, LayoutAnimation, Platform, UIManager, TextInput, Pressable, ActivityIndicator } from "react-native";
 import { Ionicons, Feather } from "@expo/vector-icons";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useAuth } from "@/src/auth";
 import { api } from "@/src/api";
 import { AppText, Header, Card, Button, Avatar } from "@/src/ui";
@@ -11,6 +11,13 @@ import { pickAndUpload } from "@/src/upload";
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
+
+const LEGAL_DOCS = [
+  { slug: "privacy", title: "Privacy Policy" },
+  { slug: "terms", title: "Terms of Use" },
+  { slug: "health", title: "Health & Safety Disclaimer" },
+  { slug: "community", title: "Community Guidelines" },
+];
 
 function Row({ icon, title, subtitle, open, onPress, testID, children }: any) {
   return (
@@ -45,6 +52,7 @@ function Line({ label, value }: any) {
 
 export default function Profile() {
   const { user, logout, refresh } = useAuth();
+  const router = useRouter();
   const [open, setOpen] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -254,9 +262,26 @@ export default function Profile() {
           <AppText variant="body">Questions about your program? Message your coach on WhatsApp, or send a check-in from your program screen.</AppText>
         </Row>
 
-        <Row icon="information-circle-outline" title="About HYPERFIT360" subtitle="Version & legal" open={open === "about"} onPress={() => expand("about")} testID="profile-about">
+        {/* The documents a member agreed to at signup have to stay reachable
+            afterwards - both stores check for this, and it is the difference
+            between consent and a checkbox. */}
+        <Row icon="document-text-outline" title="Legal" subtitle="Privacy, terms, health & community"
+          open={open === "legal"} onPress={() => expand("legal")} testID="profile-legal">
+          {LEGAL_DOCS.map((d) => (
+            <Pressable key={d.slug} testID={`legal-link-${d.slug}`}
+              onPress={() => router.push(`/legal/${d.slug}`)}
+              style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 }}>
+              <Feather name="file-text" size={15} color={colors.brand} />
+              <AppText variant="body" style={{ flex: 1, color: colors.onSurface }}>{d.title}</AppText>
+              <Feather name="chevron-right" size={16} color={colors.faint} />
+            </Pressable>
+          ))}
+        </Row>
+
+        <Row icon="information-circle-outline" title="About HYPERFIT360" subtitle="Version & contact" open={open === "about"} onPress={() => expand("about")} testID="profile-about">
           <Line label="App" value="HYPERFIT360" />
           <Line label="Version" value="1.0.0" />
+          <Line label="Contact" value="admin@hyperfit.com.au" />
           <AppText variant="small" style={{ marginTop: 4 }}>SELF. CARE. CLUB.</AppText>
         </Row>
 
