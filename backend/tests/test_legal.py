@@ -105,13 +105,33 @@ class TestPolicyAccuracy:
         assert "Report" in text and "Block" in text
         assert "24 hours" in text, "a review commitment is part of the requirement"
 
-    def test_placeholders_are_findable_before_launch(self):
-        """These must be filled in. Failing loudly beats shipping '[ABN]'."""
-        unfilled = [d["slug"] for d in legal.DOCUMENTS.values()
-                    if any("[" in p and "]" in p
-                           for s in d["sections"] for p in s["body"])]
-        if unfilled:
-            pytest.skip(f"still to be completed by the client's lawyer: {unfilled}")
+    def test_no_placeholders_remain_in_member_facing_text(self):
+        """Shipping a policy that says '[ABN]' is worse than shipping none."""
+        unfilled = [(d["slug"], p) for d in legal.DOCUMENTS.values()
+                    for s in d["sections"] for p in s["body"]
+                    if "[" in p and "]" in p]
+        assert not unfilled, f"unfilled placeholders: {unfilled}"
+
+    def test_the_operating_entity_is_named(self):
+        """A privacy policy has to say who is accountable under it."""
+        assert "Pty Ltd" in legal.ENTITY
+        assert "ABN" in legal.ENTITY
+
+    def test_the_abn_passes_its_checksum(self):
+        """A mistyped ABN is invisible by eye and wrong in a legal document.
+
+        ATO algorithm: subtract 1 from the first digit, apply the weightings,
+        and a valid ABN sums to a multiple of 89.
+        """
+        import re
+        digits = re.sub(r"\D", "", legal.ENTITY.split("ABN")[1])
+        assert len(digits) == 11, f"an ABN is 11 digits, got {len(digits)}"
+
+        weights = [10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19]
+        d = [int(c) for c in digits]
+        d[0] -= 1
+        assert sum(x * y for x, y in zip(d, weights)) % 89 == 0, \
+            f"ABN {digits} fails the ATO checksum - check it on abr.business.gov.au"
 
 
 class TestDeletionKeepsThePromise:

@@ -22,8 +22,8 @@ policy at a URL reachable without signing in.
   ---------------------------------------------------------------------------
 """
 
-# Anything a real solicitor must confirm or the client must supply.
-ENTITY = "[LEGAL ENTITY NAME] (ABN [ABN])"
+# The operating entity. Anything still bracketed below is outstanding.
+ENTITY = "Hyper Fit Pty Ltd (ABN 71 666 386 750)"
 TRADING_AS = "HYPERFIT360"
 ADDRESS = "3/636 Whitehorse Road, Mitcham VIC 3132, Australia"
 CONTACT_EMAIL = "admin@hyperfit.com.au"
@@ -240,13 +240,16 @@ TERMS = {
             "treatment. See the Health & Safety Disclaimer.",
         ]},
 
+        # If in-app purchases or subscriptions are ever added, this section has to
+        # set out pricing, renewal and cancellation, and both stores require their
+        # own billing to be used for digital goods. Today nothing is charged here.
         {"heading": "Membership and payment", "body": [
             "Gym membership, personal training and program fees are handled "
-            "separately from this app under your membership agreement with us. "
-            "Nothing is charged through the app.",
-            "[CONFIRM: if in-app purchases or subscriptions are added later, this "
-            "section must set out pricing, renewal, and cancellation, and Apple "
-            "and Google require their own billing to be used.]",
+            "separately from this app, under your membership agreement with us. "
+            "Nothing is charged through the app and the app does not take payment "
+            "details.",
+            "Questions about fees, billing or cancelling your membership go to "
+            f"{CONTACT_EMAIL} or {CONTACT_PHONE}.",
         ]},
 
         {"heading": "Acceptable use", "body": [
