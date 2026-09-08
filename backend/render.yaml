@@ -33,8 +33,10 @@ services:
         value: hyperfit360
       - key: JWT_SECRET          # generate a long random string; rotating it signs everyone out
         sync: false
-      - key: PUBLIC_BASE_URL     # https://api.hyperfit.com.au - used to build callback URLs
-        sync: false
+      # PUBLIC_BASE_URL is deliberately absent. config.py falls back to Render's
+      # own RENDER_EXTERNAL_URL, so a fresh deploy builds correct callback and
+      # report URLs with nothing to fill in. Add it here only once a custom
+      # domain exists, and set it to that domain.
       - key: APP_WEB_URL         # where OAuth bounces members back to
         sync: false
       # Native apps send no Origin, so "*" is fine to launch on. Once the web
