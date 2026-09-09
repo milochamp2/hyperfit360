@@ -86,3 +86,6 @@ android-sdk/
 credentials.json
 *.key
 .credentials
+
+# Assembled deploy credentials - local only, never committed
+RENDER_VALUES.txt

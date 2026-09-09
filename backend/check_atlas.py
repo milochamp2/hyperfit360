@@ -24,6 +24,22 @@ load_dotenv(Path(__file__).parent / ".env")
 
 URL = os.environ.get("ATLAS_TEST_URL")
 
+# A custom password often contains characters that are structural in a URL - @
+# splits host from credentials, / ends the authority, # starts a fragment - so a
+# working password can still produce a broken string. Supplying it separately as
+# ATLAS_PASSWORD lets us percent-encode it correctly instead.
+PASSWORD = os.environ.get("ATLAS_PASSWORD")
+if URL and PASSWORD:
+    from urllib.parse import quote
+    encoded = quote(PASSWORD, safe="")
+    head, _, tail = URL.partition("://")
+    creds, _, host = tail.partition("@")
+    user = creds.split(":", 1)[0]
+    URL = f"{head}://{user}:{encoded}@{host}"
+    if encoded != PASSWORD:
+        print("note: the password contained characters that had to be "
+              "percent-encoded for the URL")
+
 
 def redact(url: str) -> str:
     """Host and user only - enough to spot the wrong cluster, no password."""
