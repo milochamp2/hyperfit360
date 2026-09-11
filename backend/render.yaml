@@ -33,10 +33,11 @@ services:
         value: hyperfit360
       - key: JWT_SECRET          # generate a long random string; rotating it signs everyone out
         sync: false
-      # PUBLIC_BASE_URL is deliberately absent. config.py falls back to Render's
-      # own RENDER_EXTERNAL_URL, so a fresh deploy builds correct callback and
-      # report URLs with nothing to fill in. Add it here only once a custom
-      # domain exists, and set it to that domain.
+      # The custom domain, now that it exists. Without this the fallback is
+      # Render's own onrender.com address - which works, but emailed report
+      # links would show that instead of our domain.
+      - key: PUBLIC_BASE_URL
+        value: https://api.hyperfit.com.au
       - key: APP_WEB_URL         # where OAuth bounces members back to
         sync: false
       # Native apps send no Origin, so "*" is fine to launch on. Once the web
