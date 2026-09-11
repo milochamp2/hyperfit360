@@ -15,7 +15,7 @@
       "distribution": "internal",
       "channel": "preview",
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://staging-api.hyperfit.com.au"
+        "EXPO_PUBLIC_BACKEND_URL": "https://hyperfit360-api.onrender.com"
       },
       "ios": { "simulator": false },
       "android": { "buildType": "apk" }
@@ -24,7 +24,7 @@
       "channel": "production",
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://api.hyperfit.com.au"
+        "EXPO_PUBLIC_BACKEND_URL": "https://hyperfit360-api.onrender.com"
       },
       "android": { "buildType": "app-bundle" }
     }
