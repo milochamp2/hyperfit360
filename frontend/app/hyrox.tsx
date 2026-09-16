@@ -83,7 +83,7 @@ export default function Hyrox() {
                 <AppText variant="small" style={{ color: colors.brand }}>{data.stations.length} activities</AppText>
               </View>
               <AppText variant="body">{data.stations.map((s: any) => s.name).join("  →  ")}</AppText>
-              <AppText variant="small" style={{ color: colors.faint, marginTop: space.sm }}>Sled: 100kg · Sandbag 20kg · Farmers 24/16kg · Wall balls 6/4kg</AppText>
+              <AppText variant="small" style={{ color: colors.faint, marginTop: space.sm }}>Sled 150/100kg · Sandbag 20kg · Farmers 24/16kg · Wall balls 6/4kg</AppText>
             </Card>
 
             <AppText variant="label" style={{ marginTop: space.sm }}>Log your week {week} results</AppText>
@@ -97,6 +97,7 @@ export default function Hyrox() {
                   <View style={{ flex: 1 }}>
                     <AppText variant="h3" style={{ fontSize: 15 }}>{s.n}. {s.name}</AppText>
                     <AppText variant="small">{s.track}{s.weight ? ` · ${s.weight}` : ""}</AppText>
+                    {s.cue ? <AppText variant="small" style={{ color: colors.subtle, marginTop: 2 }}>{s.cue}</AppText> : null}
                   </View>
                   <Tag label={data.target} severity="low" />
                 </View>

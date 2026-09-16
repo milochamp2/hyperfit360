@@ -84,7 +84,8 @@ class SetEntry(BaseModel):
 class LogEntry(BaseModel):
     exercise_id: str
     exercise_name: str
-    sets: list[SetEntry]
+    sets: list[SetEntry] = []
+    rounds: int | None = Field(default=None, ge=0, le=999)   # AMRAP pods count rounds, not sets
     completed: bool = True
     substitution: str | None = None
     pain_flag: bool = False
@@ -490,7 +491,12 @@ async def _program_state(u: dict):
     program = await db.programs.find_one({"id": u.get("program_id", "prog_8wk")}, NO_ID)
     if not program:
         program = await db.programs.find_one({"id": "prog_8wk"}, NO_ID)
-    logs = await db.workout_logs.find({"member_id": u["id"]}, NO_ID).to_list(1000)
+    all_logs = await db.workout_logs.find({"member_id": u["id"]}, NO_ID).to_list(1000)
+    # Only the program's own sessions move it forward. Classes like Hybrid log into
+    # the same collection, and counting them would advance a member's Strength
+    # week, streak and weekly adherence every time they took a class.
+    ids = {s["session_id"] for s in (program.get("schedule") or [])}
+    logs = [l for l in all_logs if l["session_id"] in ids] if ids else all_logs
     weeks_logged = sorted({l["week"] for l in logs})
     current_week = min(program["weeks"], (max(weeks_logged) + 1) if weeks_logged else 1)
     return program, logs, current_week
@@ -592,19 +598,23 @@ async def get_session(session_id: str, week: int = 0, u: dict = Depends(current_
     session = await db.sessions.find_one({"id": session_id}, NO_ID)
     if not session:
         raise HTTPException(404, "Session not found")
-    program, logs, current_week = await _program_state(u)
+    _program, _logs, current_week = await _program_state(u)
     if week == 0:
         week = current_week
+    # This session's own logs, fetched directly: the program-scoped logs above
+    # exclude class sessions, which still need their history and saved week.
+    logs = await db.workout_logs.find({"member_id": u["id"], "session_id": session_id}, NO_ID).to_list(200)
     # previous performance = latest prior log for this session/exercise
-    prior_logs = [l for l in logs if l["session_id"] == session_id and l["week"] < week]
+    prior_logs = [l for l in logs if l["week"] < week]
     prior_logs.sort(key=lambda l: l["week"], reverse=True)
     prev_by_ex = {}
     for l in prior_logs:
         for e in l["entries"]:
             if e["exercise_id"] not in prev_by_ex:
                 top = max(e["sets"], key=lambda s: s["load"], default=None)
-                prev_by_ex[e["exercise_id"]] = {"week": l["week"], "top_set": top, "sets": e["sets"]}
-    existing = next((l for l in logs if l["session_id"] == session_id and l["week"] == week), None)
+                prev_by_ex[e["exercise_id"]] = {"week": l["week"], "top_set": top, "sets": e["sets"],
+                                                "rounds": e.get("rounds")}
+    existing = next((l for l in logs if l["week"] == week), None)
     pods = []
     for p in session["pods"]:
         pods.append({**p, "previous": prev_by_ex.get(p["exercise_id"])})
@@ -2238,9 +2248,13 @@ async def _class_sessions(member_id: str, cls: dict) -> list[dict]:
             continue
         logged_n, next_week = await _session_week_state(member_id, sid)
         machines = sum(1 for p in s["pods"] if len(p.get("machines") or []) > 1)
+        # A finisher is not a working pod, so "6 pods" matches the session sheet.
+        working = sum(1 for p in s["pods"] if not p.get("finisher"))
         out.append({"session_id": sid, "title": s["title"], "focus": s["focus"],
                     "logo": s.get("logo"), "weeks": (s.get("block") or {}).get("weeks"),
-                    "pods": len(s["pods"]), "machine_pods": machines,
+                    "format": s.get("format", "sets"),
+                    "pod_label": "stations" if s.get("format") == "stations" else "pods",
+                    "pods": working, "machine_pods": machines,
                     "logged_weeks": logged_n, "next_week": next_week})
     return out
 

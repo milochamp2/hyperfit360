@@ -7,6 +7,7 @@ from security import hash_password
 from content import (
     HYROX_STATIONS, CLASS_TYPES, CLASS_SESSION_DEFS, SESSION_LOGOS,
     TWELVE_WEEK_ID, TWELVE_WEEK_SCHEDULE, TWELVE_WEEK_SESSIONS, LOWER_BODY_SESSION, UPPER_BODY_SESSION,
+    HYBRID_SESSIONS,
 )
 
 SEED_VERSION = 8
@@ -358,10 +359,19 @@ async def ensure_classes():
     await db.sessions.delete_many({"id": {"$in": ["sess_engine_a", "sess_engine_b"]}})
     await db.exercises.delete_many({"id": {"$regex": "^ex_eng_"}})
 
-    # Hybrid and Boxing are classes you book, not tracked programs — drop their
-    # program and session docs so they stop appearing for existing members.
+    # Retired class docs: Boxing is no longer tracked, and the old Hybrid A/B
+    # sessions were replaced by Hybrid Core, Power and X below.
     await db.programs.delete_many({"id": {"$in": ["prog_hybrid", "prog_boxing"]}})
     await db.sessions.delete_many({"id": {"$in": ["sess_hybrid_a", "sess_hybrid_b"]}})
+
+    # ---- Hybrid Core, Power and X (non-destructive: sessions only, never logs) ----
+    for sess in HYBRID_SESSIONS:
+        await db.sessions.replace_one({"id": sess["id"]}, dict(sess), upsert=True)
+        for p in sess["pods"]:
+            await db.exercises.update_one({"id": p["exercise_id"]}, {"$setOnInsert": {
+                "id": p["exercise_id"], "name": p["exercise_name"], "category": "hybrid",
+                "cues": p.get("notes", "See coaching notes."), "video": None, "alternatives": []}},
+                upsert=True)
 
     # ---- Strength Lab · Lower & Upper Body: apply current 5-week blocks (non-destructive) ----
     for sess in (LOWER_BODY_SESSION, UPPER_BODY_SESSION):

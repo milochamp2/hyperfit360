@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from "react";
 import { View, Pressable, TextInput, StyleSheet } from "react-native";
 import { KeyboardAwareScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { Feather } from "@expo/vector-icons";
+import { Feather, Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { Platform } from "react-native";
 import { api } from "@/src/api";
@@ -10,7 +10,10 @@ import { AppText, Header, Button, Loading, Card } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
 type SetV = { load: string; reps: string; rpe: string; machine: string | null };
-type EntryV = { sets: SetV[]; completed: boolean; pain_flag: boolean; substitution: string };
+type EntryV = { sets: SetV[]; rounds: number; completed: boolean; pain_flag: boolean; substitution: string };
+
+/** How a pod is logged: weight × reps sets, AMRAP rounds, or simply done. */
+const trackOf = (pod: any): "sets" | "rounds" | "done" => pod.track || "sets";
 
 function Stepper({ value, onChange, step = 2.5, testID }: any) {
   const num = parseFloat(value) || 0;
@@ -35,6 +38,97 @@ function Stepper({ value, onChange, step = 2.5, testID }: any) {
   );
 }
 
+function Chip({ text }: { text: string }) {
+  return (
+    <View style={{ backgroundColor: colors.panel2, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 5 }}>
+      <AppText variant="small" style={{ color: colors.onSurface }}>{text}</AppText>
+    </View>
+  );
+}
+
+const secs = (n: number) => (n % 60 === 0 && n >= 60 ? `${n / 60} min` : n > 60 ? `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}` : `${n}s`);
+
+/** The top card: how this class runs. Strength sheets, AMRAP classes and circuits all use it. */
+function SessionInfo({ session }: any) {
+  const b = session.block;
+  const title = b
+    ? `${b.label ? `${b.label} · ` : ""}${b.weeks}-Week Strength Block`
+    : session.format === "amrap"
+      ? `AMRAP${session.total_minutes ? ` · ${session.total_minutes}-minute class` : ""}`
+      : session.format === "stations"
+        ? `Circuit · ${session.pods.length} stations`
+        : null;
+
+  // Older sessions without a timing list still get their block summary.
+  const chips: string[] = session.timing?.length
+    ? session.timing
+    : b
+      ? [
+          b.station_minutes ? `${b.station_minutes} min / station` : "",
+          b.changeover_sec ? `${b.changeover_sec}s change-over` : "",
+          b.sets ? `${b.sets} working sets` : "",
+          b.reps ? `${b.reps} reps / set` : "",
+        ].filter(Boolean)
+      : [];
+
+  if (!title && !chips.length && !session.instructions?.length) return null;
+
+  return (
+    <Card testID="session-block" style={{ borderColor: colors.brand }}>
+      {title ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Feather name={session.format === "stations" ? "repeat" : session.format === "amrap" ? "zap" : "layers"} size={16} color={colors.brand} />
+          <AppText variant="h3" style={{ fontSize: 15, flex: 1 }}>{title}</AppText>
+        </View>
+      ) : null}
+
+      {chips.length ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: space.sm }}>
+          {chips.map((t) => <Chip key={t} text={t} />)}
+        </View>
+      ) : null}
+
+      {session.setup ? (
+        <AppText variant="small" style={{ color: colors.subtle, marginTop: space.sm }}>{session.setup}</AppText>
+      ) : null}
+
+      {session.round_timing?.length ? (
+        <View testID="session-round-timing" style={{ marginTop: space.sm, gap: 6 }}>
+          {session.round_timing.map((r: any) => (
+            <View key={r.label} style={styles.timingRow}>
+              <AppText variant="body" style={{ color: colors.onSurface, flex: 1 }}>{r.label}</AppText>
+              <AppText variant="small" style={{ color: colors.subtle }}>{`${secs(r.work_sec)} work · ${secs(r.changeover_sec)} changeover`}</AppText>
+            </View>
+          ))}
+          {session.rest_between_rounds_sec ? (
+            <View style={styles.timingRow}>
+              <AppText variant="body" style={{ color: colors.onSurface, flex: 1 }}>Between rounds</AppText>
+              <AppText variant="small" style={{ color: colors.subtle }}>{`${secs(session.rest_between_rounds_sec)} rest`}</AppText>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {session.focus_points?.length ? (
+        <AppText variant="small" style={{ color: colors.brand, marginTop: space.sm, fontFamily: font.displaySemi }}>
+          {session.focus_points.join("  •  ")}
+        </AppText>
+      ) : null}
+
+      {session.instructions?.length ? (
+        <View style={{ marginTop: space.sm, gap: 3 }}>
+          {session.instructions.map((t: string) => (
+            <View key={t} style={{ flexDirection: "row", gap: 6 }}>
+              <AppText variant="small" style={{ color: colors.brand }}>•</AppText>
+              <AppText variant="small" style={{ flex: 1 }}>{t}</AppText>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
 export default function SessionLog() {
   const { id, week } = useLocalSearchParams<{ id: string; week: string }>();
   const router = useRouter();
@@ -51,23 +145,32 @@ export default function SessionLog() {
     setData(d);
     const init: Record<string, EntryV> = {};
     for (const pod of d.session.pods) {
+      const track = trackOf(pod);
       const existing = d.existing_log?.entries?.find((e: any) => e.exercise_id === pod.exercise_id);
-      const prevLoad = pod.previous?.top_set?.load;
-      const count = pod.sets || 3;
-      const machines: (string | null)[] = pod.machines && pod.machines.length ? pod.machines : [null];
       if (existing) {
         init[pod.exercise_id] = {
-          sets: existing.sets.map((s: any) => ({ load: String(s.load), reps: String(s.reps), rpe: s.rpe ? String(s.rpe) : "", machine: s.machine ?? null })),
+          sets: track === "sets"
+            ? existing.sets.map((s: any) => ({ load: String(s.load), reps: String(s.reps), rpe: s.rpe ? String(s.rpe) : "", machine: s.machine ?? null }))
+            : [],
+          rounds: existing.rounds || 0,
           completed: existing.completed, pain_flag: existing.pain_flag, substitution: existing.substitution || "",
         };
+      } else if (track !== "sets") {
+        init[pod.exercise_id] = { sets: [], rounds: 0, completed: false, pain_flag: false, substitution: "" };
       } else {
+        const prevLoad = pod.previous?.top_set?.load;
+        const count = pod.sets || 3;
+        const machines: (string | null)[] = pod.machines && pod.machines.length ? pod.machines : [null];
+        // No rep target on the sheet means the member enters what they did, rather
+        // than overwriting a made-up default.
+        const reps = pod.reps ? String(parseInt(pod.reps) || "") : "";
         const sets: SetV[] = [];
         for (const m of machines) {
           for (let i = 0; i < count; i++) {
-            sets.push({ load: prevLoad ? String(prevLoad) : "", reps: String(parseInt(pod.reps) || 0), rpe: "", machine: m });
+            sets.push({ load: prevLoad ? String(prevLoad) : "", reps, rpe: "", machine: m });
           }
         }
-        init[pod.exercise_id] = { sets, completed: false, pain_flag: false, substitution: "" };
+        init[pod.exercise_id] = { sets, rounds: 0, completed: false, pain_flag: false, substitution: "" };
       }
     }
     setEntries(init);
@@ -85,6 +188,13 @@ export default function SessionLog() {
       const e = { ...cur[ex] };
       e.sets = e.sets.map((s, idx) => (idx === i ? { ...s, [k]: v } : s));
       return { ...cur, [ex]: e };
+    });
+
+  const setRounds = (ex: string, delta: number) =>
+    setEntries((cur) => {
+      const rounds = Math.max(0, Math.min(999, (cur[ex].rounds || 0) + delta));
+      // Logging a round means the pod was done; un-ticking stays a manual choice.
+      return { ...cur, [ex]: { ...cur[ex], rounds, completed: rounds > 0 ? true : cur[ex].completed } };
     });
 
   const togglePain = (ex: string) =>
@@ -106,6 +216,7 @@ export default function SessionLog() {
         session_notes: sessionNotes.trim() || null,
         entries: data.session.pods.map((pod: any) => {
           const e = entries[pod.exercise_id];
+          const track = trackOf(pod);
           return {
             exercise_id: pod.exercise_id,
             exercise_name: pod.exercise_name,
@@ -113,9 +224,12 @@ export default function SessionLog() {
             pain_flag: e.pain_flag,
             substitution: e.substitution || null,
             notes: null,
-            sets: e.sets
-              .filter((s) => s.load !== "" || s.reps !== "")
-              .map((s) => ({ load: parseFloat(s.load) || 0, reps: parseInt(s.reps) || 0, rpe: s.rpe ? parseFloat(s.rpe) : null, machine: s.machine })),
+            rounds: track === "rounds" ? e.rounds : null,
+            sets: track === "sets"
+              ? e.sets
+                  .filter((s) => s.load !== "" || s.reps !== "")
+                  .map((s) => ({ load: parseFloat(s.load) || 0, reps: parseInt(s.reps) || 0, rpe: s.rpe ? parseFloat(s.rpe) : null, machine: s.machine }))
+              : [],
           };
         }),
       };
@@ -149,51 +263,63 @@ export default function SessionLog() {
     </View>
   );
 
+  /** Only what the sheet actually specifies: no invented tempo or RPE targets. */
+  const podSummary = (pod: any) => {
+    const parts: string[] = [];
+    if (pod.sets) parts.push(pod.reps ? `${pod.sets} × ${pod.reps}` : `${pod.sets} working sets`);
+    if (pod.tempo && pod.tempo !== "—") parts.push(`tempo ${pod.tempo}`);
+    if (pod.target_rpe) parts.push(`RPE ${pod.target_rpe}`);
+    return parts.join(" · ");
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="session-screen">
       <Header title={data.session.title} subtitle={`Week ${data.week} · ${data.session.focus}`} onBack={() => router.back()} />
       <KeyboardAwareScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 120, gap: space.md }} bottomOffset={90} keyboardShouldPersistTaps="handled">
-        {data.session.block ? (
-          <Card testID="session-block" style={{ borderColor: colors.brand }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Feather name="layers" size={16} color={colors.brand} />
-              <AppText variant="h3" style={{ fontSize: 15 }}>{data.session.block.weeks}-Week Strength Block</AppText>
-            </View>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: space.sm }}>
-              {[
-                `${data.session.block.station_minutes} min / station`,
-                `${data.session.block.changeover_sec}s change-over`,
-                `${data.session.block.sets} working sets`,
-                `${data.session.block.reps} reps / set`,
-              ].map((t) => (
-                <View key={t} style={{ backgroundColor: colors.panel2, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 5 }}>
-                  <AppText variant="small" style={{ color: colors.onSurface }}>{t}</AppText>
-                </View>
-              ))}
-            </View>
-          </Card>
-        ) : null}
+        <SessionInfo session={data.session} />
+
         {data.session.pods.map((pod: any) => {
           const e = entries[pod.exercise_id];
           if (!e) return null;
+          const track = trackOf(pod);
           const machines: (string | null)[] = pod.machines && pod.machines.length ? pod.machines : [null];
+          const label = pod.label || `Pod ${pod.pod}`;
           return (
             <Card key={pod.exercise_id} testID={`pod-${pod.exercise_id}`} style={e.completed ? { borderColor: colors.success } : e.pain_flag ? { borderColor: colors.error } : undefined}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
                 <View style={{ flex: 1 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <AppText variant="label">Pod {pod.pod}</AppText>
-                    {machines.length > 1 ? (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <AppText variant="label">{label}</AppText>
+                    {track === "sets" && machines.length > 1 ? (
                       <View style={styles.machineBadge}><AppText style={{ color: colors.brand, fontFamily: font.displaySemi, fontSize: 9 }}>2 MACHINES</AppText></View>
+                    ) : null}
+                    {pod.equipment ? (
+                      <View style={styles.machineBadge}><AppText style={{ color: colors.brand, fontFamily: font.displaySemi, fontSize: 9 }}>{String(pod.equipment).toUpperCase()}</AppText></View>
                     ) : null}
                   </View>
                   <AppText variant="h3">{pod.exercise_name}</AppText>
-                  <AppText variant="small">{`${pod.sets} × ${pod.reps} · tempo ${pod.tempo} · RPE ${pod.target_rpe}`}</AppText>
+                  {track === "sets" && podSummary(pod) ? <AppText variant="small">{podSummary(pod)}</AppText> : null}
                 </View>
                 <Pressable onPress={() => toggleDone(pod.exercise_id)} testID={`pod-done-${pod.exercise_id}`} hitSlop={8}>
                   <Feather name={e.completed ? "check-circle" : "circle"} size={26} color={e.completed ? colors.success : colors.faint} />
                 </Pressable>
               </View>
+
+              {/* Exercises inside an AMRAP pod, or the moves in a finisher. */}
+              {pod.items?.length ? (
+                <View style={{ marginTop: space.sm, gap: space.sm }}>
+                  {pod.items.map((it: any) => (
+                    <View key={it.name} testID={`pod-item-${pod.exercise_id}`} style={styles.itemRow}>
+                      <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
+                        <AppText variant="body" style={{ color: colors.onSurface, fontFamily: font.displaySemi }}>{it.name}</AppText>
+                        {it.detail ? <AppText variant="body" style={{ color: colors.brand, fontFamily: font.displaySemi }}>{it.detail}</AppText> : null}
+                      </View>
+                      {it.setup ? <AppText variant="small" style={{ color: colors.subtle, marginTop: 2 }}>{it.setup}</AppText> : null}
+                      {it.cue ? <AppText variant="small" style={{ marginTop: 2 }}>{it.cue}</AppText> : null}
+                    </View>
+                  ))}
+                </View>
+              ) : null}
 
               {pod.notes ? (
                 <View style={{ marginTop: 8, gap: 3 }}>
@@ -206,39 +332,74 @@ export default function SessionLog() {
                 </View>
               ) : null}
 
-              {pod.previous ? (
-                <View style={styles.prevBadge}>
-                  <Feather name="rotate-ccw" size={11} color={colors.subtle} />
-                  <AppText variant="small">{`Last (Wk ${pod.previous.week}): ${pod.previous.top_set?.load}kg × ${pod.previous.top_set?.reps}`}</AppText>
+              {pod.active_recovery ? (
+                <View testID={`pod-recovery-${pod.exercise_id}`} style={styles.recoveryRow}>
+                  <Ionicons name="bicycle-outline" size={15} color={colors.brand} />
+                  <AppText variant="small" style={{ color: colors.subtle }}>Active recovery</AppText>
+                  <AppText variant="small" style={{ color: colors.onSurface, fontFamily: font.displaySemi }}>{pod.active_recovery}</AppText>
                 </View>
-              ) : (
-                <View style={styles.prevBadge}><AppText variant="small">No previous data — set your baseline.</AppText></View>
-              )}
+              ) : null}
 
-              {machines.map((m, mi) => (
-                <View key={mi}>
-                  {m ? (
-                    <View style={styles.machineHeader}>
-                      <Feather name="cpu" size={13} color={colors.brand} />
-                      <AppText style={{ fontFamily: font.displaySemi, fontSize: 12, color: colors.brand }}>{m}</AppText>
-                    </View>
-                  ) : null}
-                  <View style={styles.setHeader}>
-                    <AppText variant="label" style={{ width: 34 }}>Set</AppText>
-                    <AppText variant="label" style={{ flex: 1, textAlign: "center" }}>Load (kg)</AppText>
-                    <AppText variant="label" style={{ flex: 1, textAlign: "center" }}>Reps</AppText>
-                    <AppText variant="label" style={{ width: 54, textAlign: "center" }}>RPE</AppText>
+              {track === "rounds" ? (
+                <>
+                  <View style={styles.prevBadge}>
+                    {pod.previous?.rounds != null ? (
+                      <>
+                        <Feather name="rotate-ccw" size={11} color={colors.subtle} />
+                        <AppText variant="small">{`Last (Wk ${pod.previous.week}): ${pod.previous.rounds} rounds`}</AppText>
+                      </>
+                    ) : <AppText variant="small">No previous rounds — set your baseline.</AppText>}
                   </View>
-                  {(() => {
-                    let localNum = 0;
-                    return e.sets.map((s, i) => {
-                      if ((s.machine ?? null) !== (m ?? null)) return null;
-                      localNum += 1;
-                      return renderSetRow(pod, s, i, localNum);
-                    });
-                  })()}
-                </View>
-              ))}
+                  <View style={styles.roundsRow}>
+                    <AppText variant="label" style={{ flex: 1 }}>Rounds completed</AppText>
+                    <Pressable testID={`rounds-minus-${pod.exercise_id}`} onPress={() => setRounds(pod.exercise_id, -1)} style={styles.roundBtn} hitSlop={6}>
+                      <Feather name="minus" size={18} color={colors.subtle} />
+                    </Pressable>
+                    <AppText testID={`rounds-${pod.exercise_id}`} style={styles.roundValue}>{e.rounds}</AppText>
+                    <Pressable testID={`rounds-plus-${pod.exercise_id}`} onPress={() => setRounds(pod.exercise_id, 1)} style={[styles.roundBtn, { borderColor: colors.brand }]} hitSlop={6}>
+                      <Feather name="plus" size={18} color={colors.brand} />
+                    </Pressable>
+                  </View>
+                </>
+              ) : null}
+
+              {track === "sets" ? (
+                <>
+                  {pod.previous?.top_set ? (
+                    <View style={styles.prevBadge}>
+                      <Feather name="rotate-ccw" size={11} color={colors.subtle} />
+                      <AppText variant="small">{`Last (Wk ${pod.previous.week}): ${pod.previous.top_set.load}kg × ${pod.previous.top_set.reps}`}</AppText>
+                    </View>
+                  ) : (
+                    <View style={styles.prevBadge}><AppText variant="small">No previous data — set your baseline.</AppText></View>
+                  )}
+
+                  {machines.map((m, mi) => (
+                    <View key={mi}>
+                      {m ? (
+                        <View style={styles.machineHeader}>
+                          <Feather name="cpu" size={13} color={colors.brand} />
+                          <AppText style={{ fontFamily: font.displaySemi, fontSize: 12, color: colors.brand }}>{m}</AppText>
+                        </View>
+                      ) : null}
+                      <View style={styles.setHeader}>
+                        <AppText variant="label" style={{ width: 34 }}>Set</AppText>
+                        <AppText variant="label" style={{ flex: 1, textAlign: "center" }}>Load (kg)</AppText>
+                        <AppText variant="label" style={{ flex: 1, textAlign: "center" }}>Reps</AppText>
+                        <AppText variant="label" style={{ width: 54, textAlign: "center" }}>RPE</AppText>
+                      </View>
+                      {(() => {
+                        let localNum = 0;
+                        return e.sets.map((s, i) => {
+                          if ((s.machine ?? null) !== (m ?? null)) return null;
+                          localNum += 1;
+                          return renderSetRow(pod, s, i, localNum);
+                        });
+                      })()}
+                    </View>
+                  ))}
+                </>
+              ) : null}
 
               <Pressable onPress={() => togglePain(pod.exercise_id)} testID={`pod-pain-${pod.exercise_id}`} style={styles.painRow}>
                 <Feather name="alert-triangle" size={14} color={e.pain_flag ? colors.error : colors.faint} />
@@ -287,7 +448,12 @@ const styles = StyleSheet.create({
   stepBtn: { paddingHorizontal: 8, paddingVertical: 9 },
   stepInput: { flex: 1, textAlign: "center", color: colors.onSurface, fontFamily: font.displaySemi, fontSize: 16, paddingVertical: 8 },
   rpeInput: { width: 54, height: 36, textAlign: "center", backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.body },
-  metricInput: { height: 44, textAlign: "center", backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.displaySemi, fontSize: 16 },
+  itemRow: { backgroundColor: colors.panel2, borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 9 },
+  recoveryRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: space.sm },
+  timingRow: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: colors.panel2, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 7 },
+  roundsRow: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.panel2, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, paddingVertical: 8 },
+  roundBtn: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
+  roundValue: { minWidth: 40, textAlign: "center", color: colors.onSurface, fontFamily: font.display, fontSize: 24 },
   painRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: space.sm, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border },
   footer: { padding: space.lg, paddingBottom: 34, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface },
 });

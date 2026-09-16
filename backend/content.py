@@ -4,19 +4,19 @@
 # Week 1 = 3:00 at every station, +10s each week, Week 12 = 4:50.
 HYROX_STATIONS = [
     {"n": 1, "name": "Run 1", "type": "run", "unit": "m", "track": "Distance on watch", "weight": None},
-    {"n": 2, "name": "Ski Erg", "type": "distance", "unit": "m", "track": "Distance in metres", "weight": None},
+    {"n": 2, "name": "Ski Erg", "type": "distance", "unit": "m", "track": "Distance in metres", "weight": None, "cue": "Maintain a strong rhythm and drive down through your core."},
     {"n": 3, "name": "Run 2", "type": "run", "unit": "m", "track": "Distance on watch", "weight": None},
-    {"n": 4, "name": "Row Erg", "type": "distance", "unit": "m", "track": "Distance in metres", "weight": None},
+    {"n": 4, "name": "Row Erg", "type": "distance", "unit": "m", "track": "Distance in metres", "weight": None, "cue": "Push through your legs first, then pull the handle towards your chest."},
     {"n": 5, "name": "Run 3", "type": "run", "unit": "m", "track": "Distance on watch", "weight": None},
-    {"n": 6, "name": "Sled Push & Pull", "type": "distance", "unit": "m", "track": "Total distance in metres", "weight": "100kg"},
+    {"n": 6, "name": "Sled Push & Pull", "type": "distance", "unit": "m", "track": "Total distance in metres", "weight": "Men 150kg · Women 100kg", "cue": "Stay low, take short steps and maintain constant pressure on the sled."},
     {"n": 7, "name": "Run 4", "type": "run", "unit": "m", "track": "Distance on watch", "weight": None},
-    {"n": 8, "name": "Sandbag Lunges", "type": "distance", "unit": "m", "track": "Distance in metres", "weight": "20kg"},
+    {"n": 8, "name": "Sandbag Lunges", "type": "distance", "unit": "m", "track": "Distance in metres", "weight": "20kg", "cue": "Keep your chest upright and drive through your front heel."},
     {"n": 9, "name": "Run 5", "type": "run", "unit": "m", "track": "Distance on watch", "weight": None},
-    {"n": 10, "name": "Burpee Broad Jumps", "type": "reps", "unit": "reps", "track": "Total repetitions", "weight": None},
+    {"n": 10, "name": "Burpee Broad Jumps", "type": "reps", "unit": "reps", "track": "Total repetitions", "weight": None, "cue": "Land softly, stay low and move directly into the next burpee."},
     {"n": 11, "name": "Run 6", "type": "run", "unit": "m", "track": "Distance on watch", "weight": None},
-    {"n": 12, "name": "Farmers Carry", "type": "distance", "unit": "m", "track": "Distance in metres", "weight": "Men 24kg · Women 16kg each hand"},
+    {"n": 12, "name": "Farmers Carry", "type": "distance", "unit": "m", "track": "Distance in metres", "weight": "Men 24kg · Women 16kg each hand", "cue": "Keep your chest tall, brace your core and take quick, controlled steps."},
     {"n": 13, "name": "Run 7", "type": "run", "unit": "m", "track": "Distance on watch", "weight": None},
-    {"n": 14, "name": "Wall Balls", "type": "reps", "unit": "reps", "track": "Total repetitions", "weight": "Men 6kg · Women 4kg"},
+    {"n": 14, "name": "Wall Balls", "type": "reps", "unit": "reps", "track": "Total repetitions", "weight": "Men 6kg · Women 4kg", "cue": "Use your legs to drive the ball upward and catch it as you lower into the next squat."},
     {"n": 15, "name": "Run 8", "type": "run", "unit": "m", "track": "Distance on watch", "weight": None},
 ]
 
@@ -340,19 +340,17 @@ CLASS_TYPES = [
     {"key": "hyrox", "title": "HYROX", "tag": "12-Week Simulation", "logo": "hyrox", "accent": "#A3E635",
      "icon": "stopwatch-outline", "blurb": "15-station HYROX race simulation.",
      "route": "/hyrox", "sessions": []},
+    {"key": "hybrid", "title": "Hybrid", "tag": "Core · Power · X", "logo": "hybrid", "accent": "#22E4E4",
+     "icon": "flash-outline", "blurb": "AMRAP pods and a 10-station circuit.",
+     "about": "Hybrid Core and Hybrid Power are 41-minute AMRAP classes: four pods of 8 minutes, "
+              "with active recovery on the treadmill, ski, row and bike. Hybrid X is a 10-station "
+              "circuit run over three rounds.",
+     "sessions": ["sess_hybrid_core", "sess_hybrid_power", "sess_hybrid_x"]},
 ]
 
-# session_id -> (title, focus, category, pods[])  where pod = (ex_id, name, machines)
-CLASS_SESSION_DEFS = {
-    "sess_hybrid_a": ("Hybrid · Push/Pull + Engine", "Strength paired with cardio", "hybrid", [
-        ("ex_hyb_squat", "Back Squat", 1), ("ex_hyb_row", "Row Erg", 2),
-        ("ex_hyb_bench", "Bench Press", 1), ("ex_hyb_assault", "Assault Bike", 2),
-        ("ex_hyb_pullup", "Pull-Ups", 1), ("ex_hyb_kbswing", "Kettlebell Swing", 1)]),
-    "sess_hybrid_b": ("Hybrid · Full Body", "Full-body strength + engine", "hybrid", [
-        ("ex_hyb_dead", "Deadlift", 1), ("ex_hyb_ski", "Ski Erg", 1),
-        ("ex_hyb_ohp", "Overhead Press", 1), ("ex_hyb_bikeerg", "Bike Erg", 1),
-        ("ex_hyb_lunge", "Walking Lunge", 1), ("ex_hyb_wallball", "Wall Balls", 1)]),
-}
+# session_id -> (title, focus, category, pods[]) for simple class sessions.
+# Empty now: Hybrid moved to full session definitions (HYBRID_SESSIONS).
+CLASS_SESSION_DEFS = {}
 
 # Per-session logo keys. Mapped to images in frontend/src/class-logos.ts.
 SESSION_LOGOS = {}
@@ -381,69 +379,204 @@ TWELVE_WEEK_SESSIONS = {
     "sess_12_end_2": ("saturday", "Endurance · Mixed", "Mixed-modal endurance", "endurance"),
 }
 
-# ---- Strength Lab · Lower Body (5-week block) ----------------------------
-# Overall: 5-week strength block, 5 min/station, 30s change-over, 3 working sets, 8 reps/set.
+# ---- Strength Lab · Program #3 ----------------------------------------------
+# Session sheet: 3-min warm-up, 3-min demo, 6 min per pod, 6 working pods, then a
+# 2-minute core finisher. The sheet gives no rep target or tempo, so pods carry
+# 3 working sets (the club's standard) and members enter the reps they do.
+# Each pod `track`s one of: "sets" (load x reps), "rounds" (AMRAP) or "done".
+_STRENGTH_TIMING = ["3-min warm-up", "3-min demonstration", "6 min per pod",
+                    "6 working pods", "Core finisher · 2 min"]
+_STRENGTH_FOCUS = ["Controlled reps", "Quality form", "Progressive load"]
+
 LOWER_BODY_SESSION = {
     "id": "sess_lower", "program_id": "prog_8wk", "day": "tuesday", "title": "Lower Body",
-    "focus": "5-Week Lower Body Strength Block",
-    "block": {"weeks": 5, "station_minutes": 5, "changeover_sec": 30, "sets": 3, "reps": 8},
+    "focus": "Program #3 · Lower-Body Strength",
+    "block": {"label": "Program #3", "weeks": 5, "station_minutes": 6, "sets": 3},
+    "timing": _STRENGTH_TIMING, "focus_points": _STRENGTH_FOCUS,
+    "instructions": ["Track your sets at each pod."],
     "pods": [
-        {"pod": 1, "exercise_id": "ex_trapbar_dl", "exercise_name": "Trap Bar Deadlifts",
-         "sets": 3, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
-         "notes": "Run tall with a slight forward lean.\nLand softly under your hips and maintain a steady pace."},
-        {"pod": 2, "exercise_id": "ex_hipthrust", "exercise_name": "Barbell Hip Thrust",
-         "sets": 3, "reps": "8", "tempo": "2-1-1", "rest_sec": 30, "target_rpe": 8,
-         "notes": "Drive through your heels.\nSqueeze your glutes for 2 seconds at the top."},
-        {"pod": 3, "exercise_id": "ex_split", "exercise_name": "Bulgarian Split Squats",
-         "sets": 3, "reps": "8", "tempo": "3-0-1", "rest_sec": 30, "target_rpe": 8,
-         "notes": "8 reps each leg.\nStay tall through your torso.\nControl the lowering phase."},
-        {"pod": 4, "exercise_id": "ex_goblet_sq", "exercise_name": "Heel-Elevated Goblet Squats",
-         "sets": 3, "reps": "8", "tempo": "3-0-1", "rest_sec": 30, "target_rpe": 8,
-         "notes": "Keep your chest tall and the kettlebell close to your body.\nDrive your knees over your toes and push through your heels to stand."},
-        {"pod": 5, "exercise_id": "ex_legpress_ham", "exercise_name": "Leg Press & Hamstring Curl",
-         "sets": 3, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
-         "machines": ["Leg Press", "Hamstring Curl"],
-         "notes": "8 leg press + 8 hamstring curls per set.\nDrive through your heels on the leg press.\nControl every rep — avoid locking out."},
-        {"pod": 6, "exercise_id": "ex_calf", "exercise_name": "Standing Calf Raises",
-         "sets": 3, "reps": "8", "tempo": "2-1-2", "rest_sec": 30, "target_rpe": 8,
-         "notes": "Pause for 2 seconds at the top.\nLower slowly to a full stretch."},
-        {"pod": 7, "exercise_id": "ex_core_lower", "exercise_name": "Core",
-         "sets": 3, "reps": "30s", "tempo": "—", "rest_sec": 30, "target_rpe": 7,
-         "machines": ["Bicycle Abs", "Russian Twists"],
-         "notes": "30 sec ON / 30 sec OFF.\n3 rounds of each exercise."},
+        {"pod": 1, "exercise_id": "ex_p3_front_squat", "exercise_name": "Barbell Front Squat (or Back Squat)",
+         "track": "sets", "sets": 3,
+         "notes": "Keep your chest tall and elbows high.\nBrace your core and drive through the middle of your foot."},
+        {"pod": 2, "exercise_id": "ex_p3_hip_thrust", "exercise_name": "Barbell Hip Thrust",
+         "track": "sets", "sets": 3,
+         "notes": "Drive through your heels and squeeze your glutes at the top.\nKeep your chin tucked and don't overextend your back."},
+        {"pod": 3, "exercise_id": "ex_p3_bstance_rdl", "exercise_name": "B-Stance RDL (Smith Machine)",
+         "track": "sets", "sets": 3,
+         "notes": "Keep a soft bend in your front knee and hinge at the hips.\nFeel the stretch through your hamstring."},
+        {"pod": 4, "exercise_id": "ex_p3_calf_legext", "exercise_name": "Leg Press Calf Raise + Leg Extension (Superset)",
+         "track": "sets", "sets": 3, "machines": ["Leg Press Calf Raise", "Leg Extension"],
+         "notes": "Full range of motion on the leg press.\nExtend through your quads without locking your knees hard."},
+        {"pod": 5, "exercise_id": "ex_p3_db_split_squat", "exercise_name": "Dumbbell Split Squat",
+         "track": "sets", "sets": 3,
+         "notes": "Keep your torso upright and front knee tracking over your foot.\nLower straight down under control."},
+        {"pod": 6, "exercise_id": "ex_p3_lying_ham_curl", "exercise_name": "Lying Hamstring Curl",
+         "track": "sets", "sets": 3,
+         "notes": "Control the movement in both directions and squeeze at the top.\nAvoid using momentum."},
+        {"pod": 7, "exercise_id": "ex_p3_core_lower", "exercise_name": "Core Finisher", "label": "Finisher",
+         "track": "done", "finisher": True,
+         "items": [{"name": "Front Plank", "detail": "1 min"},
+                   {"name": "Side Plank", "detail": "30 sec each side"}]},
     ],
 }
 
-# ---- Strength Lab · Upper Body (5-week block) ----------------------------
-# Overall: 5-week progression, 7 pods, 3 working sets, 5 min/pod, 8 reps/set.
 UPPER_BODY_SESSION = {
     "id": "sess_upper", "program_id": "prog_8wk", "day": "thursday", "title": "Upper Body",
-    "focus": "5-Week Upper Body Strength Block",
-    "block": {"weeks": 5, "station_minutes": 5, "changeover_sec": 30, "sets": 3, "reps": 8},
+    "focus": "Program #3 · Upper-Body Strength",
+    "block": {"label": "Program #3", "weeks": 5, "station_minutes": 6, "sets": 3},
+    "timing": _STRENGTH_TIMING, "focus_points": _STRENGTH_FOCUS,
+    "instructions": ["Track your sets at each pod."],
     "pods": [
-        {"pod": 1, "exercise_id": "ex_bb_row", "exercise_name": "Bent Over Barbell Row",
-         "sets": 3, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
-         "notes": "Pull elbows towards your hips.\nKeep your chest up and spine neutral."},
-        {"pod": 2, "exercise_id": "ex_incline_bench", "exercise_name": "Incline Barbell Bench Press",
-         "sets": 3, "reps": "8", "tempo": "2-1-1", "rest_sec": 30, "target_rpe": 8,
-         "notes": "Control the bar to the upper chest.\nDrive through your feet and press straight up."},
-        {"pod": 3, "exercise_id": "ex_pecfly_pulldown", "exercise_name": "Chest Pec Fly + Lat Pulldown (Superset)",
-         "sets": 3, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
-         "machines": ["Chest Pec Fly", "Lat Pulldown"],
-         "notes": "8 pec fly + 8 lat pulldown reps per set.\nSqueeze the chest on every rep.\nPull elbows down with control."},
-        {"pod": 4, "exercise_id": "ex_arnold", "exercise_name": "Arnold Press",
-         "sets": 3, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
-         "notes": "Rotate throughout the press.\nFinish with biceps beside your ears."},
-        {"pod": 5, "exercise_id": "ex_lat_front_raise", "exercise_name": "Lateral Raise + Front Raise (Superset)",
-         "sets": 3, "reps": "8", "tempo": "2-0-1", "rest_sec": 30, "target_rpe": 8,
-         "machines": ["Lateral Raise", "Front Raise"],
-         "notes": "8 lateral raises + 8 front raises per set.\nLift to shoulder height.\nControl every rep."},
-        {"pod": 6, "exercise_id": "ex_bb_curl", "exercise_name": "Barbell Bicep Curl",
-         "sets": 3, "reps": "8", "tempo": "2-0-2", "rest_sec": 30, "target_rpe": 8,
-         "notes": "Keep elbows tucked by your sides.\nControl the lowering phase."},
-        {"pod": 7, "exercise_id": "ex_core_upper", "exercise_name": "Core Finisher",
-         "sets": 3, "reps": "30s", "tempo": "—", "rest_sec": 30, "target_rpe": 7,
-         "machines": ["Plate Pass Crunches", "Plate Twists"],
-         "notes": "30 sec plate pass crunches / 30 sec plate twists.\nBrace your core.\nRotate through the torso."},
+        {"pod": 1, "exercise_id": "ex_p3_ohp", "exercise_name": "Standing Overhead Barbell Press",
+         "track": "sets", "sets": 3,
+         "notes": "Brace your core and keep your ribs down.\nPress overhead without leaning back."},
+        {"pod": 2, "exercise_id": "ex_p3_band_dips", "exercise_name": "Band-Assisted Dips",
+         "track": "sets", "sets": 3,
+         "notes": "Keep your shoulders down and lower under control.\nUse the band for assistance."},
+        {"pod": 3, "exercise_id": "ex_p3_landmine_press", "exercise_name": "Kneeling Single-Arm Landmine Press",
+         "track": "sets", "sets": 3,
+         "notes": "Brace your core and squeeze the kneeling-side glute.\nPress without rotating."},
+        {"pod": 4, "exercise_id": "ex_p3_rearfly_tricep", "exercise_name": "Reverse Flyes + Triceps Press (Machine)",
+         "track": "sets", "sets": 3, "machines": ["Reverse Flyes", "Triceps Press"],
+         "notes": "Control the flyes and squeeze your shoulder blades.\nPin your elbows on the presses."},
+        {"pod": 5, "exercise_id": "ex_p3_db_row", "exercise_name": "Single-Arm Dumbbell Bent-Over Row",
+         "track": "sets", "sets": 3,
+         "notes": "Keep your hips square and spine neutral.\nDrive your elbow towards your hip."},
+        {"pod": 6, "exercise_id": "ex_p3_ez_curl_21s", "exercise_name": "EZ-Bar Biceps Curls — 21s",
+         "track": "sets", "sets": 3, "reps": "21",
+         "notes": "Keep your elbows fixed with no swinging.\n7 lower, 7 upper and 7 full reps."},
+        {"pod": 7, "exercise_id": "ex_p3_core_upper", "exercise_name": "Core Finisher", "label": "Finisher",
+         "track": "done", "finisher": True,
+         "items": [{"name": "Side Taps", "detail": "1 min"},
+                   {"name": "Crunches", "detail": "1 min"}]},
     ],
 }
+
+
+# ---- Hybrid -----------------------------------------------------------------
+# Three classes under one Hybrid card. Core and Power are 41-minute AMRAP classes
+# (4 pods x 8 min, 6 people per pod); members log rounds per pod on their phone
+# while the leaderboard stays on the gym whiteboard. Hybrid X is a timed
+# 10-station circuit; members tick stations off.
+_AMRAP_TIMING = ["3-min warm-up", "3-min demonstration", "8 min per pod", "1-min changeover"]
+_AMRAP_INSTRUCTIONS = [
+    "Complete as many rounds as possible.",
+    "Track the total rounds completed in each circuit for the leaderboard.",
+    "Update the whiteboard after each pod.",
+]
+
+HYBRID_CORE_SESSION = {
+    "id": "sess_hybrid_core", "program_id": "prog_hybrid", "category": "hybrid", "day": "flex",
+    "title": "Hybrid Core", "focus": "Core Conditioning AMRAP", "format": "amrap",
+    "timing": _AMRAP_TIMING, "total_minutes": 41, "setup": "4 working pods · 6 people per pod",
+    "instructions": _AMRAP_INSTRUCTIONS,
+    "pods": [
+        {"pod": 1, "exercise_id": "ex_hcore_p1", "exercise_name": "Bicycle Abs + Russian Twists",
+         "track": "rounds", "active_recovery": "Treadmill",
+         "items": [
+             {"name": "Bicycle Abs", "detail": "× 20",
+              "cue": "Keep your lower back pressed down and rotate your shoulder towards the opposite knee."},
+             {"name": "Seated Med-Ball Russian Twists", "detail": "× 20",
+              "cue": "Keep your chest tall and rotate the ball from hip to hip under control."}]},
+        {"pod": 2, "exercise_id": "ex_hcore_p2", "exercise_name": "TRX Single-Leg Squat + Squat Pulses",
+         "track": "rounds", "active_recovery": "Ski Erg", "equipment": "TRX Straps",
+         "items": [
+             {"name": "Single-Leg Squat", "detail": "× 10 each side",
+              "cue": "Keep your chest tall, use the straps for balance and drive through your heel."},
+             {"name": "Squat Pulses (Straps)", "detail": "× 20",
+              "cue": "Stay low, keep your knees tracking over your toes and maintain tension throughout."}]},
+        {"pod": 3, "exercise_id": "ex_hcore_p3", "exercise_name": "Tricep Extensions + Front & Lateral Raises",
+         "track": "rounds", "active_recovery": "Row Erg",
+         "items": [
+             {"name": "Tricep Extensions", "detail": "× 20",
+              "cue": "Keep your elbows tucked in and pointed forward; extend fully without locking out hard."},
+             {"name": "Front & Lateral Raises", "detail": "× 10",
+              "cue": "Raise with control to shoulder height and avoid using momentum or shrugging your traps."}]},
+        {"pod": 4, "exercise_id": "ex_hcore_p4", "exercise_name": "Crunches + Windscreen Wipers",
+         "track": "rounds", "active_recovery": "Assault Bike",
+         "items": [
+             {"name": "Crunches", "detail": "× 20",
+              "cue": "Lift through your core and keep your neck relaxed throughout each repetition."},
+             {"name": "Windscreen Wipers", "detail": "× 10 each side",
+              "cue": "Keep your shoulders pinned down and move your legs side to side under control."}]},
+    ],
+}
+
+HYBRID_POWER_SESSION = {
+    "id": "sess_hybrid_power", "program_id": "prog_hybrid", "category": "hybrid", "day": "flex",
+    "title": "Hybrid Power", "focus": "Hybrid AMRAP", "format": "amrap",
+    "timing": _AMRAP_TIMING, "total_minutes": 41, "setup": "4 working pods · 6 people per pod",
+    "instructions": _AMRAP_INSTRUCTIONS,
+    "pods": [
+        {"pod": 1, "exercise_id": "ex_hpow_p1", "exercise_name": "Goblet Squats + Kettlebell Swings",
+         "track": "rounds", "active_recovery": "Treadmill",
+         "items": [
+             {"name": "Kettlebell Goblet Squats", "detail": "× 10",
+              "cue": "Keep your chest tall and drive through your heels."},
+             {"name": "Kettlebell Swings", "detail": "× 10",
+              "cue": "Hinge through your hips and squeeze your glutes at the top."}]},
+        {"pod": 2, "exercise_id": "ex_hpow_p2", "exercise_name": "Band Jumps + Band Rows",
+         "track": "rounds", "active_recovery": "Ski Erg",
+         "items": [
+             {"name": "Explosive Band Jumps", "detail": "× 10", "setup": "Band secured to bar",
+              "cue": "Land softly with bent knees and reset before each jump."},
+             {"name": "Resistance-Band Rows", "detail": "× 10",
+              "cue": "Pull your elbows back and squeeze your shoulder blades together."}]},
+        {"pod": 3, "exercise_id": "ex_hpow_p3", "exercise_name": "Thrusters + Romanian Deadlifts",
+         "track": "rounds", "active_recovery": "Row Erg",
+         "items": [
+             {"name": "Barbell Thrusters", "detail": "× 10",
+              "cue": "Drive through your legs and finish with the bar overhead."},
+             {"name": "Barbell Romanian Deadlifts", "detail": "× 10",
+              "cue": "Keep the bar close and push your hips backwards."}]},
+        {"pod": 4, "exercise_id": "ex_hpow_p4", "exercise_name": "Reverse Lunges + Ground-to-Overhead",
+         "track": "rounds", "active_recovery": "Bike",
+         "items": [
+             {"name": "Plate Reverse Lunges", "detail": "× 10",
+              "cue": "Step back under control and drive through your front heel."},
+             {"name": "Plate Ground-to-Overhead", "detail": "× 10",
+              "cue": "Keep the plate close and use your legs to drive it overhead."}]},
+    ],
+}
+
+
+def _station(n, exercise_id, name, cues):
+    return {"pod": n, "exercise_id": exercise_id, "exercise_name": name, "label": f"Station {n}",
+            "track": "done", "notes": "\n".join(cues)}
+
+
+HYBRID_X_SESSION = {
+    "id": "sess_hybrid_x", "program_id": "prog_hybrid", "category": "hybrid", "day": "flex",
+    "title": "Hybrid X", "focus": "10-Station Circuit", "format": "stations",
+    "round_timing": [
+        {"label": "Rounds 1 & 2", "work_sec": 60, "changeover_sec": 30},
+        {"label": "Round 3", "work_sec": 30, "changeover_sec": 20},
+    ],
+    "rest_between_rounds_sec": 90,
+    "instructions": ["Work through the stations in order."],
+    "pods": [
+        _station(1, "ex_hx_treadmill", "Treadmill",
+                 ["Maintain a controlled, sustainable pace.", "Stay tall and land softly."]),
+        _station(2, "ex_hx_sled", "Sled Push & Pull",
+                 ["Stay low and drive strongly through your legs.", "Keep your core braced throughout."]),
+        _station(3, "ex_hx_ski", "Ski Erg",
+                 ["Drive down using your core and hips.", "Keep your arms long and control the return."]),
+        _station(4, "ex_hx_db_thruster", "Dumbbell Thrusters",
+                 ["Keep your chest tall and knees tracking over your toes.", "Drive through your legs and press overhead."]),
+        _station(5, "ex_hx_bike", "Bike",
+                 ["Maintain a consistent cadence.", "Keep your upper body relaxed and breathe steadily."]),
+        _station(6, "ex_hx_mb_toss", "Med Ball Over-Shoulder Toss",
+                 ["Squat down with your chest tall and back neutral.",
+                  "Drive through your legs and hips, tossing the ball over your shoulder."]),
+        _station(7, "ex_hx_assault", "Assault Bike",
+                 ["Push and pull strongly with your arms.", "Drive through your legs and maintain a steady rhythm."]),
+        _station(8, "ex_hx_farmers", "Farmers Carry",
+                 ["Stand tall with your shoulders back.", "Take controlled steps and keep your core braced."]),
+        _station(9, "ex_hx_row", "Row Erg",
+                 ["Drive with your legs before pulling with your arms.", "Control the recovery: arms, body, then legs."]),
+        _station(10, "ex_hx_db_chest", "Dumbbell Chest Press",
+                 ["Keep your shoulders back and feet firmly planted.", "Lower the dumbbells with control and press upwards."]),
+    ],
+}
+
+HYBRID_SESSIONS = (HYBRID_CORE_SESSION, HYBRID_POWER_SESSION, HYBRID_X_SESSION)

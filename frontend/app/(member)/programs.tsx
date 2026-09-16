@@ -91,7 +91,7 @@ function ProgramRow({ c, open, onToggle, router }: any) {
                       <AppText variant="h3" style={{ fontSize: 15 }}>{s.title}</AppText>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 3 }}>
                         <AppText variant="small" style={{ color: colors.faint }}>
-                          {s.pods} pods · Week {Math.min(s.next_week, s.weeks || s.next_week)}
+                          {s.pods} {s.pod_label || "pods"} · Week {Math.min(s.next_week, s.weeks || s.next_week)}
                           {s.weeks ? ` of ${s.weeks}` : ""}
                         </AppText>
                         {s.machine_pods > 0 ? (
