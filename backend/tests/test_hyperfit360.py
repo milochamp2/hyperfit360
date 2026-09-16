@@ -113,8 +113,14 @@ class TestResetPassword:
         assert r.status_code == 400
         assert "expired" in r.json().get("detail", "").lower()
 
-    def test_reset_password_happy_path_then_restore(self, s, api):
-        """Seed a known bcrypt code_hash, reset password, then restore original password."""
+    def test_reset_password_happy_path_then_restore(self, s, api, member_auth):
+        """Seed a known bcrypt code_hash, reset password, then restore original password.
+
+        The restore uses the password member_auth actually logged in with. It used
+        to hard-code the preview server's password, so on a local database every
+        run left member@ with a password nobody signing in by hand knew.
+        """
+        original_pw = member_auth["password"]
         from db import db  # type: ignore
         from security import hash_password  # type: ignore
         from datetime import datetime, timezone, timedelta
@@ -152,12 +158,12 @@ class TestResetPassword:
         )
         r3 = s.post(f"{api}/auth/reset-password",
                     json={"email": "member@hyperfit.com.au", "code": known_code,
-                          "new_password": "Hyperfit#Member1"}, timeout=30)
+                          "new_password": original_pw}, timeout=30)
         assert r3.status_code == 200, r3.text
 
         # Confirm original password login is restored
         r4 = s.post(f"{api}/auth/login",
-                    json={"email": "member@hyperfit.com.au", "password": "Hyperfit#Member1"}, timeout=30)
+                    json={"email": "member@hyperfit.com.au", "password": original_pw}, timeout=30)
         assert r4.status_code == 200, "Failed to restore original member password"
 
 
