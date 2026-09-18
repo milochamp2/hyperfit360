@@ -192,7 +192,7 @@ export default function Programs() {
         <ConnectRow
           testID="connect-whatsapp" name="Message your coach" colour={WHATSAPP_GREEN} icon="logo-whatsapp"
           connected={false} cta="OPEN"
-          sub="Talk to a coach on WhatsApp"
+          sub="Chat with a coach, replies via WhatsApp"
           onPress={() => router.push("/(member)/whatsapp")}
         />
         <ConnectRow

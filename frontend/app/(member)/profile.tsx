@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { View, ScrollView, LayoutAnimation, Platform, UIManager, TextInput, Pressable, ActivityIndicator } from "react-native";
+import { View, ScrollView, LayoutAnimation, Platform, UIManager, TextInput, Pressable, ActivityIndicator, Linking } from "react-native";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useAuth } from "@/src/auth";
@@ -7,6 +7,7 @@ import { api } from "@/src/api";
 import { AppText, Header, Card, Button, Avatar } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 import { pickAndUpload } from "@/src/upload";
+import { DeleteAccountForm } from "@/src/DeleteAccount";
 
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -16,7 +17,6 @@ const LEGAL_DOCS = [
   { slug: "privacy", title: "Privacy Policy" },
   { slug: "terms", title: "Terms of Use" },
   { slug: "health", title: "Health & Safety Disclaimer" },
-  { slug: "community", title: "Community Guidelines" },
 ];
 
 function Row({ icon, title, subtitle, open, onPress, testID, children }: any) {
@@ -56,19 +56,16 @@ export default function Profile() {
   const [open, setOpen] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
-  const [blocked, setBlocked] = useState<any[]>([]);
-
-  // Blocking has to be reversible somewhere the member can find, which is here.
-  const loadBlocks = useCallback(async () => {
-    try { setBlocked((await api.get("/member/blocks")).blocked || []); } catch {}
-  }, []);
-  useFocusEffect(useCallback(() => { loadBlocks(); }, [loadBlocks]));
-
-  const unblock = async (id: string) => {
-    setBlocked((b) => b.filter((x) => x.id !== id));   // optimistic: it is one row
-    try { await api.del(`/member/block/${id}`); } catch { await loadBlocks(); }
-  };
-
+  // Photo storage is a server setting. Until it is on, offering the picker only
+  // leads to an upload error, so the controls stay hidden.
+  const [photosOn, setPhotosOn] = useState(false);
+  useFocusEffect(useCallback(() => {
+    api.get("/media/status").then((m) => setPhotosOn(!!m.configured)).catch(() => setPhotosOn(false));
+  }, []));
+  const [gym, setGym] = useState<any>(null);
+  useFocusEffect(useCallback(() => {
+    api.get("/member/gym").then((d) => setGym(d.gym)).catch(() => {});
+  }, []));
   const changePhoto = async () => {
     setPhotoError(null);
     try {
@@ -91,21 +88,6 @@ export default function Profile() {
     } catch (e: any) {
       setPhotoError(e?.message || "Couldn't remove your photo.");
     } finally { setPhotoBusy(false); }
-  };
-
-  const [delConfirm, setDelConfirm] = useState("");
-  const [delPassword, setDelPassword] = useState("");
-  const [delError, setDelError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
-
-  const deleteAccount = async () => {
-    setDeleting(true); setDelError(null);
-    try {
-      await api.del("/member/account", { confirm: delConfirm, password: delPassword || undefined });
-      await logout();                       // no account left to stay signed in to
-    } catch (e: any) {
-      setDelError(e?.message || "Couldn't delete the account.");
-    } finally { setDeleting(false); }
   };
 
   const p = user?.profile || {};
@@ -154,26 +136,30 @@ export default function Profile() {
                 parent is not drawn. */}
             <Pressable
               onPress={changePhoto}
-              disabled={photoBusy}
+              disabled={photoBusy || !photosOn}
               testID="profile-avatar-edit"
               hitSlop={6}
               style={{ width: 68, height: 68, alignItems: "flex-start", justifyContent: "flex-start" }}
             >
               <Avatar name={user?.name} uri={user?.avatar} size={60} />
+              {photosOn ? (
               <View style={{ position: "absolute", right: 0, bottom: 0, width: 24, height: 24, borderRadius: 12, backgroundColor: colors.brand, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: colors.surface }}>
                 {photoBusy
                   ? <ActivityIndicator size="small" color={colors.onBrand} />
                   : <Feather name="camera" size={11} color={colors.onBrand} />}
               </View>
+              ) : null}
             </Pressable>
             <View style={{ flex: 1 }}>
               <AppText variant="h2">{user?.name}</AppText>
               <AppText variant="small">{isYouth ? "Youth Athlete" : "Member"} · HYPERFIT360</AppText>
+              {photosOn ? (
               <Pressable onPress={changePhoto} disabled={photoBusy} testID="profile-photo-link">
                 <AppText variant="small" style={{ color: colors.brand, marginTop: 4, fontFamily: font.displaySemi }}>
                   {photoBusy ? "Uploading…" : user?.avatar ? "Change photo" : "Add a photo"}
                 </AppText>
               </Pressable>
+              ) : null}
               {user?.avatar && !photoBusy ? (
                 <Pressable onPress={removePhoto} testID="profile-photo-remove">
                   <AppText variant="small" style={{ color: colors.faint, marginTop: 2 }}>Remove</AppText>
@@ -218,14 +204,17 @@ export default function Profile() {
           <Line label="Training history" value={p.training_history} />
         </Row>
 
-        <Row icon="notifications-outline" title="Notifications" subtitle="Push, email & quiet hours" open={open === "notif"} onPress={() => expand("notif")} testID="profile-notif">
-          <AppText variant="body">Notification preferences are managed by the club for now. More controls coming soon.</AppText>
-        </Row>
-
         <Row icon="shield-checkmark-outline" title="Privacy & Consent" subtitle="Data access & sharing" open={open === "privacy"} onPress={() => expand("privacy")} testID="profile-privacy">
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Feather name="check-circle" size={15} color={colors.success} /><AppText variant="body" style={{ color: colors.onSurface }}>Waiver & AU privacy accepted</AppText></View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Feather name="check-circle" size={15} color={colors.success} /><AppText variant="body" style={{ color: colors.onSurface }}>Data sharing with coach: on</AppText></View>
-          <AppText variant="small" style={{ marginTop: 4 }}>Consent is revocable. Contact the club to withdraw partner access or export/delete your data.</AppText>
+          <ConsentLine label="Pre-exercise waiver" at={user?.consent?.waiver?.at} accepted={user?.consent?.waiver?.accepted} />
+          <ConsentLine label="Privacy Policy & Terms" at={user?.consent?.privacy?.at} accepted={user?.consent?.privacy?.accepted} />
+          <ConsentLine label="Training data shared with your coach" accepted />
+          <AppText variant="small" style={{ marginTop: 6 }}>
+            Your coach can see your training, check-ins and health answers - that is what they coach from.
+            Other members see only what you post in Community.
+          </AppText>
+          <AppText variant="small" style={{ marginTop: 6 }}>
+            To withdraw consent, talk to your coach. To remove everything, use Delete Account below.
+          </AppText>
         </Row>
 
         {isYouth ? (
@@ -236,36 +225,24 @@ export default function Profile() {
           </Row>
         ) : null}
 
-        <Row icon="ban-outline" title="Blocked Members"
-          subtitle={blocked.length ? `${blocked.length} blocked` : "No one blocked"}
-          open={open === "blocked"} onPress={() => expand("blocked")} testID="profile-blocked">
-          {blocked.length ? (
-            blocked.map((b) => (
-              <View key={b.id} testID={`blocked-${b.id}`}
-                style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 }}>
-                <AppText variant="body" style={{ flex: 1, color: colors.onSurface }}>{b.name}</AppText>
-                <Pressable testID={`unblock-${b.id}`} onPress={() => unblock(b.id)} hitSlop={8}
-                  style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border }}>
-                  <AppText style={{ fontFamily: font.displaySemi, fontSize: 12, color: colors.brand }}>Unblock</AppText>
-                </Pressable>
-              </View>
-            ))
-          ) : (
-            <AppText variant="body">
-              You haven't blocked anyone. Blocking someone from a community post hides
-              everything they write, and you can undo it here at any time.
-            </AppText>
-          )}
-        </Row>
-
-        <Row icon="help-circle-outline" title="Help & Support" subtitle="FAQs and contact" open={open === "help"} onPress={() => expand("help")} testID="profile-help">
-          <AppText variant="body">Questions about your program? Message your coach on WhatsApp, or send a check-in from your program screen.</AppText>
+        <Row icon="help-circle-outline" title="Help & Support" subtitle="Contact HYPERFIT360" open={open === "help"} onPress={() => expand("help")} testID="profile-help">
+          <AppText variant="body">
+            Questions about your training? Message your coach from the Programs tab, or send a check-in
+            from your program screen. For anything else, the club is here:
+          </AppText>
+          <ContactLine icon="mail" label={gym?.email || "admin@hyperfit.com.au"}
+            onPress={() => Linking.openURL(`mailto:${gym?.email || "admin@hyperfit.com.au"}`).catch(() => {})}
+            testID="profile-help-email" />
+          <ContactLine icon="phone" label={gym?.phone_display || "0421 327 425"}
+            onPress={() => Linking.openURL(`tel:${gym?.phone || "+61421327425"}`).catch(() => {})}
+            testID="profile-help-phone" />
+          <ContactLine icon="map-pin" label={gym?.address || "3/636 Whitehorse Road, Mitcham VIC 3132"} />
         </Row>
 
         {/* The documents a member agreed to at signup have to stay reachable
             afterwards - both stores check for this, and it is the difference
             between consent and a checkbox. */}
-        <Row icon="document-text-outline" title="Legal" subtitle="Privacy, terms, health & community"
+        <Row icon="document-text-outline" title="Legal" subtitle="Privacy, terms and health"
           open={open === "legal"} onPress={() => expand("legal")} testID="profile-legal">
           {LEGAL_DOCS.map((d) => (
             <Pressable key={d.slug} testID={`legal-link-${d.slug}`}
@@ -291,44 +268,32 @@ export default function Profile() {
             (App Store guideline 5.1.1(v)), and has to be hard to do by accident. */}
         <Row icon="trash-outline" title="Delete Account" subtitle="Permanently remove your account and data"
           open={open === "delete"} onPress={() => expand("delete")} testID="profile-delete">
-          <AppText variant="small" style={{ color: colors.subtle, lineHeight: 19 }}>
-            This erases your profile, training history, check-ins, nutrition and recovery
-            logs, and disconnects MyZone. Your posts in Community stay but are shown as
-            "Former member". This cannot be undone.
-          </AppText>
-          <TextInput
-            testID="delete-confirm"
-            value={delConfirm}
-            onChangeText={setDelConfirm}
-            placeholder="Type DELETE to confirm"
-            placeholderTextColor={colors.faint}
-            autoCapitalize="characters"
-            style={{ marginTop: space.md, height: 44, paddingHorizontal: 12, backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.body }}
-          />
-          <TextInput
-            testID="delete-password"
-            value={delPassword}
-            onChangeText={setDelPassword}
-            placeholder="Your password"
-            placeholderTextColor={colors.faint}
-            secureTextEntry
-            style={{ marginTop: space.sm, height: 44, paddingHorizontal: 12, backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.body }}
-          />
-          {delError ? (
-            <AppText testID="delete-error" variant="small" style={{ color: colors.error, marginTop: space.sm }}>{delError}</AppText>
-          ) : null}
-          <Button
-            title="Delete my account"
-            variant="danger"
-            icon="trash-2"
-            disabled={delConfirm !== "DELETE" || deleting}
-            loading={deleting}
-            onPress={deleteAccount}
-            testID="delete-submit"
-            style={{ marginTop: space.md }}
-          />
+          <DeleteAccountForm />
         </Row>
       </ScrollView>
     </View>
   );
+}
+
+
+function ConsentLine({ label, at, accepted }: { label: string; at?: string; accepted?: boolean }) {
+  const when = at ? new Date(at).toLocaleDateString() : null;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 }}>
+      <Feather name={accepted ? "check-circle" : "circle"} size={15} color={accepted ? colors.success : colors.faint} />
+      <AppText variant="body" style={{ color: colors.onSurface, flex: 1 }}>
+        {label}{accepted && when ? ` · ${when}` : accepted ? "" : " · not recorded"}
+      </AppText>
+    </View>
+  );
+}
+
+function ContactLine({ icon, label, onPress, testID }: any) {
+  const row = (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 }}>
+      <Feather name={icon} size={15} color={onPress ? colors.brand : colors.subtle} />
+      <AppText variant="body" style={{ flex: 1, color: onPress ? colors.brand : colors.subtle }}>{label}</AppText>
+    </View>
+  );
+  return onPress ? <Pressable onPress={onPress} testID={testID}>{row}</Pressable> : row;
 }

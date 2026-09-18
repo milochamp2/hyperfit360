@@ -5,7 +5,7 @@ the billing are all HYPERFIT360's rather than a third party's.
 
 Config:
   ANTHROPIC_API_KEY   from console.anthropic.com
-  ANTHROPIC_MODEL     optional override; defaults to Claude Opus 5
+  ANTHROPIC_MODEL     optional override; defaults to Claude Sonnet 5
 
 Used in exactly two places, both staff- or cache-facing rather than a chatbot:
   - coach reply suggestions on a weekly check-in
@@ -26,7 +26,9 @@ load_dotenv(Path(__file__).parent / ".env")
 logger = logging.getLogger("hyperfit.ai")
 
 API_KEY = os.environ.get("ANTHROPIC_API_KEY")
-MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-opus-5")
+# Sonnet, not Opus: these are short coach-facing drafts a human reviews,
+# and Opus costs several times more for no visible gain here.
+MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
 
 # One client for the process. Building it per request would open a new
 # connection pool every time.

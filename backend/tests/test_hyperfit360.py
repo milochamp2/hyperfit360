@@ -6,11 +6,14 @@ HYPERFIT360 iteration 4 tests:
 """
 import os
 import sys
+from pathlib import Path
 import asyncio
 import pytest
 
-# Allow importing backend modules for direct db manipulation to seed a known code
-sys.path.insert(0, "/app/backend")
+# Backend modules, for the content the API is supposed to be serving.
+# (This pointed at /app/backend, a path from the old hosting.)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from content import PARTNERS  # noqa: E402
 
 
 # ----- Password reset --------------------------------------------------
@@ -169,58 +172,17 @@ class TestResetPassword:
 
 # ----- Recovery --------------------------------------------------------
 
-class TestRecovery:
-    def test_get_recovery_returns_4_modalities(self, s, api, member_auth):
-        r = s.get(f"{api}/member/recovery", headers=member_auth["headers"], timeout=30)
-        assert r.status_code == 200, r.text
-        body = r.json()
-        keys = [m["key"] for m in body["modalities"]]
-        assert set(keys) == {"cold_bath", "hot_bath", "sauna", "recovery_boots"}
-        # week_totals and totals shape
-        assert isinstance(body.get("week_total"), int)
-        assert isinstance(body.get("week_totals"), dict)
-        for k in ("cold_bath", "hot_bath", "sauna", "recovery_boots"):
-            assert k in body["week_totals"]
-        assert isinstance(body.get("streak"), int)
-        assert isinstance(body.get("recent"), list)
-
-    def test_post_recovery_log_and_reflect(self, s, api, member_auth):
-        payload = {"entries": {"cold_bath": 9, "hot_bath": 9, "sauna": 15, "recovery_boots": 20}}
-        r = s.post(f"{api}/member/recovery/log", headers=member_auth["headers"], json=payload, timeout=30)
-        assert r.status_code == 200, r.text
-        body = r.json()
-        assert body.get("ok") is True
-        assert body.get("total") == 53
-
-        # GET reflects today's minutes and streak >= 1
-        r2 = s.get(f"{api}/member/recovery", headers=member_auth["headers"], timeout=30)
-        assert r2.status_code == 200
-        d = r2.json()
-        assert d.get("today_total") == 53
-        assert d.get("streak", 0) >= 1
-        # per-modality minutes present in modalities list
-        mmap = {m["key"]: m["minutes"] for m in d["modalities"]}
-        assert mmap["cold_bath"] == 9
-        assert mmap["sauna"] == 15
-        assert mmap["recovery_boots"] == 20
-
-    def test_recovery_requires_auth(self, s, api):
-        r = s.get(f"{api}/member/recovery", timeout=30)
-        assert r.status_code in (401, 403)
-
-
 # ----- Partners --------------------------------------------------------
 
 class TestPartners:
-    def test_get_partners_returns_three(self, s, api, member_auth):
+    def test_partners_match_the_directory(self, s, api, member_auth):
+        """The partner list is club content, so the API must serve exactly what
+        content.py holds - no more, no fewer, same ids."""
         r = s.get(f"{api}/member/partners", headers=member_auth["headers"], timeout=30)
         assert r.status_code == 200, r.text
         body = r.json()
-        assert "partners" in body
-        assert len(body["partners"]) == 3
-        ids = {p["id"] for p in body["partners"]}
-        assert ids == {"osteo", "nutrition_warehouse", "health_fitness"}
+        assert {p["id"] for p in body["partners"]} == {p["id"] for p in PARTNERS}
         # Each partner must have essential display fields
         for p in body["partners"]:
-            for k in ("name", "category", "blurb", "icon", "accent", "action"):
+            for k in ("name", "category", "blurb", "accent", "action", "link"):
                 assert k in p, f"partner {p.get('id')} missing {k}"

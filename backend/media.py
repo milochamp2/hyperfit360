@@ -35,7 +35,6 @@ API_SECRET = os.environ.get("CLOUDINARY_API_SECRET")
 
 # Separate folders so a community photo and an avatar can be governed - and
 # purged - independently.
-FOLDER_COMMUNITY = "hyperfit/community"
 FOLDER_AVATAR = "hyperfit/avatars"
 FOLDER_EVENT = "hyperfit/events"
 

@@ -9,12 +9,13 @@
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "usesAppleSignIn": true,
       "bundleIdentifier": "au.com.hyperfit.app",
       "infoPlist": {
-        "NSCameraUsageDescription": "Scan your access code to unlock the app",
-        "NSPhotoLibraryUsageDescription": "Choose a photo to set your profile picture or share your progress with the HYPERFIT360 community."
+        "NSCameraUsageDescription": "HYPERFIT360 uses your camera to scan the QR access code your gym gives you.",
+        "NSPhotoLibraryUsageDescription": "Choose a photo to set your profile picture or share your progress with the HYPERFIT360 community.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
@@ -40,7 +41,9 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Scan your access code to unlock the app"
+          "cameraPermission": "HYPERFIT360 uses your camera to scan the QR access code your gym gives you.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
         }
       ],
       [
@@ -55,7 +58,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Choose a photo to set your profile picture or share your progress with the HYPERFIT360 community."
+          "photosPermission": "Choose a photo to set your profile picture or share your progress with the HYPERFIT360 community.",
+          "microphonePermission": false
         }
       ]
     ],

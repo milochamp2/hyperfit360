@@ -31,7 +31,7 @@ CONTACT_PHONE = "0421 327 425"
 
 # Bump when the substance changes; the app compares it against what a member
 # last accepted, so a material change can be re-consented rather than assumed.
-VERSION = "2026-09-08"
+VERSION = "2026-09-18"
 
 _INTRO = (
     f"{TRADING_AS} is operated by {ENTITY} of {ADDRESS} "
@@ -74,11 +74,9 @@ PRIVACY = {
 
             "Emergency contact and, for members under 18, guardian details.",
 
-            "Photos you choose to upload: a profile picture, and any photo you "
-            "post to the community feed.",
+            "A profile picture, if you choose to upload one.",
 
-            "Messages you post in the community feed, check-ins you send your "
-            "coach, and reports you make about other members' content.",
+            "Messages you send your coach in the app, and your weekly check-ins.",
 
             "Connected services, if you link them: session data from MyZone "
             "(effort points, heart rate, duration and calories).",
@@ -100,7 +98,6 @@ PRIVACY = {
             "To keep you safe: screening answers, injuries and emergency contacts "
             "exist so a coach can train you appropriately and act if something "
             "goes wrong.",
-            "To run the community feed and moderate it when something is reported.",
             "To contact you about your training and about the service.",
             "To meet our legal obligations, including record-keeping for health "
             "and safety.",
@@ -112,10 +109,9 @@ PRIVACY = {
             "This is what lets them coach you, and every time a staff member opens "
             "a member record it is written to an audit log.",
 
-            "Other members see only what you choose to post in the community "
-            "feed: your name, your profile picture, and the posts and photos you "
-            "publish. They cannot see your training data, health information or "
-            "contact details.",
+            "Other members see nothing about you. The app has no member-to-member "
+            "messaging or feed: your training, health information and contact "
+            "details are visible only to you and to coaches.",
 
             "If you are under 18, your nominated guardian may receive updates "
             "about your training where you and they have consented.",
@@ -129,6 +125,11 @@ PRIVACY = {
             "Render — hosting for our servers.",
             "Cloudinary — storage and delivery of photos you upload.",
             "Our email provider — sending you account and coaching emails.",
+            "Meta Platforms (WhatsApp Business) — when you message your coach in "
+            "the app, your name and that message are delivered to our coaches' "
+            "WhatsApp through our business number, and their replies come back "
+            "the same way. Your coach sees your name, not your phone number, and "
+            "you do not need a WhatsApp account.",
             "Anthropic — where a coach asks for a draft meal plan or a suggested "
             "reply, the relevant details are sent to Anthropic's Claude API to "
             "generate that draft. Anthropic does not use this to train models. "
@@ -148,7 +149,6 @@ PRIVACY = {
             "who must be recorded on the account. A guardian may ask us for a copy "
             "of their child's information, ask us to correct it, or ask us to "
             "delete the account.",
-            "Members under 18 cannot post photos to the community feed.",
         ]},
 
         {"heading": "How long we keep it", "body": [
@@ -164,14 +164,15 @@ PRIVACY = {
 
         {"heading": "Deleting your account", "body": [
             "Go to Profile, then Delete Account. You will be asked to type DELETE "
-            "and, if you have a password, to enter it.",
-            "This removes your profile, training history, check-ins, assessments, "
-            "nutrition and recovery logs, health records and photos, and revokes "
-            "our access to your MyZone account if you connected one.",
-            "Posts you made in the community feed are kept but detached from you "
-            "and shown as \"Former member\". Deleting them outright would remove "
-            "parts of conversations other members are still having. If you want a "
-            "specific post removed as well, ask us before you delete your account.",
+            "and, if you have a password, to enter it. If you have not unlocked "
+            "the app with an access code yet, the same option is at the bottom of "
+            "the access code screen.",
+            "This removes your profile, training history, check-ins, messages "
+            "with your coach, assessments, nutrition and recovery logs, health "
+            "records and profile picture, revokes our access to your MyZone account if you "
+            "connected one, and ends the app's Sign in with Apple link if you used it.",
+            "Messages already delivered to a coach's WhatsApp stay on that phone, "
+            "as any text message would. Ask us and we will delete them there too.",
             "Records of moderation decisions and our staff audit log are kept "
             "with your name removed.",
         ]},
@@ -253,20 +254,17 @@ TERMS = {
 
         {"heading": "Acceptable use", "body": [
             "Do not use the app to harass, threaten, bully or abuse anyone.",
-            "Do not post content that is unlawful, hateful, sexually explicit, "
+            "Do not send content that is unlawful, hateful, sexually explicit, "
             "violent, or that infringes someone else's rights.",
-            "Do not post photos of other people without their permission.",
             "Do not impersonate anyone, or try to access accounts, data or parts "
             "of the service you are not entitled to.",
             "Do not use the app to advertise or sell anything.",
-            "The Community Guidelines set this out in full and form part of these "
-            "terms.",
         ]},
 
-        {"heading": "Content you post", "body": [
-            "You keep ownership of the photos and text you post. You give us "
-            "permission to store and display them within the app so the service "
-            "works. You confirm you have the right to post what you post.",
+        {"heading": "What you send us", "body": [
+            "You keep ownership of your profile picture and of what you write to "
+            "your coach. You give us permission to store and show it within the "
+            "app so the service works.",
             "We may remove content that breaks these terms and may suspend or "
             "close accounts that repeatedly do so.",
         ]},
@@ -365,65 +363,10 @@ HEALTH = {
 }
 
 
-COMMUNITY = {
-    "slug": "community",
-    "title": "Community Guidelines",
-    "summary": "How we expect members to behave in the community feed, and what happens if they do not.",
-    "sections": [
-        {"heading": "The point of the feed", "body": [
-            "The community feed is for members to share progress, encourage each "
-            "other and hear about what is on at the gym. Treat it like the gym "
-            "floor: everyone is somewhere different in their training and everyone "
-            "deserves to feel welcome.",
-        ]},
-
-        {"heading": "Not allowed", "body": [
-            "Harassment, bullying, or targeting anyone — including about their "
-            "body, ability, or appearance.",
-            "Hateful content about race, ethnicity, religion, disability, sex, "
-            "gender identity or sexual orientation.",
-            "Nudity or sexual content.",
-            "Violence, threats, or content that encourages self-harm or "
-            "disordered eating.",
-            "Photos of other people posted without their permission, and photos "
-            "taken in change rooms or bathrooms — ever.",
-            "Spam, scams, and advertising.",
-            "Medical claims, supplement pushing, or telling other members what to "
-            "do about an injury.",
-        ]},
-
-        {"heading": "Reporting something", "body": [
-            "Press and hold any post and choose Report. Tell us which category "
-            "fits. The post disappears from your feed straight away.",
-            "A coach reviews reports within 24 hours and either removes the post "
-            "or leaves it up. A post reported by several members independently is "
-            "hidden automatically while it waits for review.",
-        ]},
-
-        {"heading": "Blocking someone", "body": [
-            "Press and hold any post and choose Block. You will not see anything "
-            "that member posts. You can undo it in Profile under Blocked Members. "
-            "Blocking is yours alone — we do not tell the other member.",
-        ]},
-
-        {"heading": "What we do about breaches", "body": [
-            "Depending on how serious it is: we remove the post, we warn the "
-            "member, we suspend their access to the feed, or we close their "
-            "account. Anything unlawful is reported to police.",
-        ]},
-
-        {"heading": "Getting in touch", "body": [
-            f"If something needs attention faster than a report, contact us at "
-            f"{CONTACT_EMAIL} or {CONTACT_PHONE}.",
-        ]},
-    ],
-}
-
-
-DOCUMENTS = {d["slug"]: d for d in (PRIVACY, TERMS, HEALTH, COMMUNITY)}
+DOCUMENTS = {d["slug"]: d for d in (PRIVACY, TERMS, HEALTH)}
 
 # Order matters: this is how they are listed on the app's Legal screen.
-ORDER = ["privacy", "terms", "health", "community"]
+ORDER = ["privacy", "terms", "health"]
 
 
 def index() -> list[dict]:

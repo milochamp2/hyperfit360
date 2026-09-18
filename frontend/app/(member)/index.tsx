@@ -67,7 +67,6 @@ export default function Home() {
     try { setGym(await api.get("/member/gym")); } catch {}
     try { setPrograms(await api.get("/member/classes")); } catch {}
     try { setEvents((await api.get("/community/events")).events || []); } catch {}
-    try { setUnread((await api.get("/community/unread")).unread_mentions || 0); } catch {}
     try { setCheckin(await api.get("/member/checkin/current")); } catch {}
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -146,35 +145,11 @@ export default function Home() {
           <AppText variant="small">{DATE_FMT}</AppText>
         </View>
 
-        {/* Unread mentions lead to Community; events do not, so they are
-            separate rows rather than one line that had to serve both. */}
-        {unread > 0 ? (
-          <Glass testID="home-mentions" onPress={() => router.push("/(member)/community")}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <View style={{ width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name="chatbubbles-outline" size={21} color={colors.brand} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <AppText variant="h3" style={{ fontSize: 15 }}>Community</AppText>
-                  <View style={{ backgroundColor: colors.error, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 1 }}>
-                    <AppText style={{ color: "#fff", fontFamily: font.displaySemi, fontSize: 11 }}>{unread}</AppText>
-                  </View>
-                </View>
-                <AppText variant="small" style={{ marginTop: 2, color: colors.subtle }} numberOfLines={1}>
-                  {unread} new mention{unread > 1 ? "s" : ""}
-                </AppText>
-              </View>
-              <Feather name="chevron-right" size={18} color={colors.brand} />
-            </View>
-          </Glass>
-        ) : null}
-
         {/* Upcoming events, posted by the coaches from their Events tab. The
             server already drops anything in the past and sorts soonest first,
             so this renders the list as given. */}
         {events.length ? (
-          <Glass testID="home-events">
+          <Glass testID="home-events" onPress={() => router.push("/(member)/community")}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
               <View style={{ width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
                 <Ionicons name="calendar" size={21} color={colors.brand} />
@@ -233,11 +208,9 @@ export default function Home() {
               );
             })}
 
-            {events.length > 4 ? (
-              <AppText variant="small" style={{ color: colors.faint, marginTop: space.md }}>
-                +{events.length - 4} more coming up
-              </AppText>
-            ) : null}
+            <AppText variant="small" style={{ color: colors.brand, marginTop: space.md, fontFamily: font.displaySemi }}>
+              {events.length > 4 ? `+${events.length - 4} more · See all in Community` : "See all in Community"}
+            </AppText>
           </Glass>
         ) : null}
 

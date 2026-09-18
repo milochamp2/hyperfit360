@@ -1,4 +1,5 @@
 import { useState, useRef } from "react";
+import { useRouter } from "expo-router";
 import { View, ScrollView, Pressable, Platform, Linking } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { Feather, Ionicons } from "@expo/vector-icons";
@@ -7,9 +8,12 @@ import { useAuth } from "@/src/auth";
 import { api } from "@/src/api";
 import { AppText, Button, Field, Card, Logo, Motto } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
+import { DeleteAccountForm } from "@/src/DeleteAccount";
 
 export default function Unlock() {
   const { refresh, logout } = useAuth();
+  const router = useRouter();
+  const [showDelete, setShowDelete] = useState(false);
   const [mode, setMode] = useState<"choose" | "scan" | "enter">("choose");
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
@@ -125,9 +129,50 @@ export default function Unlock() {
           </View>
         ) : null}
 
-        <AppText variant="small" style={{ textAlign: "center", marginTop: space.xxl, color: colors.faint }}>
-          Don&apos;t have a code? Ask your coach or the front desk at HYPERFIT360.
-        </AppText>
+        {/* Someone who installs the app without being a member lands here and
+            nowhere else, so this screen has to explain how to get in, and let
+            them read the policies and delete the account they just made. */}
+        <Card style={{ marginTop: space.xxl }} testID="unlock-no-code">
+          <AppText variant="h3">Don&apos;t have a code?</AppText>
+          <AppText variant="body" style={{ marginTop: 6, color: colors.subtle }}>
+            HYPERFIT360 is the member app for our gym in Mitcham, VIC. Your code comes with your
+            membership. Ask your coach or the front desk, or get in touch and we&apos;ll help.
+          </AppText>
+          <Pressable onPress={() => Linking.openURL("tel:+61421327425").catch(() => {})} testID="unlock-call"
+            style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: space.md }}>
+            <Feather name="phone" size={16} color={colors.brand} />
+            <AppText variant="body" style={{ color: colors.brand }}>0421 327 425</AppText>
+          </Pressable>
+          <Pressable onPress={() => Linking.openURL("mailto:admin@hyperfit.com.au").catch(() => {})} testID="unlock-email"
+            style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: space.sm }}>
+            <Feather name="mail" size={16} color={colors.brand} />
+            <AppText variant="body" style={{ color: colors.brand }}>admin@hyperfit.com.au</AppText>
+          </Pressable>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: space.sm }}>
+            <Feather name="map-pin" size={16} color={colors.subtle} />
+            <AppText variant="body" style={{ color: colors.subtle, flex: 1 }}>3/636 Whitehorse Road, Mitcham VIC 3132</AppText>
+          </View>
+        </Card>
+
+        <View style={{ flexDirection: "row", justifyContent: "center", flexWrap: "wrap", gap: space.lg, marginTop: space.lg }}>
+          {[["privacy", "Privacy"], ["terms", "Terms"], ["health", "Health & Safety"]].map(([slug, label]) => (
+            <Pressable key={slug} onPress={() => router.push(`/legal/${slug}`)} testID={`unlock-legal-${slug}`} hitSlop={8}>
+              <AppText variant="small" style={{ color: colors.subtle, textDecorationLine: "underline" }}>{label}</AppText>
+            </Pressable>
+          ))}
+        </View>
+
+        <Pressable onPress={() => setShowDelete((v) => !v)} testID="unlock-delete-toggle" hitSlop={8}
+          style={{ alignItems: "center", marginTop: space.xl }}>
+          <AppText variant="small" style={{ color: colors.faint }}>
+            {showDelete ? "Keep my account" : "Delete this account"}
+          </AppText>
+        </Pressable>
+        {showDelete ? (
+          <Card style={{ marginTop: space.md, borderColor: colors.error + "66" }}>
+            <DeleteAccountForm />
+          </Card>
+        ) : null}
       </ScrollView>
     </View>
   );

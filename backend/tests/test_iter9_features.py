@@ -84,7 +84,9 @@ class TestBoxing:
         assert isinstance(j["history"], list)
 
     def test_boxing_post_and_history(self, member):
-        payload = {"week": self.WEEK, "avg_bpm": 152, "max_bpm": 181,
+        # Boxing moved from typed heart rate to the MyZone figures members
+        # read off the belt display.
+        payload = {"week": self.WEEK, "meps": 24, "effort": 78, "duration_min": 45, "kcal": 410,
                    "notes": "TEST_iter9 boxing session"}
         r = requests.post(f"{API}/member/boxing/log", headers=member["h"],
                           json=payload, timeout=30)
@@ -96,8 +98,9 @@ class TestBoxing:
         assert r2.status_code == 200
         j = r2.json()
         assert j["existing"] is not None
-        assert j["existing"]["avg_bpm"] == 152
-        assert j["existing"]["max_bpm"] == 181
+        assert j["existing"]["meps"] == 24
+        assert j["existing"]["effort"] == 78
+        assert j["existing"]["duration_min"] == 45
         # history contains our week
         weeks = [h["week"] for h in j["history"]]
         assert self.WEEK in weeks

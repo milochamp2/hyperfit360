@@ -38,8 +38,6 @@ export default function Queue() {
         title={<View><Logo size={22} /><AppText variant="small" style={{ marginTop: 2 }}>Coach · {user?.name?.split(" ")[0]}</AppText></View>}
         right={
           <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-            <Pressable onPress={() => router.push("/community")} testID="coach-community" hitSlop={10}><Feather name="users" size={20} color={colors.brand} /></Pressable>
-            <Pressable onPress={() => router.push("/moderation")} testID="coach-moderation" hitSlop={10}><Feather name="flag" size={20} color={colors.warning} /></Pressable>
             <Pressable onPress={logout} testID="coach-logout" hitSlop={10}><Feather name="log-out" size={20} color={colors.subtle} /></Pressable>
           </View>
         }

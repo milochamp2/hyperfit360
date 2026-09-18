@@ -32,7 +32,7 @@ export default function ForgotPassword() {
   const submitReset = async () => {
     setError("");
     if (code.trim().length !== 6) { setError("Enter the 6-digit code from your email."); return; }
-    if (pw.length < 6) { setError("Password must be at least 6 characters."); return; }
+    if (pw.length < 8) { setError("Password must be at least 8 characters."); return; }
     if (pw !== pw2) { setError("Passwords do not match."); return; }
     setLoading(true);
     try {
@@ -70,7 +70,7 @@ export default function ForgotPassword() {
               We sent a 6-digit code to {email}. It expires in 15 minutes.
             </AppText>
             <Field label="6-digit code" placeholder="000000" value={code} onChangeText={(v: string) => setCode(v.replace(/[^0-9]/g, "").slice(0, 6))} keyboardType="number-pad" testID="forgot-code" />
-            <Field label="New password" placeholder="At least 6 characters" value={pw} onChangeText={setPw} secureTextEntry testID="forgot-pw" />
+            <Field label="New password" placeholder="At least 8 characters" value={pw} onChangeText={setPw} secureTextEntry testID="forgot-pw" />
             <Field label="Confirm new password" placeholder="Re-enter password" value={pw2} onChangeText={setPw2} secureTextEntry testID="forgot-pw2" />
             {error ? <AppText variant="small" style={{ color: colors.error, marginBottom: space.sm }} testID="forgot-error">{error}</AppText> : null}
             <Button title="Reset Password" icon="check" onPress={submitReset} loading={loading} testID="forgot-reset" style={{ marginTop: space.sm }} />

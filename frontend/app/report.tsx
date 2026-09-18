@@ -108,7 +108,7 @@ export default function ReportScreen() {
                   {data.member.first_name}&rsquo;s 12-Week{"\n"}Transformation
                 </AppText>
                 <AppText variant="small" style={{ marginTop: 6 }}>
-                  {data.program} · {data.member.pathway}
+                  {[data.program, data.member.pathway].filter(Boolean).join(" · ")}
                 </AppText>
               </View>
               <View style={{ flexDirection: "row", gap: space.sm, marginTop: space.xl }}>

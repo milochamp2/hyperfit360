@@ -4,21 +4,27 @@ import uuid
 import requests
 import pytest
 
+def _claude_configured() -> bool:
+    """Coach drafts and generated meals need an Anthropic key; skip without one."""
+    import sys
+    from pathlib import Path as _P
+    sys.path.insert(0, str(_P(__file__).resolve().parents[1]))
+    import ai
+    return ai.configured()
+
 # ---------- Auth ----------
 class TestAuth:
-    def test_login_member_ok(self, api, s):
-        r = s.post(f"{api}/auth/login", json={"email": "member@hyperfit.com.au", "password": "Hyperfit#Member1"})
-        assert r.status_code == 200
-        j = r.json()
-        assert "access_token" in j and j["user"]["role"] == "member"
+    """Roles come back right on sign-in. The passwords live in conftest, which
+    knows which database this run is pointed at."""
 
-    def test_login_coach_ok(self, api, s):
-        r = s.post(f"{api}/auth/login", json={"email": "coach@hyperfit.com.au", "password": "Hyperfit#Coach1"})
-        assert r.status_code == 200 and r.json()["user"]["role"] == "coach"
+    def test_login_member_ok(self, member_auth):
+        assert member_auth["token"] and member_auth["user"]["role"] == "member"
 
-    def test_login_admin_ok(self, api, s):
-        r = s.post(f"{api}/auth/login", json={"email": "admin@hyperfit.com.au", "password": "Hyperfit#Admin1"})
-        assert r.status_code == 200 and r.json()["user"]["role"] == "admin"
+    def test_login_coach_ok(self, coach_auth):
+        assert coach_auth["user"]["role"] == "coach"
+
+    def test_login_admin_ok(self, admin_auth):
+        assert admin_auth["user"]["role"] == "admin"
 
     def test_login_bad_password(self, api, s):
         r = s.post(f"{api}/auth/login", json={"email": "member@hyperfit.com.au", "password": "wrong!"})
@@ -257,6 +263,7 @@ class TestAdmin:
 
 # ---------- AI (Emergent LLM) ----------
 class TestAI:
+    @pytest.mark.skipif(not _claude_configured(), reason="no Anthropic key on this machine")
     def test_ai_suggest_reply(self, api, s, coach_auth):
         queue = s.get(f"{api}/coach/queue", headers=coach_auth["headers"]).json()
         cid = None
@@ -270,6 +277,7 @@ class TestAI:
         assert r.status_code == 200, r.text
         assert r.json().get("reply")
 
+    @pytest.mark.skipif(not _claude_configured(), reason="no Anthropic key on this machine")
     def test_ai_summary(self, api, s, coach_auth):
         members = s.get(f"{api}/coach/members", headers=coach_auth["headers"]).json()
         mid = next((m["id"] for m in members if m.get("checkin")), members[0]["id"])

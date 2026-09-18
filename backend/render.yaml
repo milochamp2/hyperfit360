@@ -73,7 +73,7 @@ services:
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: ANTHROPIC_MODEL
-        value: claude-opus-5
+        value: claude-sonnet-5
 
       # --- Google Sign-In: comma-separated OAuth client IDs (iOS, Android, Web) ---
       - key: GOOGLE_CLIENT_IDS
@@ -82,6 +82,30 @@ services:
       # --- Sign in with Apple: must equal the app's bundle identifier ---
       - key: APPLE_CLIENT_ID
         value: au.com.hyperfit.app
+      # Apple requires revoking a deleted account's Apple tokens. These come from a
+      # "Sign in with Apple" key at developer.apple.com > Keys (the .p8 file).
+      - key: APPLE_TEAM_ID
+        sync: false
+      - key: APPLE_KEY_ID
+        sync: false
+      - key: APPLE_PRIVATE_KEY   # paste the .p8 contents as-is
+        sync: false
+
+      # --- Coach chat: members message in the app, coaches answer in WhatsApp ---
+      # Meta > WhatsApp > API Setup. Webhook URL to give Meta:
+      #   https://api.hyperfit.com.au/webhook/whatsapp  (subscribe to "messages")
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN     # permanent System User token
+        sync: false
+      - key: WHATSAPP_APP_SECRET       # Meta app > Settings > Basic > App secret
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN     # any long random string; type the same into Meta
+        sync: false
+      - key: WHATSAPP_COACH_NUMBER     # the coach phone that receives member messages
+        value: "61409732117"
+      - key: WHATSAPP_RELAY_TEMPLATE   # approved Utility template: {{1}} name, {{2}} message
+        value: member_message
 
       # --- MyZone: members link their belt account (docs.myzone.org) ---
       # MyZone does not allow localhost redirects, so MYZONE_REDIRECT_URI must be

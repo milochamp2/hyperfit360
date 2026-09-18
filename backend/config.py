@@ -65,6 +65,16 @@ def check() -> list[str]:
                 "to an address only this server can reach, and the connection "
                 "will fail after they approve it.")
 
+    # Sending without the webhook half-works: members' messages reach the
+    # coach, and every reply vanishes. Worse than not switching chat on at all.
+    wa_send = os.environ.get("WHATSAPP_PHONE_NUMBER_ID") and os.environ.get("WHATSAPP_ACCESS_TOKEN")
+    wa_hook = os.environ.get("WHATSAPP_APP_SECRET") and os.environ.get("WHATSAPP_VERIFY_TOKEN")
+    if wa_send and not wa_hook:
+        problems.append(
+            "WhatsApp sending is configured but the webhook is not "
+            "(WHATSAPP_APP_SECRET / WHATSAPP_VERIFY_TOKEN). Coaches' replies "
+            "will never reach members.")
+
     if IS_HOSTED and os.environ.get("SEED_ALLOW_WIPE") == "1":
         problems.append(
             "SEED_ALLOW_WIPE=1 is set on a hosted deploy. This wipes every "

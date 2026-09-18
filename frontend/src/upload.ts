@@ -10,7 +10,7 @@ import { api } from "@/src/api";
  * Returns null when the person backs out of the picker - that is a normal
  * outcome, not an error worth showing them.
  */
-export async function pickAndUpload(kind: "avatar" | "community" | "event"): Promise<string | null> {
+export async function pickAndUpload(kind: "avatar" | "event"): Promise<string | null> {
   const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!perm.granted) throw new Error("HYPERFIT360 needs permission to open your photos.");
 

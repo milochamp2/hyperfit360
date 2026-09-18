@@ -21,6 +21,7 @@ import apple_auth
 import google_auth
 import media
 import myzone
+import whatsapp
 import ai
 from content import (
     HYROX_STATIONS, hyrox_target_seconds, fmt_mmss,
@@ -44,8 +45,10 @@ DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sun
 # ============================ Models ============================
 class RegisterIn(BaseModel):
     email: EmailStr
-    mobile: str
-    password: str = Field(min_length=6, max_length=128)
+    # Optional: Apple asks apps not to require details the service can run
+    # without, and Apple/Google sign-ups never supply one either.
+    mobile: str | None = Field(default=None, max_length=32)
+    password: str = Field(min_length=8, max_length=128)
     name: str
 
 
@@ -168,6 +171,13 @@ class ExerciseIn(BaseModel):
     alternatives: list[str] = []
 
 
+def _working_pods(session: dict | None) -> int:
+    """Pods a member logs against. The core finisher is guidance, not a pod."""
+    if not session:
+        return 0
+    return sum(1 for p in session.get("pods", []) if not p.get("finisher"))
+
+
 # ============================ Auth ============================
 @api.get("/")
 async def root():
@@ -191,7 +201,7 @@ async def register(body: RegisterIn):
     role = "admin" if is_first else "member"
     uid = "u_" + uuid.uuid4().hex[:12]
     doc = {
-        "id": uid, "email": email, "mobile": body.mobile, "name": body.name,
+        "id": uid, "email": email, "mobile": (body.mobile or "").strip() or None, "name": body.name,
         "hashed_password": hash_password(body.password), "role": role, "disabled": False,
         "mfa_enabled": False, "onboarded": is_first, "created_at": now_iso(), "coach_id": "u_coach",
         "program_id": "prog_8wk", "profile": {}, "app_unlocked": is_first, "unlocked_programs": [],
@@ -320,6 +330,8 @@ async def google_session(body: GoogleSessionIn):
 class AppleSessionIn(BaseModel):
     identity_token: str
     full_name: dict | None = None     # Apple sends this on first sign-in only
+    # One-time code, exchanged for the refresh token account deletion revokes.
+    authorization_code: str | None = None
 
 
 @api.post("/auth/apple")
@@ -364,6 +376,10 @@ async def apple_session(body: AppleSessionIn):
     if u.get("disabled"):
         raise HTTPException(403, "This account has been disabled")
 
+    refresh = await apple_auth.refresh_token_for(body.authorization_code)
+    if refresh:
+        await db.users.update_one({"id": u["id"]}, {"$set": {"apple_refresh_token": refresh}})
+
     await audit(u["id"], u["role"], "apple_login", u["id"])
     return {"access_token": make_token(u["id"], "access"), "user": public_user(u)}
 
@@ -375,7 +391,7 @@ class ForgotPasswordIn(BaseModel):
 class ResetPasswordIn(BaseModel):
     email: EmailStr
     code: str
-    new_password: str = Field(min_length=6, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
 
 
 @api.post("/auth/forgot-password")
@@ -558,7 +574,9 @@ async def member_home(u: dict = Depends(current_user)):
         "program_name": v["program_name"],
         "today": {"day": day, "session_id": sched_entry["session_id"], "title": session["title"] if session else "",
                   "focus": session["focus"] if session else "", "logged": logged_today,
-                  "pods": len(session["pods"]) if session else 0},
+                  # Working pods only, as the Programs tab counts them: the
+                  # core finisher is not a pod members log sets against.
+                  "pods": _working_pods(session)},
         "weekly_target": v["weekly_target"], "completed_this_week": v["completed_this_week"],
         "streak": v["streak"],
         "checkin": {"due": ci is None, "week": current_week,
@@ -588,7 +606,7 @@ async def member_week(week: int = 0, u: dict = Depends(current_user)):
             continue
         logged = any(l["session_id"] == s["id"] and l["week"] == week for l in logs)
         out.append({"session_id": s["id"], "title": s["title"], "focus": s["focus"],
-                    "day": entry["day"], "pods": len(s["pods"]), "logged": logged})
+                    "day": entry["day"], "pods": _working_pods(s), "logged": logged})
     return {"current_week": current_week, "week": week, "total_weeks": program["weeks"],
             "program_name": program["name"], "program_type": program["type"], "sessions": out}
 
@@ -1027,7 +1045,8 @@ async def _report_data(member_id: str):
     name = m.get("name") or "Member"
     return {
         "member": {"id": member_id, "name": name, "first_name": name.split(" ")[0],
-                   "pathway": program["name"] if program else "Hyperfit Program"},
+                   # The member's own pathway, not the program name again.
+                   "pathway": m.get("pathway")},
         "program": program["name"] if program else None,
         "period": {"start": comp.get("week1_date") or (logs[0]["date"] if logs else None),
                    "end": comp.get("week12_date") or (logs[-1]["date"] if logs else None)},
@@ -1772,7 +1791,256 @@ async def partners(u: dict = Depends(current_user)):
 async def member_gym(u: dict = Depends(current_user)):
     """What HYPERFIT360 provides, for the Home page. Served rather than bundled so
     hours and contact details can be corrected without an app store release."""
-    return {"gym": GYM_INFO, "welcome": HOME_WELCOME}
+    # The WhatsApp line is a coach's own phone. Members reach it through coach
+    # chat, never directly, so the number stays on the server.
+    gym = {k: v for k, v in GYM_INFO.items() if not k.startswith("whatsapp")}
+    return {"gym": gym, "welcome": HOME_WELCOME}
+
+
+# ============================ Coach chat (relayed over WhatsApp) ============================
+# Members chat in the app; coaches answer in their own WhatsApp. whatsapp.py
+# explains the relay and the 24-hour rule it works within.
+#
+# The coach's number never leaves the server. Members only ever see the chat,
+# and a message is never handed to a wa.me link. If the relay is not switched
+# on yet, the message waits here as "queued" and goes out as soon as it is.
+
+COACH_CHAT_MAX_CHARS = 1000
+# Enough for a real conversation, not enough to flood a coach's phone.
+COACH_CHAT_BURST = 20
+COACH_CHAT_BURST_MINUTES = 10
+# A message delivered this long after it was written says when it was written.
+COACH_CHAT_LATE_MINUTES = 10
+
+
+class CoachChatIn(BaseModel):
+    text: str = Field(min_length=1, max_length=COACH_CHAT_MAX_CHARS)
+
+
+def _coach_line() -> str | None:
+    return whatsapp.coach_number(GYM_INFO.get("whatsapp"))
+
+
+def _chat_live() -> bool:
+    return whatsapp.configured() and bool(_coach_line())
+
+
+def _chat_public(m: dict) -> dict:
+    return {k: m.get(k) for k in ("id", "from", "text", "status", "created_at")}
+
+
+def _delivery_text(m: dict) -> str:
+    """The message as the coach receives it.
+
+    One that waited in the queue carries the time it was written, so "can I
+    come in today?" is not read as today's question days later.
+    """
+    from datetime import timedelta
+    try:
+        written = datetime.fromisoformat(m["created_at"])
+        if written.tzinfo is None:
+            written = written.replace(tzinfo=timezone.utc)
+    except (KeyError, ValueError):
+        return m["text"]
+    if datetime.now(timezone.utc) - written < timedelta(minutes=COACH_CHAT_LATE_MINUTES):
+        return m["text"]
+    try:
+        from zoneinfo import ZoneInfo
+        local = written.astimezone(ZoneInfo("Australia/Melbourne"))
+    except Exception:
+        local = written
+    hour = local.strftime("%I").lstrip("0")
+    stamp = f"{local.strftime('%a')} {local.day} {local.strftime('%b')}, {hour}:{local.strftime('%M')}{local.strftime('%p').lower()}"
+    return f"(Sent {stamp}) {m['text']}"
+
+
+async def _deliver(m: dict) -> dict:
+    """Send one member message to the coach's WhatsApp and record the outcome.
+
+    The message is claimed first, so the app polling at the same moment as a
+    send can never deliver it twice.
+    """
+    claimed = await db.coach_messages.find_one_and_update(
+        {"id": m["id"], "from": "member", "status": {"$in": ["queued", "failed"]}},
+        {"$set": {"status": "sending"}}, projection=NO_ID, return_document=ReturnDocument.AFTER)
+    if not claimed:
+        return await db.coach_messages.find_one({"id": m["id"]}, NO_ID) or m
+
+    to = _coach_line()
+    member = await db.users.find_one({"id": claimed["member_id"]}, NO_ID) or {}
+    line = await db.whatsapp_lines.find_one({"number": to}, NO_ID) or {}
+    try:
+        wamid, kind = await whatsapp.relay_to_coach(
+            to, member.get("name") or "A member", _delivery_text(claimed),
+            whatsapp.in_service_window(line.get("last_inbound_at")))
+    except whatsapp.SendError as e:
+        await db.coach_messages.update_one({"id": claimed["id"]},
+                                           {"$set": {"status": "failed", "error": str(e)[:200]}})
+        claimed["status"] = "failed"
+        return claimed
+
+    await db.coach_messages.update_one({"id": claimed["id"]},
+                                       {"$set": {"status": "sent", "wamid": wamid, "kind": kind},
+                                        "$unset": {"error": ""}})
+    await audit(claimed["member_id"], member.get("role", "member"), "coach_chat_sent",
+                claimed["id"], {"kind": kind})
+    claimed["status"] = "sent"
+    return claimed
+
+
+async def _deliver_queued(member_id: str | None = None) -> None:
+    """Send everything waiting, oldest first, once the relay is live."""
+    if not _chat_live():
+        return
+    q = {"from": "member", "status": "queued"}
+    if member_id:
+        q["member_id"] = member_id
+    for m in await db.coach_messages.find(q, NO_ID).sort("created_at", 1).to_list(500):
+        await _deliver(m)
+
+
+@api.get("/member/coach-chat")
+async def coach_chat(u: dict = Depends(current_user)):
+    # Opening the chat is also a delivery attempt for anything still waiting.
+    await _deliver_queued(u["id"])
+    msgs = await db.coach_messages.find({"member_id": u["id"]}, NO_ID) \
+        .sort("created_at", -1).to_list(200)
+    msgs.reverse()
+    return {"messages": [_chat_public(m) for m in msgs], "live": _chat_live(),
+            "hours": "Coaches reply during staffed hours."}
+
+
+@api.post("/member/coach-chat")
+async def coach_chat_send(body: CoachChatIn, u: dict = Depends(current_user)):
+    import uuid
+    from datetime import timedelta
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(400, "Message cannot be empty")
+
+    since = (datetime.now(timezone.utc) - timedelta(minutes=COACH_CHAT_BURST_MINUTES)).isoformat()
+    recent = await db.coach_messages.count_documents(
+        {"member_id": u["id"], "from": "member", "created_at": {"$gte": since}})
+    if recent >= COACH_CHAT_BURST:
+        raise HTTPException(429, "That's a lot of messages at once. Give your coach a moment to reply.")
+
+    # Same red-flag scan as check-ins: a disclosure should reach a coach's
+    # dashboard as an alert, not only a phone that might be in a pocket.
+    risk = _scan_safety(text)
+    if risk:
+        await _create_ai_alert(u, risk[0], risk[1], text[:280], "coach_chat")
+
+    msg = {"id": "cc_" + uuid.uuid4().hex[:12], "member_id": u["id"], "from": "member",
+           "text": text, "status": "queued", "created_at": now_iso(), "wamid": None}
+    await db.coach_messages.insert_one(dict(msg))
+
+    # Anything older from this member goes first, so the coach reads them in order.
+    await _deliver_queued(u["id"])
+    msg = await db.coach_messages.find_one({"id": msg["id"]}, NO_ID) or msg
+    out = {"message": _chat_public(msg)}
+    if msg["status"] == "failed":
+        out["error"] = "Not delivered. Tap the message to try again."
+    return out
+
+
+@api.post("/member/coach-chat/{mid}/retry")
+async def coach_chat_retry(mid: str, u: dict = Depends(current_user)):
+    m = await db.coach_messages.find_one({"id": mid, "member_id": u["id"], "from": "member"}, NO_ID)
+    if not m:
+        raise HTTPException(404, "Message not found")
+    if m.get("status") != "failed":
+        return {"message": _chat_public(m)}
+    if not _chat_live():
+        # Back in the queue: it goes out with everything else once the relay is on.
+        await db.coach_messages.update_one({"id": mid}, {"$set": {"status": "queued"}})
+        m["status"] = "queued"
+        return {"message": _chat_public(m)}
+    m = await _deliver(m)
+    out = {"message": _chat_public(m)}
+    if m["status"] == "failed":
+        out["error"] = "Still not delivered. Try again shortly."
+    return out
+
+
+@app.get("/webhook/whatsapp", include_in_schema=False)
+async def whatsapp_webhook_verify(request: Request):
+    """Meta's one-time subscription handshake."""
+    from fastapi.responses import PlainTextResponse
+    q = request.query_params
+    return PlainTextResponse(whatsapp.verify_webhook(
+        q.get("hub.mode"), q.get("hub.verify_token"), q.get("hub.challenge")))
+
+
+# Delivery receipts only ever move forward: a late "delivered" must not
+# overwrite a "read" that arrived first.
+_STATUS_RANK = {"sending": 0, "sent": 1, "delivered": 2, "read": 3}
+
+
+@app.post("/webhook/whatsapp", include_in_schema=False)
+async def whatsapp_webhook(request: Request):
+    """Coach replies and delivery receipts from Meta."""
+    import uuid
+    raw = await request.body()
+    if not whatsapp.verify_signature(raw, request.headers.get("X-Hub-Signature-256")):
+        raise HTTPException(403, "Bad signature")
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(400, "Not JSON")
+    parsed = whatsapp.parse_webhook(payload)
+    coach = _coach_line()
+
+    for st in parsed["statuses"]:
+        if not st["id"]:
+            continue
+        m = await db.coach_messages.find_one({"wamid": st["id"]}, NO_ID)
+        if not m:
+            continue
+        new = st["status"]
+        if new == "failed":
+            if m.get("status") in ("sending", "sent"):
+                await db.coach_messages.update_one({"wamid": st["id"]}, {"$set": {"status": "failed"}})
+        elif _STATUS_RANK.get(new, -1) > _STATUS_RANK.get(m.get("status"), -1):
+            await db.coach_messages.update_one({"wamid": st["id"]}, {"$set": {"status": new}})
+
+    for msg in parsed["messages"]:
+        # Only the coach line is relayed. Anyone else who finds the business
+        # number gets nothing forwarded into a member's chat.
+        if not coach or not msg["id"] or msg["from"] != coach:
+            logger.info("whatsapp inbound from a number that is not the coach line")
+            continue
+        # Meta retries webhooks, so the same reply can arrive twice.
+        if await db.coach_messages.find_one({"wamid": msg["id"]}):
+            continue
+
+        now = now_iso()
+        # Any message from the coach reopens the 24-hour window.
+        await db.whatsapp_lines.update_one({"number": coach}, {"$set": {"last_inbound_at": now}},
+                                           upsert=True)
+
+        original = None
+        if msg["context_id"]:
+            original = await db.coach_messages.find_one({"wamid": msg["context_id"]}, NO_ID)
+        if not original:
+            # Guessing who an unaddressed reply is for could send one member's
+            # conversation to another. Ask the coach to reply to the message.
+            try:
+                await whatsapp.send_text(coach, whatsapp.HOW_TO_REPLY)
+            except whatsapp.SendError:
+                pass
+            continue
+        if msg["type"] != "text" or not msg["text"].strip():
+            try:
+                await whatsapp.send_text(coach, whatsapp.TEXT_ONLY)
+            except whatsapp.SendError:
+                pass
+            continue
+
+        await db.coach_messages.insert_one({
+            "id": "cc_" + uuid.uuid4().hex[:12], "member_id": original["member_id"],
+            "from": "coach", "text": msg["text"][:4096], "status": "received",
+            "created_at": now, "wamid": msg["id"]})
+    return {"ok": True}
 
 
 # ============================ 12-Week Program journey ============================
@@ -2485,22 +2753,9 @@ async def nutrition_log_meal(body: MealLogIn, u: dict = Depends(current_user)):
     return {"ok": True, "consumed": sum(meals.values())}
 
 
-# ============================ Community feed (all members + coaches) ============================
+# ============================ Community events ============================
+# Coaches and admins post what is on at the gym; members read it on Home.
 STAFF_ROLES = ("coach", "admin")
-
-
-class CommunityMsgIn(BaseModel):
-    text: str
-    mention_ids: list[str] = []
-    photo_url: str | None = None
-
-
-class ResolveReportIn(BaseModel):
-    action: str = "dismiss"
-
-
-class ReactIn(BaseModel):
-    emoji: str
 
 
 class CommunityEventIn(BaseModel):
@@ -2510,257 +2765,6 @@ class CommunityEventIn(BaseModel):
     time_label: str | None = None  # free text shown to members, e.g. "9am - 11am"
     location: str | None = None
     photo_url: str | None = None
-
-
-def _detect_mention_all(text: str) -> bool:
-    low = (text or "").lower()
-    return "@all" in low or "@everyone" in low
-
-
-@api.get("/community/members")
-async def community_members(u: dict = Depends(current_user)):
-    """People that can be @mentioned."""
-    docs = await db.users.find({"disabled": {"$ne": True}}, NO_ID).sort("name", 1).to_list(500)
-    people = [{"id": d["id"], "name": d.get("name") or "Member",
-               "first_name": (d.get("name") or "Member").split(" ")[0],
-               "role": d.get("role", "member"), "is_staff": d.get("role") in STAFF_ROLES}
-              for d in docs]
-    return {"members": people}
-
-
-@api.get("/community/messages")
-async def community_messages(u: dict = Depends(current_user)):
-    # Three separate things hide a message, and they are deliberately not the
-    # same thing: the author removed it, a moderator withheld it after reports,
-    # or this particular person reported or blocked their way out of seeing it.
-    q = {"deleted": {"$ne": True}, "withheld": {"$ne": True},
-         "hidden_for": {"$ne": u["id"]}}
-    blocked = u.get("blocked_ids") or []
-    if blocked:
-        q["author_id"] = {"$nin": blocked}
-    msgs = await db.community_messages.find(q, NO_ID).sort("created_at", 1).to_list(400)
-
-    # Adults-only applies to viewing as well as posting: the photo is stripped
-    # server-side so a youth account never receives the URL at all.
-    youth = is_youth(u)
-    if youth:
-        for m in msgs:
-            m["photo_url"] = None
-            m["photo_thumb"] = None
-
-    pinned = [m for m in msgs if m.get("pinned")]
-    return {"messages": msgs, "me": u["id"], "is_staff": u.get("role") in STAFF_ROLES,
-            "can_post_photos": not youth, "blocked_ids": blocked,
-            "pinned": pinned[-1] if pinned else None}
-
-
-@api.post("/community/messages")
-async def community_post(body: CommunityMsgIn, u: dict = Depends(current_user)):
-    import uuid
-    text = (body.text or "").strip()
-    if not text:
-        raise HTTPException(400, "Message cannot be empty")
-    text = text[:1000]
-
-    photo_url = None
-    if body.photo_url:
-        _require_adult(u)
-        if not media.valid_url(body.photo_url):
-            raise HTTPException(400, "That image link is not one of ours")
-        photo_url = body.photo_url
-
-    mention_ids, mention_names = [], []
-    if body.mention_ids:
-        docs = await db.users.find({"id": {"$in": body.mention_ids[:30]}}, NO_ID).to_list(30)
-        mention_ids = [d["id"] for d in docs]
-        mention_names = [(d.get("name") or "Member").split(" ")[0] for d in docs]
-    role = u.get("role", "member")
-    msg = {"id": "cm_" + uuid.uuid4().hex[:10], "author_id": u["id"],
-           "photo_url": photo_url, "photo_thumb": media.thumb(photo_url) if photo_url else None,
-           "author_name": u.get("name") or "Member", "author_role": role,
-           "is_staff": role in STAFF_ROLES, "text": text,
-           "mentions_all": _detect_mention_all(text),
-           "mention_ids": mention_ids, "mention_names": mention_names,
-           "reactions": {}, "pinned": False, "created_at": now_iso()}
-    await db.community_messages.insert_one(dict(msg))
-    return {"message": msg}
-
-
-@api.post("/community/messages/{mid}/react")
-async def community_react(mid: str, body: ReactIn, u: dict = Depends(current_user)):
-    emoji = (body.emoji or "").strip()[:8]
-    if not emoji:
-        raise HTTPException(400, "emoji required")
-    msg = await db.community_messages.find_one({"id": mid})
-    if not msg:
-        raise HTTPException(404, "Message not found")
-    reactions = msg.get("reactions") or {}
-    users = reactions.get(emoji, [])
-    if u["id"] in users:
-        users = [x for x in users if x != u["id"]]
-    else:
-        users = users + [u["id"]]
-    if users:
-        reactions[emoji] = users
-    else:
-        reactions.pop(emoji, None)
-    await db.community_messages.update_one({"id": mid}, {"$set": {"reactions": reactions}})
-    return {"id": mid, "reactions": reactions}
-
-
-@api.post("/community/messages/{mid}/pin")
-async def community_pin(mid: str, u: dict = Depends(current_user)):
-    if u.get("role") not in STAFF_ROLES:
-        raise HTTPException(403, "Only coaches can pin messages")
-    msg = await db.community_messages.find_one({"id": mid})
-    if not msg:
-        raise HTTPException(404, "Message not found")
-    pinned = not msg.get("pinned")
-    await db.community_messages.update_one({"id": mid}, {"$set": {"pinned": pinned}})
-    return {"id": mid, "pinned": pinned}
-
-
-@api.delete("/community/messages/{mid}")
-async def community_delete(mid: str, u: dict = Depends(current_user)):
-    msg = await db.community_messages.find_one({"id": mid})
-    if not msg:
-        raise HTTPException(404, "Message not found")
-    if u.get("role") not in STAFF_ROLES and msg.get("author_id") != u["id"]:
-        raise HTTPException(403, "You can only remove your own messages")
-    await db.community_messages.update_one({"id": mid}, {"$set": {"deleted": True, "pinned": False}})
-    return {"ok": True, "id": mid}
-
-
-# --- moderation: report, block, and the staff queue -------------------------
-#
-# App Store guideline 1.2 requires all three on any app carrying member photos:
-# a way to report content, a way to block another member, and evidence that
-# reports are acted on. Everything below is that requirement, not a nice-to-have.
-
-REPORT_REASONS = ("harassment", "nudity", "spam", "violence", "other")
-
-# Enough independent complaints and the post goes dark on its own. Waiting for a
-# human is right for a judgement call but wrong for the obvious cases, which are
-# exactly the ones that attract several reports in a row.
-AUTO_WITHHOLD_AT = 3
-
-
-class ContentReportIn(BaseModel):
-    reason: str = "other"
-    detail: str | None = None
-
-
-class BlockIn(BaseModel):
-    member_id: str
-
-
-@api.post("/community/messages/{mid}/report")
-async def community_report(mid: str, body: ContentReportIn, u: dict = Depends(current_user)):
-    import uuid
-    msg = await db.community_messages.find_one({"id": mid})
-    if not msg or msg.get("deleted"):
-        raise HTTPException(404, "Message not found")
-    if msg.get("author_id") == u["id"]:
-        raise HTTPException(400, "You cannot report your own message")
-
-    reason = body.reason if body.reason in REPORT_REASONS else "other"
-
-    # One report each. A second tap should be a no-op, not a way for one person
-    # to run the auto-withhold counter up single-handed.
-    existing = await db.content_reports.find_one({"message_id": mid, "reporter_id": u["id"]})
-    if not existing:
-        await db.content_reports.insert_one({
-            "id": "rep_" + uuid.uuid4().hex[:10],
-            "message_id": mid, "reporter_id": u["id"],
-            "reporter_name": u.get("name") or "Member",
-            "author_id": msg.get("author_id"), "author_name": msg.get("author_name"),
-            "reason": reason, "detail": (body.detail or "").strip()[:500] or None,
-            # Snapshot the content: the author can delete the post, and the queue
-            # still has to show a moderator what was actually reported.
-            "text_snapshot": msg.get("text"), "photo_url": msg.get("photo_url"),
-            "status": "open", "created_at": now_iso()})
-
-    # Out of the reporter's feed straight away, whatever a moderator later decides.
-    await db.community_messages.update_one({"id": mid}, {"$addToSet": {"hidden_for": u["id"]}})
-
-    count = await db.content_reports.count_documents({"message_id": mid, "status": "open"})
-    if count >= AUTO_WITHHOLD_AT and not msg.get("withheld"):
-        await db.community_messages.update_one(
-            {"id": mid}, {"$set": {"withheld": True, "withheld_at": now_iso(), "pinned": False}})
-
-    return {"ok": True, "id": mid, "reports": count}
-
-
-@api.get("/member/blocks")
-async def member_blocks(u: dict = Depends(current_user)):
-    ids = u.get("blocked_ids") or []
-    docs = await db.users.find({"id": {"$in": ids}}, NO_ID).to_list(200) if ids else []
-    return {"blocked": [{"id": d["id"], "name": d.get("name") or "Member"} for d in docs]}
-
-
-@api.post("/member/block")
-async def member_block(body: BlockIn, u: dict = Depends(current_user)):
-    target = (body.member_id or "").strip()
-    if not target or target == u["id"]:
-        raise HTTPException(400, "That is not someone you can block")
-    if not await db.users.find_one({"id": target}):
-        raise HTTPException(404, "Member not found")
-    await db.users.update_one({"id": u["id"]}, {"$addToSet": {"blocked_ids": target}})
-    return {"ok": True, "blocked": target}
-
-
-@api.delete("/member/block/{member_id}")
-async def member_unblock(member_id: str, u: dict = Depends(current_user)):
-    await db.users.update_one({"id": u["id"]}, {"$pull": {"blocked_ids": member_id}})
-    return {"ok": True, "unblocked": member_id}
-
-
-@api.get("/coach/reports")
-async def coach_reports(u: dict = Depends(require_roles("coach", "admin"))):
-    """The moderation queue. Open reports first - those are the clock-ticking ones."""
-    docs = await db.content_reports.find({}, NO_ID).sort("created_at", -1).to_list(200)
-    return {"reports": [d for d in docs if d.get("status") == "open"],
-            "resolved": [d for d in docs if d.get("status") != "open"]}
-
-
-@api.post("/coach/reports/{report_id}/resolve")
-async def coach_resolve_report(report_id: str, body: ResolveReportIn,
-                               u: dict = Depends(require_roles("coach", "admin"))):
-    rep = await db.content_reports.find_one({"id": report_id})
-    if not rep:
-        raise HTTPException(404, "Report not found")
-    action = body.action if body.action in ("remove", "dismiss") else "dismiss"
-
-    if action == "remove":
-        await db.community_messages.update_one(
-            {"id": rep["message_id"]}, {"$set": {"deleted": True, "pinned": False}})
-    else:
-        # Dismissed: the post goes back up for everyone except the people who
-        # reported it. Someone who complained should not have it handed back.
-        await db.community_messages.update_one(
-            {"id": rep["message_id"]}, {"$set": {"withheld": False}})
-
-    # Every report on that message closes together - they are all about one post.
-    await db.content_reports.update_many(
-        {"message_id": rep["message_id"], "status": "open"},
-        {"$set": {"status": action, "resolved_by": u["id"],
-                  "resolved_by_name": u.get("name"), "resolved_at": now_iso()}})
-    return {"ok": True, "action": action, "message_id": rep["message_id"]}
-
-
-@api.post("/community/seen")
-async def community_seen(u: dict = Depends(current_user)):
-    await db.users.update_one({"id": u["id"]}, {"$set": {"community_last_seen": now_iso()}})
-    return {"ok": True}
-
-
-@api.get("/community/unread")
-async def community_unread(u: dict = Depends(current_user)):
-    last = u.get("community_last_seen") or "1970-01-01T00:00:00"
-    cnt = await db.community_messages.count_documents(
-        {"deleted": {"$ne": True}, "created_at": {"$gt": last}, "author_id": {"$ne": u["id"]},
-         "$or": [{"mentions_all": True}, {"mention_ids": u["id"]}]})
-    return {"unread_mentions": cnt}
 
 
 # ---- Community events (coach/admin post upcoming events) ----
@@ -3062,49 +3066,25 @@ async def myzone_disconnect(u: dict = Depends(current_user)):
 
 
 # ============================ Photos ============================
-# Community photos are adults-only. Youth athletes neither post nor see them:
-# a shared feed of training photos is not a place to put under-18s, and keeping
-# them out entirely is simpler and safer than moderating around them.
-
-def is_youth(u: dict) -> bool:
-    if u.get("role") == "youth_athlete":
-        return True
-    dob = (u.get("profile") or {}).get("dob") or u.get("dob")
-    if not dob:
-        return False
-    try:
-        born = datetime.fromisoformat(str(dob)[:10])
-    except ValueError:
-        return False                      # unparseable date: treat as an adult
-    return (datetime.now() - born).days / 365.25 < 18
-
-
-def _require_adult(u: dict):
-    if is_youth(u):
-        raise HTTPException(403, "Photo sharing is for members aged 18 and over")
-
+# A profile picture, or an event banner a coach adds.
 
 class UploadSignIn(BaseModel):
-    kind: str                              # "community" or "avatar"
+    kind: str                              # "avatar" or "event"
 
 
 @api.get("/media/status")
 async def media_status(u: dict = Depends(current_user)):
-    return {**media.status(), "can_post_photos": not is_youth(u)}
+    return {**media.status(), "can_post_photos": media.configured()}
 
 
 @api.post("/media/sign")
 async def media_sign(body: UploadSignIn, u: dict = Depends(current_user)):
     """A one-shot signed upload. The file goes to Cloudinary, never through us."""
     import uuid
-    if body.kind == "community":
-        _require_adult(u)
-        folder = media.FOLDER_COMMUNITY
-    elif body.kind == "avatar":
+    if body.kind == "avatar":
         folder = media.FOLDER_AVATAR       # avatars are fine at any age
     elif body.kind == "event":
-        # Events go to every member's dashboard, so this is gated on being staff
-        # rather than on age the way a community post is.
+        # Events go to every member's dashboard, so only staff may add one.
         if u.get("role") not in STAFF_ROLES:
             raise HTTPException(403, "Only coaches can add event photos")
         folder = media.FOLDER_EVENT
@@ -3142,6 +3122,7 @@ MEMBER_DATA_COLLECTIONS = [
     "boxing_logs", "checkins", "habit_logs", "health_logs", "hyrox_logs",
     "messages", "nutrition_daily", "recovery_daily", "recovery_logs",
     "recovery_weekly", "shared_reports", "workout_logs", "whatsapp_messages",
+    "coach_messages",
 ]
 
 
@@ -3174,6 +3155,11 @@ async def delete_account(body: DeleteAccountIn, u: dict = Depends(current_user))
     await db.myzone_accounts.delete_many({"member_id": uid})
     await db.myzone_pkce.delete_many({"member_id": uid})
 
+    # Apple requires apps offering Sign in with Apple to revoke the account's
+    # tokens on deletion, which also removes the app from their Apple ID settings.
+    if u.get("apple_refresh_token"):
+        await apple_auth.revoke(u["apple_refresh_token"])
+
     # Strava was removed, but rows written while it existed still have to go.
     await db.strava_accounts.delete_many({"member_id": uid})
 
@@ -3183,23 +3169,12 @@ async def delete_account(body: DeleteAccountIn, u: dict = Depends(current_user))
         if res.deleted_count:
             deleted[name] = res.deleted_count
 
-    # Community posts are anonymised rather than removed: deleting them would
-    # tear holes in conversations other members are still part of. The text
-    # stays, the identity does not.
-    anon = await db.community_messages.update_many(
-        {"author_id": uid},
-        {"$set": {"author_id": None, "author_name": "Former member", "author_avatar": None}})
-    if anon.modified_count:
-        deleted["community_messages_anonymised"] = anon.modified_count
-
-    # Moderation reports name both the reporter and the author, so a departing
-    # member's name has to come out of them. The report itself stays: it is the
-    # record of a decision a moderator made, and other people are party to it.
-    for field, label in (("reporter_id", "reporter"), ("author_id", "author")):
-        res = await db.content_reports.update_many(
-            {field: uid}, {"$set": {field: None, f"{label}_name": "Former member"}})
-        if res.modified_count:
-            deleted[f"content_reports_{label}_anonymised"] = res.modified_count
+    # Anything left from the community feed, which the app no longer has.
+    for name, field in (("community_messages", "author_id"),
+                        ("content_reports", "reporter_id"), ("content_reports", "author_id")):
+        res = await db[name].delete_many({field: uid})
+        if res.deleted_count:
+            deleted[name] = deleted.get(name, 0) + res.deleted_count
 
     # The audit trail is kept on purpose - it is the record of what staff did,
     # and it must survive the subject leaving. It holds ids, not personal detail.
@@ -3266,11 +3241,20 @@ app.add_middleware(
 @app.on_event("startup")
 async def _startup():
     await db.users.create_index("email", unique=True)
+    # The webhook looks messages up by WhatsApp id on every receipt and reply.
+    await db.coach_messages.create_index("wamid", sparse=True)
+    await db.coach_messages.create_index([("member_id", 1), ("created_at", -1)])
+    # A send interrupted by a restart would otherwise sit at "Sending..." forever.
+    await db.coach_messages.update_many({"status": "sending"}, {"$set": {"status": "queued"}})
     await seed()
     await ensure_classes()
     # Print where this server thinks it lives, and complain loudly about the
     # settings that look fine locally and are broken in production.
     config.log_startup()
+    # Messages written before coach chat was switched on go out now, in the
+    # background so a long queue never holds up the server coming up.
+    import asyncio
+    asyncio.create_task(_deliver_queued())
     logger.info("HyperFit backend ready.")
 
 

@@ -36,6 +36,9 @@ export default function StrengthLab() {
   const logged = !!session.existing_log;
   const pct = Math.round((week.current_week / week.total_weeks) * 100);
 
+  // The core finisher is guidance, not a pod anyone logs sets against.
+  const working = (s.pods || []).filter((p: any) => !p.finisher);
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="strength-screen">
       <Header title="Strength Lab" subtitle={`${s.title} · Week ${week.current_week} of ${week.total_weeks}`} onBack={() => router.back()} />
@@ -45,7 +48,7 @@ export default function StrengthLab() {
       >
         <Card style={{ borderColor: colors.brand }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-            <AppText variant="label">{s.pods.length} PODS · 3 SETS EACH</AppText>
+            <AppText variant="label">{working.length} PODS · {working[0]?.sets ?? 3} SETS EACH</AppText>
             <AppText style={{ fontFamily: font.display, fontSize: 22, color: colors.brand }}>{pct}%</AppText>
           </View>
           <AppText variant="h2" style={{ marginTop: 6 }}>{s.title} Progression</AppText>
@@ -70,7 +73,10 @@ export default function StrengthLab() {
               </View>
               <View style={{ flex: 1 }}>
                 <AppText variant="h3" style={{ fontSize: 15 }}>{p.exercise_name}</AppText>
-                <AppText variant="small">{p.sets} sets{p.previous?.top_set ? ` · previous: ${p.previous.top_set.load}kg × ${p.previous.top_set.reps}` : ""}</AppText>
+                <AppText variant="small">
+                  {p.finisher ? "Finisher" : `${p.sets} sets`}
+                  {p.previous?.top_set ? ` · previous: ${p.previous.top_set.load}kg × ${p.previous.top_set.reps}` : ""}
+                </AppText>
               </View>
               {logged ? <Chip label="COMPLETE" color={colors.success} /> : i === 0 ? <Chip label="UP NEXT" color={colors.brand} /> : null}
             </View>

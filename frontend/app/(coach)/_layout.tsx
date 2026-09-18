@@ -20,9 +20,6 @@ export default function CoachLayout() {
       <Tabs.Screen name="events" options={{ title: "Events", tabBarIcon: ({ color, size }) => <Ionicons name="calendar" size={size} color={color} /> }} />
       <Tabs.Screen name="tests" options={{ title: "Tests", tabBarIcon: ({ color, size }) => <Ionicons name="speedometer" size={size} color={color} /> }} />
       <Tabs.Screen name="admin" options={{ title: "Reports", tabBarIcon: ({ color, size }) => <Ionicons name="stats-chart" size={size} color={color} /> }} />
-
-      {/* Reached from the Queue header, not a sixth tab. */}
-      <Tabs.Screen name="moderation" options={{ href: null }} />
     </Tabs>
   );
 }

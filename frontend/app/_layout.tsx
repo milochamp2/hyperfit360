@@ -27,6 +27,9 @@ function AuthGate() {
     const inOnboarding = root === "onboarding";
     const inUnlock = root === "unlock";
     const atRoot = !root || root === "index";
+    // Policies are readable by anyone, from any state - including someone who
+    // is signed out or still waiting on an access code.
+    if (root === "legal") return;
 
     if (!user) {
       if (!inAuth) router.replace("/login");
@@ -68,7 +71,6 @@ function AuthGate() {
       <Stack.Screen name="coach-member/[id]" options={{ presentation: "card" }} />
       <Stack.Screen name="hyrox" options={{ presentation: "card" }} />
       <Stack.Screen name="report" options={{ presentation: "card" }} />
-      <Stack.Screen name="community" options={{ presentation: "card" }} />
     </Stack>
   );
 }

@@ -84,6 +84,11 @@ def public_user(u: dict) -> dict:
         "pathway": u.get("pathway"), "mfa_enabled": bool(u.get("mfa_enabled", False)),
         "coach_id": u.get("coach_id"), "avatar": u.get("avatar"),
         "app_unlocked": bool(u.get("app_unlocked", False)),
+        # Apple and Google accounts have none, so the app knows not to ask for one.
+        "has_password": bool(u.get("hashed_password")),
+        # What this member actually agreed to, so the app shows their record
+        # rather than a hard-coded "accepted".
+        "consent": {"waiver": u.get("waiver") or {}, "privacy": u.get("privacy") or {}},
         "unlocked_programs": u.get("unlocked_programs", []),
         "twelve_week_enrolled": bool(u.get("twelve_week_enrolled", False)),
         "profile": u.get("profile", {}),

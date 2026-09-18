@@ -20,7 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import legal  # noqa: E402
 
 TIMEOUT = 30
-SLUGS = ["privacy", "terms", "health", "community"]
+# The Community Guidelines went with the community feed: members no longer
+# publish anything to each other, so there is nothing for them to govern.
+SLUGS = ["privacy", "terms", "health"]
 
 
 def _site(api: str) -> str:
@@ -46,7 +48,7 @@ class TestPublicPages:
 
     def test_documents_link_to_each_other(self, api):
         body = requests.get(f"{_site(api)}/legal/privacy", timeout=TIMEOUT).text
-        for slug in ("terms", "health", "community"):
+        for slug in ("terms", "health"):
             assert f"/legal/{slug}" in body
 
     def test_an_unknown_document_is_a_404_not_a_crash(self, api):
@@ -87,7 +89,7 @@ class TestPolicyAccuracy:
     def test_it_explains_how_to_delete_an_account(self):
         text = " ".join(p for s in legal.PRIVACY["sections"] for p in s["body"])
         assert "Delete Account" in text
-        assert "Former member" in text, "must say what happens to community posts"
+        assert "access code screen" in text, "someone stuck at the gate must be told where deletion is"
 
     def test_it_names_the_regulator_people_can_complain_to(self):
         text = " ".join(p for s in legal.PRIVACY["sections"] for p in s["body"])
@@ -99,11 +101,11 @@ class TestPolicyAccuracy:
         assert "not a medical device" in text
         assert "000" in text, "an emergency number belongs in a health disclaimer"
 
-    def test_the_community_guidelines_cover_reporting_and_blocking(self):
-        """Guideline 1.2 wants published standards, not just the buttons."""
-        text = " ".join(p for s in legal.COMMUNITY["sections"] for p in s["body"])
-        assert "Report" in text and "Block" in text
-        assert "24 hours" in text, "a review commitment is part of the requirement"
+    def test_no_feed_is_promised_that_the_app_does_not_have(self):
+        """The policies describe the app. There is no member-to-member feed."""
+        text = " ".join(p for d in legal.DOCUMENTS.values() for s_ in d["sections"] for p in s_["body"])
+        for phrase in ("community feed", "Community Guidelines", "other members' content"):
+            assert phrase not in text, f"policies still mention {phrase!r}"
 
     def test_no_placeholders_remain_in_member_facing_text(self):
         """Shipping a policy that says '[ABN]' is worse than shipping none."""

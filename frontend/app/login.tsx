@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { View, Image, Pressable, ImageBackground, Platform } from "react-native";
+import { View, Pressable, ImageBackground, Platform } from "react-native";
 import * as AppleAuthentication from "expo-apple-authentication";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { useAuth } from "@/src/auth";
+import { useAuth, GOOGLE_AVAILABLE } from "@/src/auth";
 import { AppText, Button, Field, Logo, Motto } from "@/src/ui";
 import { colors, space } from "@/src/theme";
 
@@ -30,7 +30,7 @@ export default function Login() {
           AppleAuthentication.AppleAuthenticationScope.EMAIL,
         ],
       });
-      await loginWithApple(cred.identityToken, cred.fullName);
+      await loginWithApple(cred.identityToken, cred.fullName, cred.authorizationCode);
     } catch (e: any) {
       // Cancelling is a normal outcome, not an error worth showing.
       if (e?.code !== "ERR_REQUEST_CANCELED") setError(e?.message || "Apple sign-in failed.");
@@ -66,7 +66,9 @@ export default function Login() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="login-screen">
       <ImageBackground
-        source={{ uri: "https://images.unsplash.com/photo-1758875570120-e156041a857a?crop=entropy&cs=srgb&fm=jpg&q=85&w=1080" }}
+        // Bundled, not fetched: the first screen of the app should not depend on
+        // someone else's CDN, a slow connection, or having signal at all.
+        source={require("../assets/images/login-bg.jpg")}
         style={{ height: 300 }}
       >
         <LinearGradient
@@ -109,11 +111,15 @@ export default function Login() {
 
         <Button title="Log In" onPress={onSubmit} loading={loading} testID="login-submit" style={{ marginTop: space.sm }} />
 
+        {/* Apple's button only exists on iOS, and Google's only once its client
+            ids are in the build - a button that can only fail gets an app rejected. */}
+        {Platform.OS === "ios" || GOOGLE_AVAILABLE ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginVertical: space.lg }}>
           <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
           <AppText variant="small" style={{ color: colors.faint }}>or</AppText>
           <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
         </View>
+        ) : null}
 
         {Platform.OS === "ios" ? (
           <AppleAuthentication.AppleAuthenticationButton
@@ -126,6 +132,7 @@ export default function Login() {
           />
         ) : null}
 
+        {GOOGLE_AVAILABLE ? (
         <Pressable
           onPress={onGoogle}
           disabled={googleLoading}
@@ -137,6 +144,7 @@ export default function Login() {
             {googleLoading ? "Connecting…" : "Continue with Google"}
           </AppText>
         </Pressable>
+        ) : null}
 
         <Pressable onPress={() => router.push("/forgot-password")} style={{ marginTop: space.md, alignItems: "center" }} testID="go-forgot">
           <AppText variant="small" style={{ color: colors.brand }}>Forgot your password?</AppText>
