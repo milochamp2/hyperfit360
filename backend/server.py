@@ -192,12 +192,19 @@ async def register(body: RegisterIn):
     import uuid
     # Fresh-start bootstrap: the FIRST account created on an empty database becomes
     # the admin. Uses an atomic single-document claim (no count-then-insert race).
+    #
+    # The claim alone is not enough. seed.py creates the club's admin directly,
+    # never through this route, so on a seeded database the claim was still
+    # unclaimed and the next person to sign up was handed admin rights - which
+    # is exactly what happened to the App Store review account on production.
+    # An existing admin means this database is not fresh, whatever the claim says.
+    has_admin = await db.users.find_one({"role": "admin"}, {"_id": 1}) is not None
     await db.meta.update_one({"_id": "auth_control"}, {"$setOnInsert": {"admin_claimed": False}}, upsert=True)
     claimed = await db.meta.find_one_and_update(
         {"_id": "auth_control", "admin_claimed": False},
         {"$set": {"admin_claimed": True, "claimed_at": now_iso()}},
         return_document=ReturnDocument.BEFORE)
-    is_first = claimed is not None
+    is_first = claimed is not None and not has_admin
     role = "admin" if is_first else "member"
     uid = "u_" + uuid.uuid4().hex[:12]
     doc = {

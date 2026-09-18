@@ -156,6 +156,23 @@ class TestSignUp:
                             json={"confirm": "DELETE", "password": "NoMobile123#"})
         assert d.status_code == 200
 
+    def test_signing_up_never_grants_staff_rights(self, api):
+        """seed.py creates the club admin directly, so the "first account claims
+        admin" bootstrap saw an unclaimed flag on a seeded database and handed
+        admin to whoever signed up next. It did exactly that to the App Store
+        review account on production."""
+        email = f"role_{uuid.uuid4().hex[:8]}@example.com"
+        r = requests.post(f"{api}/auth/register", timeout=TIMEOUT,
+                          json={"email": email, "password": "RoleCheck123#", "name": "Role Check"})
+        assert r.status_code == 200, r.text
+        user, headers = r.json()["user"], {"Authorization": f"Bearer {r.json()['access_token']}"}
+        assert user["role"] == "member", f"a new sign-up came back as {user['role']}"
+        assert user["app_unlocked"] is False, "a new sign-up skipped the access code"
+        assert requests.get(f"{api}/coach/members", headers=headers, timeout=TIMEOUT).status_code == 403
+        assert requests.get(f"{api}/admin/users", headers=headers, timeout=TIMEOUT).status_code == 403
+        requests.delete(f"{api}/member/account", headers=headers, timeout=TIMEOUT,
+                        json={"confirm": "DELETE", "password": "RoleCheck123#"})
+
     def test_the_app_is_told_whether_to_ask_for_a_password(self, api, qa):
         me = requests.get(f"{api}/auth/me", headers=qa["headers"], timeout=TIMEOUT).json()
         assert me["has_password"] is True
