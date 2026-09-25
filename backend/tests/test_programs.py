@@ -188,6 +188,16 @@ class TestProgramsTab:
         assert rows["sess_hybrid_power"]["pods"] == 4
         assert rows["sess_hybrid_x"]["pods"] == 10 and rows["sess_hybrid_x"]["pod_label"] == "stations"
 
+    def test_every_strength_row_says_which_program_it_is(self, api, member_auth):
+        """Six rows all titled "Upper Body" or "Lower Body" cannot be told apart."""
+        classes = requests.get(f"{api}/member/classes", headers=member_auth["headers"], timeout=TIMEOUT).json()["classes"]
+        strength = next(c for c in classes if c["key"] == "strength")
+        labels = [(s["block_label"], s["title"]) for s in strength["sessions"]]
+        assert all(l for l, _ in labels), labels
+        assert labels == [("Program #1", "Upper Body"), ("Program #1", "Lower Body"),
+                          ("Program #2", "Upper Body"), ("Program #2", "Lower Body"),
+                          ("Program #3", "Upper Body"), ("Program #3", "Lower Body")]
+
     def test_strength_counts_each_block_own_stations(self, api, member_auth):
         """#3 and #2 run six stations, #1 five - the card must not assume."""
         classes = requests.get(f"{api}/member/classes", headers=member_auth["headers"], timeout=TIMEOUT).json()["classes"]

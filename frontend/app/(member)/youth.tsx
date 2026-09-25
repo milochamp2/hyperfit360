@@ -141,6 +141,29 @@ export default function Youth() {
         </Card>
 
 
+        {/* A youth athlete's coach is their mentor, and a question between
+            sessions should not have to wait for the weekly check-in. */}
+        <Card testID="youth-mentor">
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" }}>
+              <Ionicons name="chatbubbles" size={20} color={colors.brand} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText variant="h3">Your mentor</AppText>
+              <AppText variant="small">Ask a question about a session, a lift or how you are feeling.</AppText>
+            </View>
+          </View>
+          <Button
+            title="Message your mentor"
+            icon="message-circle"
+            variant="secondary"
+            small
+            testID="youth-message-mentor"
+            style={{ marginTop: space.md }}
+            onPress={() => router.push("/(member)/whatsapp?as=mentor")}
+          />
+        </Card>
+
         <Card>
           <AppText variant="label">Coach / guardian update</AppText>
           <AppText variant="body" style={{ marginTop: 6 }}>

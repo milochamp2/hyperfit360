@@ -337,8 +337,10 @@ HOME_WELCOME = {
 CLASS_TYPES = [
     {"key": "strength", "title": "Strength", "tag": "Upper & Lower", "logo": "strength", "accent": "#60A5FA",
      "icon": "barbell-outline", "blurb": "Upper & lower strength progression.",
-     "sessions": ["sess_upper", "sess_lower", "sess_upper_p1", "sess_lower_p1",
-                  "sess_upper_p2", "sess_lower_p2"]},
+     # In board order. Six rows that all read "Upper Body" are impossible to
+     # tell apart, so each row carries its program number.
+     "sessions": ["sess_upper_p1", "sess_lower_p1", "sess_upper_p2", "sess_lower_p2",
+                  "sess_upper", "sess_lower"]},
     {"key": "hyrox", "title": "HYROX", "tag": "12-Week Simulation", "logo": "hyrox", "accent": "#A3E635",
      "icon": "stopwatch-outline", "blurb": "7 stations, 8 runs. The full race simulation.",
      "route": "/hyrox", "sessions": []},

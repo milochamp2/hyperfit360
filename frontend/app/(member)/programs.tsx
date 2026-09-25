@@ -71,9 +71,13 @@ function ProgramRow({ c, open, onToggle, router }: any) {
           {/* Strength: the only place with week-by-week progression. */}
           {c.sessions?.length ? (
             <View style={{ gap: space.sm, marginTop: space.xs }}>
-              {c.sessions[0]?.weeks ? (
-                <AppText variant="label">{c.sessions[0].weeks}-week progression</AppText>
-              ) : null}
+              {(() => {
+                const weeks: number[] = c.sessions.map((s: any) => s.weeks).filter(Boolean);
+                // Program #1 and #3 run five weeks, #2 runs six - so the blanket
+                // heading only goes up when every block agrees with it.
+                const same = weeks.length === c.sessions.length && new Set(weeks).size === 1;
+                return same ? <AppText variant="label">{weeks[0]}-week progression</AppText> : null;
+              })()}
               {c.sessions.map((s: any) => {
                 const sLogo = CLASS_LOGOS[s.logo];
                 return (
@@ -88,7 +92,9 @@ function ProgramRow({ c, open, onToggle, router }: any) {
                              : <Ionicons name={c.icon} size={20} color={c.accent} />}
                     </View>
                     <View style={{ flex: 1 }}>
-                      <AppText variant="h3" style={{ fontSize: 15 }}>{s.title}</AppText>
+                      <AppText variant="h3" style={{ fontSize: 15 }}>
+                        {s.block_label ? `${s.block_label} · ${s.title}` : s.title}
+                      </AppText>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 3 }}>
                         <AppText variant="small" style={{ color: colors.faint }}>
                           {s.pods} {s.pod_label || "pods"} · Week {Math.min(s.next_week, s.weeks || s.next_week)}

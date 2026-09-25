@@ -43,7 +43,10 @@ const STATUS_LABEL: Record<string, string> = {
 export default function CoachChat() {
   const router = useRouter();
   // Other screens can open the chat with a message started, e.g. the check-in.
-  const { draft } = useLocalSearchParams<{ draft?: string }>();
+  // A youth athlete is opening the same thread, but their coach is their
+  // mentor, so the screen answers to the word they were given.
+  const { draft, as } = useLocalSearchParams<{ draft?: string; as?: string }>();
+  const who = as === "mentor" ? "mentor" : "coach";
   const [messages, setMessages] = useState<Msg[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [text, setText] = useState(typeof draft === "string" ? draft.slice(0, MAX_CHARS) : "");
@@ -115,7 +118,7 @@ export default function CoachChat() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="whatsapp-screen">
-      <Header title="Message your coach" subtitle="Replies from your coach show up here" onBack={() => router.back()} />
+      <Header title={`Message your ${who}`} subtitle={`Replies from your ${who} show up here`} onBack={() => router.back()} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView
           ref={scrollRef}

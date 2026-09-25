@@ -2565,8 +2565,11 @@ async def _class_sessions(member_id: str, cls: dict) -> list[dict]:
         machines = sum(1 for p in s["pods"] if len(p.get("machines") or []) > 1)
         # A finisher is not a working pod, so "6 pods" matches the session sheet.
         working = sum(1 for p in s["pods"] if not p.get("finisher"))
+        block = s.get("block") or {}
         out.append({"session_id": sid, "title": s["title"], "focus": s["focus"],
-                    "logo": s.get("logo"), "weeks": (s.get("block") or {}).get("weeks"),
+                    # Which of the club's blocks this sheet belongs to.
+                    "block_label": block.get("label"),
+                    "logo": s.get("logo"), "weeks": block.get("weeks"),
                     "format": s.get("format", "sets"),
                     "pod_label": "stations" if s.get("format") == "stations" else "pods",
                     "pods": working, "machine_pods": machines,
