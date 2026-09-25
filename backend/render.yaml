@@ -11,6 +11,30 @@
 # api.hyperfit.com.au at it is a custom-domain step in the dashboard.
 
 services:
+  # ---------------------------------------------------------------------------
+  # The app as a web page, for previewing it without installing anything. It is
+  # the same code as the phone app, pointed at the live API. Sign in with Apple
+  # and QR scanning are phone-only, so they do not appear here.
+  # ---------------------------------------------------------------------------
+  - type: web
+    name: hyperfit360-app
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npx expo export --platform web
+    staticPublishPath: dist
+    pullRequestPreviewsEnabled: false
+    envVars:
+      - key: EXPO_PUBLIC_BACKEND_URL
+        value: https://api.hyperfit.com.au
+      - key: NODE_VERSION
+        value: "22.14.0"
+    routes:
+      # Expo Router serves one page and handles the rest itself, so every path
+      # has to land on index.html or a refresh on /programs would 404.
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
   - type: web
     name: hyperfit360-api
     runtime: python
