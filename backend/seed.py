@@ -171,7 +171,7 @@ async def seed():
     await db.programs.insert_one({
         "id": "prog_hyrox", "name": "HYROX Simulation", "type": "hyrox", "weeks": 12,
         "coach_id": "u_admin", "member_id": None, "active": True, "open_to_all": True,
-        "description": "15-station HYROX simulation. Week 1 = 3:00 at every station, +10s each week, Week 12 = 4:50.",
+        "description": "HYROX simulation: 7 stations and 8 runs. Week 1 = 3:00 for every leg, +10s each week, Week 12 = 4:50.",
         "stations": HYROX_STATIONS,
     })
 
@@ -290,7 +290,7 @@ async def seed():
     await db.programs.insert_one({
         "id": "prog_hyrox", "name": "HYROX Simulation", "type": "hyrox", "weeks": 12,
         "coach_id": "u_coach", "member_id": None, "active": True, "open_to_all": True,
-        "description": "15-station HYROX simulation. Week 1 = 3:00 at every station, +10s each week, Week 12 = 4:50.",
+        "description": "HYROX simulation: 7 stations and 8 runs. Week 1 = 3:00 for every leg, +10s each week, Week 12 = 4:50.",
         "stations": HYROX_STATIONS,
     })
 

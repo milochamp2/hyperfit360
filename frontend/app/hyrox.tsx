@@ -55,7 +55,7 @@ export default function Hyrox() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="hyrox-screen">
-      <Header title="HYROX Simulation" subtitle={`15 stations · ${data.target} per station`} onBack={() => router.back()} />
+      <Header title="HYROX Simulation" subtitle={`7 stations · 8 runs · ${data.target} each`} onBack={() => router.back()} />
 
       <KeyboardAwareScrollView bottomOffset={90} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.sm, paddingBottom: 130 }}>
             {/* Weekly progression grid */}
@@ -80,7 +80,7 @@ export default function Hyrox() {
             <Card testID="hyrox-order">
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: space.sm }}>
                 <AppText variant="label">Session order</AppText>
-                <AppText variant="small" style={{ color: colors.brand }}>{data.stations.length} activities</AppText>
+                <AppText variant="small" style={{ color: colors.brand }}>{data.stations.length} legs</AppText>
               </View>
               <AppText variant="body">{data.stations.map((s: any) => s.name).join("  →  ")}</AppText>
               <AppText variant="small" style={{ color: colors.faint, marginTop: space.sm }}>Sled 150/100kg · Sandbag 20kg · Farmers 24/16kg · Wall balls 6/4kg</AppText>

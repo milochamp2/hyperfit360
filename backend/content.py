@@ -1,6 +1,6 @@
 """Static program & nutrition content for HyperFit Mitcham."""
 
-# ---- HYROX 15-station simulation ----------------------------------------
+# ---- HYROX simulation: 7 workout stations, 8 runs ------------------------
 # Week 1 = 3:00 at every station, +10s each week, Week 12 = 4:50.
 HYROX_STATIONS = [
     {"n": 1, "name": "Run 1", "type": "run", "unit": "m", "track": "Distance on watch", "weight": None},
@@ -308,8 +308,9 @@ HOME_WELCOME = {
                  "exactly where you got to. Best if you want to get measurably stronger and see it in "
                  "the numbers."},
         {"key": "hyrox", "title": "HYROX", "icon": "stopwatch", "accent": "#A3E635",
-         "desc": "The full 15-station race simulation at competition weights — eight runs interleaved "
-                 "with ski, row, sled, sandbag lunges, burpee broad jumps, farmers carry and wall balls. "
+         "desc": "The full race simulation at competition weights — seven stations and eight runs: "
+                 "ski, row, sled, sandbag lunges, burpee broad jumps, farmers carry and wall balls, "
+                 "with a run between every one. "
                  "A 12-week progression with a target time on every week. Best if you're racing, or you "
                  "want the engine of someone who does."},
         {"key": "twelve", "title": "12-Week Program", "icon": "ribbon", "accent": "#A78BFA",
@@ -339,7 +340,7 @@ CLASS_TYPES = [
      "sessions": ["sess_upper", "sess_lower", "sess_upper_p1", "sess_lower_p1",
                   "sess_upper_p2", "sess_lower_p2"]},
     {"key": "hyrox", "title": "HYROX", "tag": "12-Week Simulation", "logo": "hyrox", "accent": "#A3E635",
-     "icon": "stopwatch-outline", "blurb": "15-station HYROX race simulation.",
+     "icon": "stopwatch-outline", "blurb": "7 stations, 8 runs. The full race simulation.",
      "route": "/hyrox", "sessions": []},
     {"key": "hybrid", "title": "Hybrid", "tag": "Core · Power · X", "logo": "hybrid", "accent": "#22E4E4",
      "icon": "flash-outline", "blurb": "AMRAP pods and a 10-station circuit.",

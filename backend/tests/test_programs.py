@@ -123,6 +123,21 @@ class TestHyroxSimulation:
     def test_ends_on_run_8(self):
         assert content.HYROX_STATIONS[-1]["name"] == "Run 8"
 
+    def test_the_copy_counts_stations_the_way_the_club_does(self):
+        """Seven workout stations with a run between each, not fifteen stations.
+
+        Fifteen is the number of legs you log; a member reading "15 stations"
+        expects fifteen pieces of equipment.
+        """
+        runs = [s for s in content.HYROX_STATIONS if s["type"] == "run"]
+        assert len(runs) == 8 and len(content.HYROX_STATIONS) == 15
+
+        card = next(c for c in content.CLASS_TYPES if c["key"] == "hyrox")
+        home = next(c for c in content.HOME_WELCOME["programs"] if c["key"] == "hyrox")
+        for text in (card["blurb"], home["desc"]):
+            assert "15-station" not in text and "15 station" not in text, text
+            assert "7 stations" in text or "seven stations" in text, text
+
     def test_run_times_climb_from_3_00_to_4_50(self):
         times = [content.fmt_mmss(content.hyrox_target_seconds(w)) for w in range(1, 13)]
         assert times[0] == "3:00" and times[-1] == "4:50"
