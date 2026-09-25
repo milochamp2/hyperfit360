@@ -4,6 +4,7 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import { Feather, Ionicons } from "@expo/vector-icons";
 import { api } from "@/src/api";
+import { useAuth } from "@/src/auth";
 import { AppText, Header, Card, Button, Field, Loading, Tag, Avatar } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
@@ -16,6 +17,23 @@ export default function CoachMemberDetail() {
   const [sending, setSending] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [summary, setSummary] = useState<string | null>(null);
+  const { user } = useAuth();
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [removeWord, setRemoveWord] = useState("");
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+
+  // Owners remove a member who has left, forgotten their password, or ended up
+  // with two accounts. Coaches cannot: it erases training history for good.
+  const removeMember = async () => {
+    setRemoving(true); setRemoveError(null);
+    try {
+      await api.del(`/admin/members/${id}`, { confirm: "REMOVE" });
+      router.back();
+    } catch (e: any) {
+      setRemoveError(e?.message || "That account could not be removed.");
+    } finally { setRemoving(false); }
+  };
 
   const load = useCallback(async () => { setData(await api.get(`/coach/member/${id}`)); }, [id]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -202,6 +220,37 @@ export default function CoachMemberDetail() {
             </View>
           </View>
         ))}
+        {user?.role === "admin" ? (
+          <Card testID="member-remove" style={{ marginTop: space.xl, borderColor: colors.error + "55" }}>
+            <Pressable onPress={() => { setRemoveOpen((v) => !v); setRemoveError(null); }} testID="member-remove-toggle"
+              style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <Feather name="user-x" size={18} color={colors.error} />
+              <View style={{ flex: 1 }}>
+                <AppText variant="h3" style={{ fontSize: 15 }}>Remove this member</AppText>
+                <AppText variant="small" style={{ marginTop: 2 }}>Deletes the account and its training history</AppText>
+              </View>
+              <Feather name={removeOpen ? "chevron-up" : "chevron-down"} size={18} color={colors.faint} />
+            </Pressable>
+
+            {removeOpen ? (
+              <View style={{ marginTop: space.md, gap: space.sm }}>
+                <AppText variant="small" style={{ lineHeight: 19 }}>
+                  {m.name}&rsquo;s account, workouts, check-ins, assessments, health and recovery logs
+                  are deleted, and any MyZone connection is disconnected. This cannot be undone.
+                  They can sign up again with an access code.
+                </AppText>
+                <Field label="Type REMOVE to confirm" value={removeWord} onChangeText={setRemoveWord}
+                  autoCapitalize="characters" autoCorrect={false} testID="member-remove-confirm" />
+                {removeError ? (
+                  <AppText variant="small" style={{ color: colors.error }} testID="member-remove-error">{removeError}</AppText>
+                ) : null}
+                <Button title="Remove member" variant="danger" icon="user-x"
+                  disabled={removeWord !== "REMOVE" || removing} loading={removing}
+                  onPress={removeMember} testID="member-remove-submit" />
+              </View>
+            ) : null}
+          </Card>
+        ) : null}
       </KeyboardAwareScrollView>
     </View>
   );

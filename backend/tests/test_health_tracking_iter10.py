@@ -43,7 +43,12 @@ class TestHealthTrackingGet:
         database has since been reset, so the test logs its own.
         """
         from datetime import date, timedelta
-        days = [(date.today() - timedelta(days=n)).isoformat() for n in (4, 2, 0)]
+        # Days counted back from the club's today, which the server reports.
+        # This PC's clock can be a day ahead of it, and a "today" written from
+        # the wrong day sorts after the real one and breaks the other tests.
+        server_today = date.fromisoformat(
+            requests.get(f"{API}/member/health-tracking", headers=member_headers, timeout=30).json()["date"])
+        days = [(server_today - timedelta(days=n)).isoformat() for n in (6, 5, 4)]
         for day, kg in zip(days, (77.0, 76.6, 76.2)):
             r = requests.post(f"{API}/member/health-tracking/log", headers=member_headers,
                               json={"weight_kg": kg, "date": day}, timeout=30)

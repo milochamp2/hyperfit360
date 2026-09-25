@@ -14,6 +14,7 @@ from security import (
     STAFF, hash_password, verify_password, make_token, decode_token, current_user,
     require_roles, public_user,
 )
+import clock
 import config
 import legal
 from seed import seed, ensure_classes
@@ -526,13 +527,13 @@ async def _program_state(u: dict):
 
 
 def _today_session(program):
-    today = DAYS[datetime.now().weekday()]
+    today = DAYS[clock.weekday()]
     sched = program["schedule"]
     for s in sched:
         if s["day"] == today:
             return s, today
     # next upcoming in week
-    idx = datetime.now().weekday()
+    idx = clock.weekday()
     order = {d["day"]: DAYS.index(d["day"]) for d in sched}
     upcoming = sorted(sched, key=lambda s: (order[s["day"]] - idx) % 7)
     return upcoming[0], upcoming[0]["day"]
@@ -752,7 +753,7 @@ async def _member_vitals(m: dict, state=None) -> dict:
         streak += 1
         w -= 1
 
-    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today_str = clock.today_str()
     rec_daily = await db.recovery_daily.find_one({"member_id": m["id"], "date": today_str}, NO_ID)
     readiness = compute_readiness(rec_daily) if rec_daily else None
 
@@ -762,8 +763,8 @@ async def _member_vitals(m: dict, state=None) -> dict:
     nut_target = nut_plan["calorie"] if nut_plan else None
     nut_pct = round(nut_consumed / nut_target * 100) if nut_target else None
 
-    from datetime import date as _date, timedelta as _td
-    week_start = _date.today() - _td(days=_date.today().weekday())
+    from datetime import timedelta as _td
+    week_start = clock.today() - _td(days=clock.weekday())
     rec_all = await db.recovery_daily.find({"member_id": m["id"]}, NO_ID).to_list(60)
     rec_this_week = sum(1 for r in rec_all if r.get("date", "") >= week_start.strftime("%Y-%m-%d")
                         and (r.get("activities") or any(r.get(k) is not None for k in READINESS_KEYS)))
@@ -1621,7 +1622,8 @@ class HabitIn(BaseModel):
 
 
 def _today_str() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    """The club's day, not the server's. See clock.py."""
+    return clock.today_str()
 
 
 @api.get("/member/nutrition")
@@ -1633,7 +1635,7 @@ async def nutrition(u: dict = Depends(current_user)):
     all_logs = await db.habit_logs.find({"member_id": u["id"]}, NO_ID).to_list(400)
     done_dates = {l["date"] for l in all_logs if any((l.get("habits") or {}).values())}
     streak = 0
-    d = date.today()
+    d = clock.today()
     if d.strftime("%Y-%m-%d") not in done_dates:
         d = d - td(days=1)
     while d.strftime("%Y-%m-%d") in done_dates:
@@ -1744,7 +1746,7 @@ class RecoveryIn(BaseModel):
 
 def _iso_week(d=None) -> str:
     from datetime import date
-    d = d or date.today()
+    d = d or clock.today()
     y, w, _ = d.isocalendar()
     return f"{y}-W{w:02d}"
 
@@ -1759,7 +1761,7 @@ async def recovery(u: dict = Depends(current_user)):
     # weekly streak: consecutive ISO weeks with a session ending this/last week
     from datetime import date, timedelta as td
     streak = 0
-    cur = date.today()
+    cur = clock.today()
     if _iso_week(cur) not in done_weeks:
         cur = cur - td(days=7)
     while _iso_week(cur) in done_weeks:
@@ -2186,7 +2188,7 @@ async def _member_context(u: dict) -> str:
         try:
             from datetime import date
             y, m, d = [int(x) for x in str(dob)[:10].split("-")]
-            today = date.today()
+            today = clock.today()
             age = today.year - y - ((today.month, today.day) < (m, d))
             parts.append(f"Age approximately {age}.")
         except Exception:
@@ -2682,7 +2684,7 @@ async def recovery_daily(u: dict = Depends(current_user)):
     readiness = compute_readiness(doc) if doc else None
     trend = []
     for i in range(6, -1, -1):
-        d = (date.today() - td(days=i)).strftime("%Y-%m-%d")
+        d = (clock.today() - td(days=i)).strftime("%Y-%m-%d")
         dd = by_date.get(d)
         trend.append({"date": d, "readiness": compute_readiness(dd) if dd else None})
     return {"activities_catalog": RECOVERY_ACTIVITIES, "date": today, "logged": doc is not None,
@@ -2790,7 +2792,7 @@ def _event_is_past(ev: dict, today: str) -> bool:
 @api.get("/community/events")
 async def community_events(include_past: bool = False, u: dict = Depends(current_user)):
     events = await db.community_events.find({"deleted": {"$ne": True}}, NO_ID).to_list(200)
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today = clock.today_str()
 
     upcoming = [e for e in events if not _event_is_past(e, today)]
     past = [e for e in events if _event_is_past(e, today)]
@@ -3149,6 +3151,15 @@ async def delete_account(body: DeleteAccountIn, u: dict = Depends(current_user))
         if not body.password or not verify_password(body.password, u["hashed_password"]):
             raise HTTPException(403, "That password is not correct")
 
+    return await _purge_member(u)
+
+
+async def _purge_member(u: dict) -> dict:
+    """Delete an account and everything personal attached to it.
+
+    Shared by the member's own Delete Account and by an admin removing someone,
+    so the two can never drift into deleting different things.
+    """
     uid = u["id"]
 
     # Keeping a live access token for an account that no longer exists would mean
@@ -3191,6 +3202,37 @@ async def delete_account(body: DeleteAccountIn, u: dict = Depends(current_user))
     await db.users.delete_one({"id": uid})
     logger.info("account deleted: %s", uid)
     return {"ok": True, "deleted": deleted}
+
+
+class RemoveMemberIn(BaseModel):
+    confirm: str                      # must be the literal "REMOVE"
+
+
+@api.delete("/admin/members/{member_id}")
+async def admin_remove_member(member_id: str, body: RemoveMemberIn,
+                              u: dict = Depends(require_roles("admin"))):
+    """Remove a member's account and their data.
+
+    Admin only, and members only: staff accounts are not removable here, or a
+    mis-tap could delete the account holding the keys to everything. Deleting
+    your own account is the member's own Delete Account, not this.
+    """
+    if body.confirm != "REMOVE":
+        raise HTTPException(400, 'Type REMOVE to confirm')
+    if member_id == u["id"]:
+        raise HTTPException(400, "Use Delete Account in your profile to remove your own account")
+
+    target = await db.users.find_one({"id": member_id}, NO_ID)
+    if not target:
+        raise HTTPException(404, "Member not found")
+    if target.get("role") in STAFF_ROLES:
+        raise HTTPException(403, "Coach and admin accounts cannot be removed here")
+
+    result = await _purge_member(target)
+    await audit(u["id"], u["role"], "member_removed", member_id,
+                {"email": target.get("email"), "name": target.get("name")})
+    return {**result, "removed": {"id": member_id, "name": target.get("name"),
+                                  "email": target.get("email")}}
 
 
 # ============================ App wiring ============================
