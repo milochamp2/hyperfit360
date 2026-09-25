@@ -32,6 +32,7 @@ from content import (
     CALORIE_LEVELS, CALORIE_MIN, CALORIE_MAX, CALORIE_STEP, normalise_calories, calories_in_range,
     NUTRITION_GOALS, macro_targets, find_nutrition_plan, NUTRITION_PLAN_DISCLAIMER,
     CLASS_TYPES, CLASS_SESSION_DEFS, GYM_INFO, HOME_WELCOME,
+    FEEL_OPTIONS, FEEL_PROMPT, EFFORT_PROMPT,
     youth_week as youth_week_plan, YOUTH_PROGRAM_ID,
 )
 
@@ -111,7 +112,9 @@ class WorkoutLogIn(BaseModel):
     avg_bpm: int | None = None
     max_bpm: int | None = None
     meps: int | None = None
-    effort: float | None = None
+    # A class logged as a check-in: how it felt, and how hard it was out of ten.
+    feel: str | None = Field(default=None, max_length=40)
+    effort: float | None = Field(default=None, ge=0, le=10)
     duration_min: int | None = None
     kcal: int | None = None
     session_notes: str | None = None
@@ -651,7 +654,8 @@ async def get_session(session_id: str, week: int = 0, u: dict = Depends(current_
     pods = []
     for p in session["pods"]:
         pods.append({**p, "previous": prev_by_ex.get(p["exercise_id"])})
-    return {"session": {**session, "pods": pods}, "week": week, "existing_log": existing}
+    return {"session": {**session, "pods": pods}, "week": week, "existing_log": existing,
+            "feel_options": FEEL_OPTIONS, "feel_prompt": FEEL_PROMPT, "effort_prompt": EFFORT_PROMPT}
 
 
 @api.post("/member/workout-log")
@@ -662,7 +666,8 @@ async def log_workout(body: WorkoutLogIn, u: dict = Depends(current_user)):
            "session_title": body.session_title, "week": body.week, "day": body.day, "date": now_iso(),
            "entries": entries, "volume": round(volume), "session_rpe": body.session_rpe,
            "avg_bpm": body.avg_bpm, "max_bpm": body.max_bpm,
-           "meps": body.meps, "effort": body.effort, "duration_min": body.duration_min,
+           "meps": body.meps, "feel": body.feel, "effort": body.effort,
+           "duration_min": body.duration_min,
            "kcal": body.kcal, "session_notes": (body.session_notes or "").strip() or None,
            "created_at": now_iso()}
     await db.workout_logs.replace_one({"id": doc["id"]}, doc, upsert=True)
@@ -2606,6 +2611,11 @@ async def member_class_detail(key: str, u: dict = Depends(current_user)):
 # ============================ Boxing (heart-rate only) ============================
 class BoxingLogIn(BaseModel):
     week: int
+    # How the class felt, and how hard it was out of ten. The MyZone fields
+    # below are kept for logs written before the class became a check-in;
+    # "effort" there is the belt's percentage, which is not this scale.
+    feel: str | None = Field(default=None, max_length=40)
+    effort_scale: int | None = Field(default=None, ge=1, le=10)
     meps: int | None = None
     effort: int | None = None
     duration_min: int | None = None
@@ -2621,17 +2631,20 @@ async def boxing_overview(week: int = 0, u: dict = Depends(current_user)):
     if week == 0:
         week = current_week
     existing = next((l for l in logs if l["week"] == week), None)
-    history = [{"week": l["week"], "meps": l.get("meps"), "effort": l.get("effort"),
+    history = [{"week": l["week"], "feel": l.get("feel"), "effort_scale": l.get("effort_scale"),
+                "meps": l.get("meps"), "effort": l.get("effort"),
                 "duration_min": l.get("duration_min"), "kcal": l.get("kcal"),
                 "notes": l.get("notes"), "date": l.get("date")}
                for l in sorted(logs, key=lambda x: x["week"], reverse=True)]
     return {"week": week, "current_week": current_week, "existing": existing,
-            "sessions_logged": len(weeks), "history": history}
+            "sessions_logged": len(weeks), "history": history,
+            "feel_options": FEEL_OPTIONS, "feel_prompt": FEEL_PROMPT, "effort_prompt": EFFORT_PROMPT}
 
 
 @api.post("/member/boxing/log")
 async def boxing_log(body: BoxingLogIn, u: dict = Depends(current_user)):
     doc = {"id": f"box_{u['id']}_{body.week}", "member_id": u["id"], "week": body.week,
+           "feel": body.feel, "effort_scale": body.effort_scale,
            "meps": body.meps, "effort": body.effort, "duration_min": body.duration_min, "kcal": body.kcal,
            "notes": (body.notes or "").strip() or None, "date": now_iso(), "created_at": now_iso()}
     await db.boxing_logs.replace_one({"id": doc["id"]}, doc, upsert=True)

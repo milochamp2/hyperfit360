@@ -67,7 +67,7 @@ export default function Train() {
           <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
             <Feather name="info" size={18} color={colors.subtle} />
             <AppText variant="body" style={{ flex: 1 }}>
-              Log every set — load, reps and effort (RPE). Previous performance shows beside each pod so you know what to beat.
+              Log every set — load, reps and effort out of 10. Previous performance shows beside each pod so you know what to beat.
             </AppText>
           </View>
         </Card>

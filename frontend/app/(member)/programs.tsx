@@ -61,7 +61,7 @@ function ProgramRow({ c, open, onToggle, router }: any) {
               style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: colors.panel2, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: space.md }}
             >
               <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                <Ionicons name="stopwatch-outline" size={18} color={c.accent} />
+                <Ionicons name={c.icon} size={18} color={c.accent} />
                 <AppText variant="body" style={{ color: colors.onSurface }}>Open the {c.title} tracker</AppText>
               </View>
               <Feather name="chevron-right" size={18} color={colors.faint} />

@@ -85,13 +85,12 @@ class TestClasses:
             assert f in j["sessions"][0], f"missing {f} in strength session[0]"
 
     def test_retired_classes_are_gone(self, hdr):
-        """Engine and Boxing are no longer tracked. Hybrid came back as a tracked
-        class (Core, Power and X), so it must be present now."""
+        """Engine is no longer tracked. Hybrid came back as a tracked class
+        (Core, Power and X), and Boxing came back as a check-in."""
         r = requests.get(f"{BASE_URL}/member/classes", headers=hdr, timeout=20)
         keys = [c["key"] for c in r.json()["classes"]]
-        for k in ("engine", "boxing"):
-            assert k not in keys, f"{k} should no longer be a class"
-        assert "hybrid" in keys
+        assert "engine" not in keys, "engine should no longer be a class"
+        assert "hybrid" in keys and "boxing" in keys
 
     @pytest.mark.parametrize("key", ["strength", "hyrox"])
     def test_class_detail_others(self, hdr, key):

@@ -176,11 +176,15 @@ class TestTwelveWeek:
 
 # ---------- 5) Boxing is a facility, not a tracked program ----------
 class TestBoxingNotAProgram:
-    def test_boxing_absent_from_classes(self, member):
-        """Boxing moved off the program list; it's described on Home instead."""
+    def test_boxing_is_back_with_a_way_in(self, member):
+        """The Boxing screen existed but nothing linked to it, so nobody could
+        reach it. It is on the Programs tab again, pointing at its own screen
+        rather than at a session with no pods to fill in."""
         r = requests.get(f"{API}/member/classes", headers=member["h"], timeout=30)
         assert r.status_code == 200
-        assert "boxing" not in {c["key"] for c in r.json()["classes"]}
+        card = next((c for c in r.json()["classes"] if c["key"] == "boxing"), None)
+        assert card and card["route"] == "/(member)/boxing"
+        assert card["sessions"] == []
 
     def test_boxing_logging_still_works(self, member):
         """The Hyper Chamber screen and members' logged rounds are untouched."""

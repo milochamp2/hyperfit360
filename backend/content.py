@@ -348,6 +348,11 @@ CLASS_TYPES = [
               "with active recovery on the treadmill, ski, row and bike. Hybrid X is a 10-station "
               "circuit run over three rounds.",
      "sessions": ["sess_hybrid_core", "sess_hybrid_power", "sess_hybrid_x"]},
+    {"key": "boxing", "title": "Boxing", "tag": "The Hyper Chamber", "logo": "boxing", "accent": "#F472B6",
+     "icon": "hand-left-outline", "blurb": "Coach-led rounds in The Hyper Chamber.",
+     "about": "Coach-led boxing in The Hyper Chamber. There is no sheet to fill in - log how the "
+              "class felt, how hard you worked and anything you want your coach to know.",
+     "route": "/(member)/boxing", "sessions": []},
 ]
 
 # session_id -> (title, focus, category, pods[]) for simple class sessions.
@@ -542,6 +547,15 @@ HYBRID_POWER_SESSION = {
 }
 
 
+# ---- Classes logged as a check-in, not set by set -------------------------
+# Hybrid X and Boxing are coach-led: nobody is standing at a station writing
+# down kilos. What the coach actually wants back is how it felt, how hard it
+# was, and anything the member wants to say.
+FEEL_OPTIONS = ["Great", "Good", "OK", "Flat", "Sore"]
+FEEL_PROMPT = "How did it feel?"
+EFFORT_PROMPT = "Effort (1-10)"
+
+
 def _station(n, exercise_id, name, cues):
     return {"pod": n, "exercise_id": exercise_id, "exercise_name": name, "label": f"Station {n}",
             "track": "done", "notes": "\n".join(cues)}
@@ -550,6 +564,8 @@ def _station(n, exercise_id, name, cues):
 HYBRID_X_SESSION = {
     "id": "sess_hybrid_x", "program_id": "prog_hybrid", "category": "hybrid", "day": "flex",
     "title": "Hybrid X", "focus": "10-Station Circuit", "format": "stations",
+    # Logged as a check-in: the stations below are the run sheet, not a log book.
+    "log_style": "feel",
     "round_timing": [
         {"label": "Rounds 1 & 2", "work_sec": 60, "changeover_sec": 30},
         {"label": "Round 3", "work_sec": 30, "changeover_sec": 20},

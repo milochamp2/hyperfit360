@@ -19,6 +19,8 @@ const trackOf = (pod: any): "sets" | "rounds" | "time" | "done" => pod.track || 
 const BLANK: EntryV = { sets: [], rounds: 0, minutes: "", distance: "", rpe: "",
                         completed: false, pain_flag: false, substitution: "" };
 
+const EFFORT_SCALE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
 function Stepper({ value, onChange, step = 2.5, testID }: any) {
   const num = parseFloat(value) || 0;
   return (
@@ -38,6 +40,39 @@ function Stepper({ value, onChange, step = 2.5, testID }: any) {
       <Pressable testID={`${testID}-plus`} onPress={() => onChange(String(+(num + step).toFixed(1)))} style={styles.stepBtn}>
         <Feather name="plus" size={14} color={colors.brand} />
       </Pressable>
+    </View>
+  );
+}
+
+/** Pick exactly one. A phone has no dropdown worth using, so the options are
+ *  all on screen and one tap picks; tapping the chosen one clears it again. */
+function PickRow({ options, value, onPick, testID }: {
+  options: (string | number)[];
+  value: string | number | null;
+  onPick: (v: any) => void;
+  testID: string;
+}) {
+  return (
+    <View style={styles.pickRow}>
+      {options.map((o) => {
+        const on = value === o;
+        return (
+          <Pressable
+            key={String(o)}
+            testID={`${testID}-${o}`}
+            onPress={() => onPick(on ? null : o)}
+            style={[styles.pickChip, on && { backgroundColor: colors.brand, borderColor: colors.brand }]}
+            hitSlop={4}
+          >
+            <AppText
+              variant="small"
+              style={{ color: on ? colors.surface : colors.onSurface, fontFamily: font.displaySemi }}
+            >
+              {o}
+            </AppText>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -141,6 +176,8 @@ export default function SessionLog() {
   const [avgBpm, setAvgBpm] = useState("");
   const [maxBpm, setMaxBpm] = useState("");
   const [sessionNotes, setSessionNotes] = useState("");
+  const [feel, setFeel] = useState<string | null>(null);
+  const [effort, setEffort] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
@@ -184,6 +221,8 @@ export default function SessionLog() {
     setAvgBpm(d.existing_log?.avg_bpm ? String(d.existing_log.avg_bpm) : "");
     setMaxBpm(d.existing_log?.max_bpm ? String(d.existing_log.max_bpm) : "");
     setSessionNotes(d.existing_log?.session_notes || "");
+    setFeel(d.existing_log?.feel ?? null);
+    setEffort(d.existing_log?.effort != null ? Number(d.existing_log.effort) : null);
   }, [id, week]);
 
   useEffect(() => { load().catch(() => {}); }, [load]);
@@ -210,6 +249,10 @@ export default function SessionLog() {
       [ex]: { ...cur[ex], [k]: v, completed: k === "minutes" && v ? true : cur[ex].completed },
     }));
 
+  // Hybrid X and Boxing are coach-led: there is no sheet to fill in, so the
+  // whole session is one check-in rather than a log against every station.
+  const checkIn = data.session.log_style === "feel";
+
   const togglePain = (ex: string) =>
     setEntries((cur) => ({ ...cur, [ex]: { ...cur[ex], pain_flag: !cur[ex].pain_flag } }));
   const toggleDone = (ex: string) =>
@@ -224,10 +267,12 @@ export default function SessionLog() {
         week: data.week,
         day: data.session.day,
         session_rpe: null,
+        feel,
+        effort,
         avg_bpm: avgBpm ? parseInt(avgBpm) : null,
         max_bpm: maxBpm ? parseInt(maxBpm) : null,
         session_notes: sessionNotes.trim() || null,
-        entries: data.session.pods.map((pod: any) => {
+        entries: checkIn ? [] : data.session.pods.map((pod: any) => {
           const e = entries[pod.exercise_id];
           const track = trackOf(pod);
           return {
@@ -279,12 +324,12 @@ export default function SessionLog() {
     </View>
   );
 
-  /** Only what the sheet actually specifies: no invented tempo or RPE targets. */
+  /** Only what the sheet actually specifies: no invented tempo or effort targets. */
   const podSummary = (pod: any) => {
     const parts: string[] = [];
     if (pod.sets) parts.push(pod.reps ? `${pod.sets} × ${pod.reps}` : `${pod.sets} working sets`);
     if (pod.tempo && pod.tempo !== "—") parts.push(`tempo ${pod.tempo}`);
-    if (pod.target_rpe) parts.push(`RPE ${pod.target_rpe}`);
+    if (pod.target_rpe) parts.push(`Effort ${pod.target_rpe}`);
     return parts.join(" · ");
   };
 
@@ -316,9 +361,11 @@ export default function SessionLog() {
                   <AppText variant="h3">{pod.exercise_name}</AppText>
                   {track === "sets" && podSummary(pod) ? <AppText variant="small">{podSummary(pod)}</AppText> : null}
                 </View>
-                <Pressable onPress={() => toggleDone(pod.exercise_id)} testID={`pod-done-${pod.exercise_id}`} hitSlop={8}>
-                  <Feather name={e.completed ? "check-circle" : "circle"} size={26} color={e.completed ? colors.success : colors.faint} />
-                </Pressable>
+                {checkIn ? null : (
+                  <Pressable onPress={() => toggleDone(pod.exercise_id)} testID={`pod-done-${pod.exercise_id}`} hitSlop={8}>
+                    <Feather name={e.completed ? "check-circle" : "circle"} size={26} color={e.completed ? colors.success : colors.faint} />
+                  </Pressable>
+                )}
               </View>
 
               {/* Exercises inside an AMRAP pod, or the moves in a finisher. */}
@@ -356,7 +403,7 @@ export default function SessionLog() {
                 </View>
               ) : null}
 
-              {track === "rounds" ? (
+              {!checkIn && track === "rounds" ? (
                 <>
                   <View style={styles.prevBadge}>
                     {pod.previous?.rounds != null ? (
@@ -379,7 +426,7 @@ export default function SessionLog() {
                 </>
               ) : null}
 
-              {track === "time" ? (
+              {!checkIn && track === "time" ? (
                 <>
                   <View style={styles.prevBadge}>
                     {pod.previous?.minutes != null ? (
@@ -407,7 +454,7 @@ export default function SessionLog() {
                 </>
               ) : null}
 
-              {track === "sets" ? (
+              {!checkIn && track === "sets" ? (
                 <>
                   {pod.previous?.top_set ? (
                     <View style={styles.prevBadge}>
@@ -430,7 +477,7 @@ export default function SessionLog() {
                         <AppText variant="label" style={{ width: 34 }}>Set</AppText>
                         <AppText variant="label" style={{ flex: 1, textAlign: "center" }}>Load (kg)</AppText>
                         <AppText variant="label" style={{ flex: 1, textAlign: "center" }}>Reps</AppText>
-                        <AppText variant="label" style={{ width: 54, textAlign: "center" }}>RPE</AppText>
+                        <AppText variant="label" style={{ width: 54, textAlign: "center" }}>Effort</AppText>
                       </View>
                       {(() => {
                         let localNum = 0;
@@ -445,18 +492,37 @@ export default function SessionLog() {
                 </>
               ) : null}
 
+              {checkIn ? null : (
               <Pressable onPress={() => togglePain(pod.exercise_id)} testID={`pod-pain-${pod.exercise_id}`} style={styles.painRow}>
                 <Feather name="alert-triangle" size={14} color={e.pain_flag ? colors.error : colors.faint} />
                 <AppText variant="small" style={{ color: e.pain_flag ? colors.error : colors.subtle }}>
                   {e.pain_flag ? "Pain flagged — coach will be notified" : "Flag pain / discomfort"}
                 </AppText>
               </Pressable>
+              )}
             </Card>
           );
         })}
 
+        {checkIn ? (
+          <Card testID="session-checkin">
+            <AppText variant="label" style={{ marginBottom: 6 }}>{data.feel_prompt || "How did it feel?"}</AppText>
+            <PickRow options={data.feel_options || []} value={feel} onPick={setFeel} testID="feel" />
+
+            <AppText variant="label" style={{ marginTop: space.md, marginBottom: 6 }}>
+              {data.effort_prompt || "Effort (1-10)"}
+            </AppText>
+            <PickRow options={EFFORT_SCALE} value={effort} onPick={setEffort} testID="effort" />
+            <AppText variant="small" style={{ color: colors.faint, marginTop: 6 }}>
+              1 is easy, 10 is everything you had.
+            </AppText>
+          </Card>
+        ) : null}
+
         <Card testID="session-notes-card">
-          <AppText variant="label" style={{ marginBottom: 6 }}>Session notes</AppText>
+          <AppText variant="label" style={{ marginBottom: 6 }}>
+            {checkIn ? "Anything you want to add" : "Session notes"}
+          </AppText>
           <TextInput
             testID="metric-notes" value={sessionNotes} onChangeText={setSessionNotes}
             placeholder="How did the session feel? Anything to note…" placeholderTextColor={colors.faint}
@@ -508,6 +574,11 @@ const styles = StyleSheet.create({
   stepper: { flexDirection: "row", alignItems: "center", backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border },
   stepBtn: { paddingHorizontal: 8, paddingVertical: 9 },
   stepInput: { flex: 1, textAlign: "center", color: colors.onSurface, fontFamily: font.displaySemi, fontSize: 16, paddingVertical: 8 },
+  pickRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  pickChip: {
+    paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.sm, minWidth: 38,
+    alignItems: "center", backgroundColor: colors.panel2, borderWidth: 1, borderColor: colors.border,
+  },
   rpeInput: { width: 54, height: 36, textAlign: "center", backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.body },
   itemRow: { backgroundColor: colors.panel2, borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 9 },
   recoveryRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: space.sm },
