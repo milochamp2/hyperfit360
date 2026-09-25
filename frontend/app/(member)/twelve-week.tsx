@@ -92,7 +92,7 @@ export default function TwelveWeek() {
             <AppText variant="body" style={{ textAlign: "center", marginTop: 6 }}>
               A coached path: consult, program design, a baseline test, 12 weeks of tracked training, a final test and a final report.
             </AppText>
-            <Button title="Enrol in the 12-Week Program" icon="ribbon" onPress={enroll} loading={enrolling} testID="twelveweek-enroll" style={{ marginTop: space.lg, alignSelf: "stretch" }} />
+            <Button title="Enrol in the Youth Program" icon="ribbon" onPress={enroll} loading={enrolling} testID="twelveweek-enroll" style={{ marginTop: space.lg, alignSelf: "stretch" }} />
           </Card>
         </ScrollView>
       </View>

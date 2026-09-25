@@ -123,6 +123,11 @@ class TestHyroxSimulation:
     def test_ends_on_run_8(self):
         assert content.HYROX_STATIONS[-1]["name"] == "Run 8"
 
+    def test_the_front_page_calls_it_the_youth_program(self):
+        """The club renamed it; the welcome card was the last place still on the old name."""
+        card = next(c for c in content.HOME_WELCOME["programs"] if c["key"] == "twelve")
+        assert card["title"] == "Youth Program"
+
     def test_the_copy_counts_stations_the_way_the_club_does(self):
         """Seven workout stations with a run between each, not fifteen stations.
 

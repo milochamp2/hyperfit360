@@ -87,7 +87,7 @@ export default function Tests() {
 
           {member && !member.twelve_week_enrolled ? (
             <AppText testID="test-not-enrolled" variant="small" style={{ color: colors.warning, marginTop: space.sm }}>
-              {member.name.split(" ")[0]} isn't on the 12-Week Program, so a Week 12 retest
+              {member.name.split(" ")[0]} isn't on the Youth Program, so a Week 12 retest
               will never come around. You can still record a baseline.
             </AppText>
           ) : null}

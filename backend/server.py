@@ -2417,7 +2417,7 @@ def _assessment_html(doc: dict) -> str:
         f'<div style="font-weight:bold;font-size:24px;font-style:italic;color:#fff">HYPERFIT<span style="color:#22E4E4">360</span></div>'
         f'<div style="color:#22E4E4;letter-spacing:3px;font-size:11px;margin-top:2px">SELF. CARE. CLUB.</div>'
         f'<h1 style="font-size:20px;color:#fff;margin:22px 0 4px">{name} &mdash; Progress Assessment</h1>'
-        f'<div style="color:#5B6672;font-size:12px;margin-bottom:18px">{when} &bull; 12-Week Youth Program</div>'
+        f'<div style="color:#5B6672;font-size:12px;margin-bottom:18px">{when} &bull; Youth Program</div>'
         f'<div style="background:#10151A;border:1px solid #1E293B;border-radius:14px;padding:22px;font-size:15px;line-height:1.6;color:#D1D5DB">{body}</div>'
         f'<p style="color:#5B6672;font-size:12px;margin-top:18px">Shared via the HYPERFIT360 app. '
         f'Nutrition targets are a starting guide pending coach and Accredited Practising Dietitian review.</p>'

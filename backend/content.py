@@ -313,7 +313,7 @@ HOME_WELCOME = {
                  "with a run between every one. "
                  "A 12-week progression with a target time on every week. Best if you're racing, or you "
                  "want the engine of someone who does."},
-        {"key": "twelve", "title": "12-Week Program", "icon": "ribbon", "accent": "#A78BFA",
+        {"key": "twelve", "title": "Youth Program", "icon": "ribbon", "accent": "#A78BFA",
          "desc": "A fully coached journey of six sessions a week across strength, running and endurance, "
                  "with check-ins from your coach the whole way through. Finishes with a Week 1 to Week 12 "
                  "report showing exactly what changed. Best if you want structure and someone holding you "
