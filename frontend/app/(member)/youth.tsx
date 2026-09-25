@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { View, ScrollView, Platform } from "react-native";
+import { View, ScrollView, Platform, Pressable } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
@@ -19,11 +19,13 @@ function StatRow({ label, value, ok }: any) {
 export default function Youth() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
+  const [plan, setPlan] = useState<any>(null);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState("");
 
   const load = useCallback(async () => {
     try { setData(await api.get("/member/home")); } catch {}
+    try { setPlan(await api.get("/member/youth")); } catch {}
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -49,6 +51,67 @@ export default function Youth() {
           <AppText variant="h2" style={{ marginTop: 6, color: colors.brand }}>SPEED · POWER · CONFIDENCE</AppText>
           <AppText variant="small" style={{ marginTop: 4 }}>Personalised program based on your initial testing.</AppText>
         </Card>
+
+        {/* The coach's week, rest days included: a rest day is part of the plan,
+            not a gap in it, so it is shown rather than left out. */}
+        {plan ? (
+          <Card testID="youth-week">
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <AppText variant="label" style={{ flex: 1 }}>Your week</AppText>
+              <AppText variant="small" style={{ color: colors.brand, fontFamily: font.displaySemi }}>
+                {plan.sessions_done}/{plan.sessions_planned} done
+              </AppText>
+            </View>
+
+            {plan.week.map((d: any) => (
+              <Pressable
+                key={d.day}
+                testID={`youth-day-${d.day}`}
+                disabled={d.rest}
+                onPress={() => router.push(`/session/${d.session_id}`)}
+                style={{
+                  flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12,
+                  borderTopWidth: 1, borderTopColor: colors.border, opacity: d.rest ? 0.65 : 1,
+                }}
+              >
+                <View style={{
+                  width: 44, height: 44, borderRadius: radius.md, alignItems: "center", justifyContent: "center",
+                  backgroundColor: d.today ? colors.brandDim : colors.panel2,
+                  borderWidth: d.today ? 1 : 0, borderColor: colors.brand,
+                }}>
+                  <AppText style={{ fontFamily: font.displaySemi, fontSize: 12, color: d.today ? colors.brand : colors.subtle }}>
+                    {d.day.slice(0, 3).toUpperCase()}
+                  </AppText>
+                </View>
+
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <AppText variant="h3" style={{ fontSize: 15 }}>{d.title}</AppText>
+                    {d.duration_label ? (
+                      <AppText variant="small" style={{ color: colors.subtle }}>· {d.duration_label}</AppText>
+                    ) : null}
+                  </View>
+                  <AppText variant="small" style={{ marginTop: 2 }} numberOfLines={2}>
+                    {d.subtitle || d.summary}
+                  </AppText>
+                  {!d.rest && !d.has_exercises ? (
+                    <AppText variant="small" style={{ marginTop: 2, color: colors.warning }}>
+                      Your coach is adding the exercises
+                    </AppText>
+                  ) : null}
+                </View>
+
+                {d.done ? (
+                  <Feather name="check-circle" size={18} color={colors.success} />
+                ) : d.rest ? (
+                  <Feather name="moon" size={16} color={colors.faint} />
+                ) : (
+                  <Feather name="chevron-right" size={18} color={colors.faint} />
+                )}
+              </Pressable>
+            ))}
+          </Card>
+        ) : null}
 
         <Card>
           <AppText variant="label" style={{ marginBottom: 4 }}>This week</AppText>

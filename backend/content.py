@@ -580,3 +580,93 @@ HYBRID_X_SESSION = {
 }
 
 HYBRID_SESSIONS = (HYBRID_CORE_SESSION, HYBRID_POWER_SESSION, HYBRID_X_SESSION)
+
+
+# ============================ Youth Program ============================
+# A seven-day week for under-18 athletes: two strength days, two runs, one
+# conditioning day and two rest days. Rest is part of the plan, not a gap in it,
+# which is why the week below lists all seven days rather than only the sessions.
+#
+# The exercises inside the two strength days are the coaches' own and are added
+# to YOUTH_STRENGTH_PODS when they hand them over; until then those sessions
+# show their focus and the app says the exercises are coming from the coach.
+YOUTH_PROGRAM_ID = "prog_youth"
+
+YOUTH_STRENGTH_1_PODS: list[dict] = []
+YOUTH_STRENGTH_2_PODS: list[dict] = []
+
+
+def _youth_run(pod_id: str, name: str, target: str, cues: list[str]) -> dict:
+    """A run or conditioning piece: logged as time, not sets and reps."""
+    return {"pod": 1, "exercise_id": pod_id, "exercise_name": name, "track": "time",
+            "target_label": target, "notes": "\n".join(cues)}
+
+
+YOUTH_SESSIONS = [
+    {"id": "sess_youth_strength_1", "day": "monday", "title": "Strength 1",
+     "subtitle": "Full body, lower-body focus", "category": "youth",
+     "focus": "Squat • Hinge • Single-leg • Push/Pull • Core",
+     "summary": "Squat, hip hinge, single-leg strength, upper-body push/pull and core.",
+     "duration_label": "40–50 min", "pods": YOUTH_STRENGTH_1_PODS},
+
+    {"id": "sess_youth_run_1", "day": "tuesday", "title": "Run 1",
+     "subtitle": "Easy aerobic run", "category": "youth",
+     "focus": "Easy aerobic",
+     "summary": "Comfortable pace where they can hold a conversation. Run/walk for beginners.",
+     "duration_label": "15–25 min",
+     "pods": [_youth_run("ex_youth_run_easy", "Easy run", "15–25 min", [
+         "Conversation pace the whole way - if you cannot talk, slow down.",
+         "New to running? Run one minute, walk one minute, and repeat.",
+     ])]},
+
+    {"id": "sess_youth_conditioning", "day": "wednesday", "title": "Conditioning",
+     "subtitle": "Machines and light sled", "category": "youth",
+     "focus": "Bike • Row • Ski • Sled",
+     "summary": "Bike, row, ski and light sled work. Controlled efforts with recovery between rounds.",
+     "duration_label": "30–40 min",
+     "pods": [_youth_run("ex_youth_conditioning", "Conditioning rounds", "30–40 min", [
+         "Controlled efforts, not sprints: you should recover between rounds.",
+         "Keep the sled light and the positions strong.",
+     ])]},
+
+    {"id": "sess_youth_strength_2", "day": "thursday", "title": "Strength 2",
+     "subtitle": "Full body, upper-body focus", "category": "youth",
+     "focus": "Push/Pull • Single-leg • Glutes • Hamstrings • Calves • Core",
+     "summary": "Upper-body push/pull, single-leg control, glutes, hamstrings, calves and core.",
+     "duration_label": "40–50 min", "pods": YOUTH_STRENGTH_2_PODS},
+
+    {"id": "sess_youth_run_2", "day": "saturday", "title": "Run 2",
+     "subtitle": "Technique and intervals", "category": "youth",
+     "focus": "Drills • Short efforts",
+     "summary": "Warm-up, running drills and short controlled efforts with walking recovery.",
+     "duration_label": "20–30 min",
+     "pods": [_youth_run("ex_youth_run_intervals", "Drills and intervals", "20–30 min", [
+         "Warm up first, then drills: A-skips, high knees, heel flicks.",
+         "Short efforts with a walk back between each one.",
+     ])]},
+]
+
+YOUTH_REST_DAYS = {
+    "friday": "Time off structured training.",
+    "sunday": "Recover before the next week.",
+}
+
+YOUTH_SCHEDULE = [{"day": s["day"], "session_id": s["id"]} for s in YOUTH_SESSIONS]
+
+
+def youth_week() -> list[dict]:
+    """All seven days in order, rest days included."""
+    by_day = {s["day"]: s for s in YOUTH_SESSIONS}
+    week = []
+    for day in ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"):
+        s = by_day.get(day)
+        if s:
+            week.append({"day": day, "rest": False, "session_id": s["id"], "title": s["title"],
+                         "subtitle": s["subtitle"], "summary": s["summary"],
+                         "duration_label": s["duration_label"],
+                         "has_exercises": bool(s["pods"])})
+        else:
+            week.append({"day": day, "rest": True, "session_id": None, "title": "Rest",
+                         "subtitle": None, "summary": YOUTH_REST_DAYS[day],
+                         "duration_label": None, "has_exercises": False})
+    return week

@@ -10,10 +10,14 @@ import { AppText, Header, Button, Loading, Card } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
 type SetV = { load: string; reps: string; rpe: string; machine: string | null };
-type EntryV = { sets: SetV[]; rounds: number; completed: boolean; pain_flag: boolean; substitution: string };
+type EntryV = { sets: SetV[]; rounds: number; minutes: string; distance: string; rpe: string;
+                completed: boolean; pain_flag: boolean; substitution: string };
 
-/** How a pod is logged: weight × reps sets, AMRAP rounds, or simply done. */
-const trackOf = (pod: any): "sets" | "rounds" | "done" => pod.track || "sets";
+/** How a pod is logged: weight × reps sets, AMRAP rounds, time on the clock, or simply done. */
+const trackOf = (pod: any): "sets" | "rounds" | "time" | "done" => pod.track || "sets";
+
+const BLANK: EntryV = { sets: [], rounds: 0, minutes: "", distance: "", rpe: "",
+                        completed: false, pain_flag: false, substitution: "" };
 
 function Stepper({ value, onChange, step = 2.5, testID }: any) {
   const num = parseFloat(value) || 0;
@@ -153,10 +157,13 @@ export default function SessionLog() {
             ? existing.sets.map((s: any) => ({ load: String(s.load), reps: String(s.reps), rpe: s.rpe ? String(s.rpe) : "", machine: s.machine ?? null }))
             : [],
           rounds: existing.rounds || 0,
+          minutes: existing.minutes != null ? String(existing.minutes) : "",
+          distance: existing.distance_km != null ? String(existing.distance_km) : "",
+          rpe: existing.rpe != null ? String(existing.rpe) : "",
           completed: existing.completed, pain_flag: existing.pain_flag, substitution: existing.substitution || "",
         };
       } else if (track !== "sets") {
-        init[pod.exercise_id] = { sets: [], rounds: 0, completed: false, pain_flag: false, substitution: "" };
+        init[pod.exercise_id] = { ...BLANK };
       } else {
         const prevLoad = pod.previous?.top_set?.load;
         const count = pod.sets || 3;
@@ -170,7 +177,7 @@ export default function SessionLog() {
             sets.push({ load: prevLoad ? String(prevLoad) : "", reps, rpe: "", machine: m });
           }
         }
-        init[pod.exercise_id] = { sets, rounds: 0, completed: false, pain_flag: false, substitution: "" };
+        init[pod.exercise_id] = { ...BLANK, sets };
       }
     }
     setEntries(init);
@@ -196,6 +203,12 @@ export default function SessionLog() {
       // Logging a round means the pod was done; un-ticking stays a manual choice.
       return { ...cur, [ex]: { ...cur[ex], rounds, completed: rounds > 0 ? true : cur[ex].completed } };
     });
+
+  const setTimed = (ex: string, k: "minutes" | "distance" | "rpe", v: string) =>
+    setEntries((cur) => ({
+      ...cur,
+      [ex]: { ...cur[ex], [k]: v, completed: k === "minutes" && v ? true : cur[ex].completed },
+    }));
 
   const togglePain = (ex: string) =>
     setEntries((cur) => ({ ...cur, [ex]: { ...cur[ex], pain_flag: !cur[ex].pain_flag } }));
@@ -225,6 +238,9 @@ export default function SessionLog() {
             substitution: e.substitution || null,
             notes: null,
             rounds: track === "rounds" ? e.rounds : null,
+            minutes: track === "time" && e.minutes ? parseInt(e.minutes) : null,
+            distance_km: track === "time" && e.distance ? parseFloat(e.distance) : null,
+            rpe: track === "time" && e.rpe ? parseFloat(e.rpe) : null,
             sets: track === "sets"
               ? e.sets
                   .filter((s) => s.load !== "" || s.reps !== "")
@@ -363,6 +379,34 @@ export default function SessionLog() {
                 </>
               ) : null}
 
+              {track === "time" ? (
+                <>
+                  <View style={styles.prevBadge}>
+                    {pod.previous?.minutes != null ? (
+                      <>
+                        <Feather name="rotate-ccw" size={11} color={colors.subtle} />
+                        <AppText variant="small">
+                          {`Last (Wk ${pod.previous.week}): ${pod.previous.minutes} min`}
+                          {pod.previous.distance_km ? ` · ${pod.previous.distance_km} km` : ""}
+                        </AppText>
+                      </>
+                    ) : <AppText variant="small">No previous run — set your baseline.</AppText>}
+                  </View>
+
+                  <View style={styles.timedRow}>
+                    <TimedField label="Minutes" value={e.minutes} placeholder={pod.target_label || "min"}
+                      onChange={(v: string) => setTimed(pod.exercise_id, "minutes", v)}
+                      testID={`minutes-${pod.exercise_id}`} />
+                    <TimedField label="Distance (km)" value={e.distance} placeholder="optional"
+                      onChange={(v: string) => setTimed(pod.exercise_id, "distance", v)}
+                      testID={`distance-${pod.exercise_id}`} />
+                    <TimedField label="Effort 1-10" value={e.rpe} placeholder="—"
+                      onChange={(v: string) => setTimed(pod.exercise_id, "rpe", v)}
+                      testID={`effort-${pod.exercise_id}`} />
+                  </View>
+                </>
+              ) : null}
+
               {track === "sets" ? (
                 <>
                   {pod.previous?.top_set ? (
@@ -437,6 +481,23 @@ export default function SessionLog() {
   );
 }
 
+function TimedField({ label, value, placeholder, onChange, testID }: any) {
+  return (
+    <View style={{ flex: 1 }}>
+      <AppText variant="label" style={{ marginBottom: 4 }}>{label}</AppText>
+      <TextInput
+        testID={testID}
+        value={value}
+        onChangeText={(v: string) => onChange(v.replace(/[^0-9.]/g, ""))}
+        placeholder={placeholder}
+        placeholderTextColor={colors.faint}
+        keyboardType="decimal-pad"
+        style={styles.timedInput}
+      />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   prevBadge: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: space.sm, marginBottom: space.sm, backgroundColor: colors.panel2, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.sm, alignSelf: "flex-start" },
   machineBadge: { backgroundColor: colors.brandDim, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 1 },
@@ -451,6 +512,8 @@ const styles = StyleSheet.create({
   itemRow: { backgroundColor: colors.panel2, borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 9 },
   recoveryRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: space.sm },
   timingRow: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: colors.panel2, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 7 },
+  timedRow: { flexDirection: "row", gap: 8, marginBottom: space.sm },
+  timedInput: { height: 44, textAlign: "center", backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.displaySemi, fontSize: 16 },
   roundsRow: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.panel2, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, paddingVertical: 8 },
   roundBtn: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
   roundValue: { minWidth: 40, textAlign: "center", color: colors.onSurface, fontFamily: font.display, fontSize: 24 },

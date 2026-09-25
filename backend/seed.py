@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from db import db, now_iso, compute_checkin_flags
 from security import hash_password
 from content import (
+    YOUTH_PROGRAM_ID, YOUTH_SESSIONS, YOUTH_SCHEDULE,
     HYROX_STATIONS, CLASS_TYPES, CLASS_SESSION_DEFS, SESSION_LOGOS,
     TWELVE_WEEK_ID, TWELVE_WEEK_SCHEDULE, TWELVE_WEEK_SESSIONS, LOWER_BODY_SESSION, UPPER_BODY_SESSION,
     HYBRID_SESSIONS,
@@ -395,6 +396,23 @@ async def ensure_classes():
             "id": pid, "name": c["title"], "type": "class", "class_key": c["key"],
             "weeks": 8, "coach_id": "u_admin", "member_id": None, "active": True,
             "open_to_all": True, "sessions": c["sessions"]}, upsert=True)
+
+    # ---- Youth Program: two strength days, two runs, one conditioning day ----
+    for s in YOUTH_SESSIONS:
+        await db.sessions.replace_one({"id": s["id"]}, {**s, "program_id": YOUTH_PROGRAM_ID}, upsert=True)
+        for p in s["pods"]:
+            await db.exercises.update_one({"id": p["exercise_id"]}, {"$setOnInsert": {
+                "id": p["exercise_id"], "name": p["exercise_name"], "category": "youth",
+                "cues": p.get("notes", "See coaching notes."), "video": None, "alternatives": []}},
+                upsert=True)
+    await db.programs.replace_one({"id": YOUTH_PROGRAM_ID}, {
+        "id": YOUTH_PROGRAM_ID, "name": "Youth Program", "type": "youth", "weeks": 8,
+        "coach_id": "u_admin", "member_id": None, "active": True,
+        "schedule": YOUTH_SCHEDULE}, upsert=True)
+    # Youth athletes created before this program existed still point at the adult
+    # block, which is not the plan their coach wrote for them.
+    await db.users.update_many({"role": "youth_athlete", "program_id": {"$ne": YOUTH_PROGRAM_ID}},
+                               {"$set": {"program_id": YOUTH_PROGRAM_ID}})
 
     # Remove retired Hyper Chamber session docs (boxing simplified to heart-rate only).
     await db.sessions.delete_many({"id": {"$in": [

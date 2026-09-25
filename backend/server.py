@@ -32,6 +32,7 @@ from content import (
     CALORIE_LEVELS, CALORIE_MIN, CALORIE_MAX, CALORIE_STEP, normalise_calories, calories_in_range,
     NUTRITION_GOALS, macro_targets, find_nutrition_plan, NUTRITION_PLAN_DISCLAIMER,
     CLASS_TYPES, CLASS_SESSION_DEFS, GYM_INFO, HOME_WELCOME,
+    youth_week as youth_week_plan, YOUTH_PROGRAM_ID,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -90,6 +91,10 @@ class LogEntry(BaseModel):
     exercise_name: str
     sets: list[SetEntry] = []
     rounds: int | None = Field(default=None, ge=0, le=999)   # AMRAP pods count rounds, not sets
+    # A run or a conditioning block: how long it took, and how far if they know.
+    minutes: int | None = Field(default=None, ge=0, le=600)
+    distance_km: float | None = Field(default=None, ge=0, le=200)
+    rpe: float | None = Field(default=None, ge=0, le=10)
     completed: bool = True
     substitution: str | None = None
     pain_flag: bool = False
@@ -501,6 +506,7 @@ async def onboarding(body: OnboardingIn, u: dict = Depends(current_user)):
         if not (body.guardian and body.guardian_consent):
             raise HTTPException(400, "Guardian details and recorded consent required for under-18s")
         update["role"] = "youth_athlete"
+        update["program_id"] = YOUTH_PROGRAM_ID
         update["guardian_info"] = body.guardian
         update["guardian_consent"] = {"granted": True, "at": now_iso()}
     await db.users.update_one({"id": u["id"]}, {"$set": update})
@@ -639,7 +645,8 @@ async def get_session(session_id: str, week: int = 0, u: dict = Depends(current_
             if e["exercise_id"] not in prev_by_ex:
                 top = max(e["sets"], key=lambda s: s["load"], default=None)
                 prev_by_ex[e["exercise_id"]] = {"week": l["week"], "top_set": top, "sets": e["sets"],
-                                                "rounds": e.get("rounds")}
+                                                "rounds": e.get("rounds"), "minutes": e.get("minutes"),
+                                                "distance_km": e.get("distance_km")}
     existing = next((l for l in logs if l["week"] == week), None)
     pods = []
     for p in session["pods"]:
@@ -2050,6 +2057,32 @@ async def whatsapp_webhook(request: Request):
             "from": "coach", "text": msg["text"][:4096], "status": "received",
             "created_at": now, "wamid": msg["id"]})
     return {"ok": True}
+
+
+# ============================ Youth Program ============================
+@api.get("/member/youth")
+async def youth_week(u: dict = Depends(current_user)):
+    """The week as the coach wrote it, with this week's sessions ticked off.
+
+    Rest days are part of the plan, so all seven come back; the app should not
+    have to know which days those are.
+    """
+    from datetime import timedelta as _td
+    program, logs, current_week = await _program_state(u)
+    week_start = clock.today() - _td(days=clock.weekday())
+    done = {l["session_id"] for l in logs
+            if (l.get("date") or "")[:10] >= week_start.strftime("%Y-%m-%d")}
+
+    week = []
+    for day in youth_week_plan():
+        week.append({**day, "done": day["session_id"] in done if day["session_id"] else False,
+                     "today": day["day"] == DAYS[clock.weekday()]})
+    sessions_planned = sum(1 for d in week if not d["rest"])
+    return {"program_name": "Youth Program", "focus": "SPEED · POWER · CONFIDENCE",
+            "week": week, "current_week": current_week,
+            "sessions_done": sum(1 for d in week if d["done"]),
+            "sessions_planned": sessions_planned,
+            "is_youth": u.get("role") == "youth_athlete"}
 
 
 # ============================ 12-Week Program journey ============================
