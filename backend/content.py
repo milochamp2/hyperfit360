@@ -336,7 +336,7 @@ HOME_WELCOME = {
 CLASS_TYPES = [
     {"key": "strength", "title": "Strength", "tag": "Upper & Lower", "logo": "strength", "accent": "#60A5FA",
      "icon": "barbell-outline", "blurb": "Upper & lower strength progression.",
-     "sessions": ["sess_upper", "sess_lower"]},
+     "sessions": ["sess_upper", "sess_lower", "sess_upper_p1", "sess_lower_p1"]},
     {"key": "hyrox", "title": "HYROX", "tag": "12-Week Simulation", "logo": "hyrox", "accent": "#A3E635",
      "icon": "stopwatch-outline", "blurb": "15-station HYROX race simulation.",
      "route": "/hyrox", "sessions": []},
@@ -578,6 +578,79 @@ HYBRID_X_SESSION = {
                  ["Keep your shoulders back and feet firmly planted.", "Lower the dumbbells with control and press upwards."]),
     ],
 }
+
+
+# ---------------------------------------------------------------------------
+# Strength Lab Program #1: the Upper and Lower boards. Members choose between
+# this and Program #3, so both sets of sheets live here side by side.
+# ---------------------------------------------------------------------------
+_P1_TIMING = ["5 strength stations", "6 min per station", "30 sec changeover",
+              "Core station · 6 min", "4 working sets per station"]
+_P1_FOCUS = ["Controlled tempo", "Full range of motion", "Add load as form holds"]
+_P1_CORE_PROTOCOL = "30 sec ON / 30 sec OFF × 3 rounds each exercise"
+
+LOWER_P1_SESSION = {
+    "id": "sess_lower_p1", "program_id": "prog_8wk", "day": "tuesday", "title": "Lower Body",
+    "focus": "Program #1 · Lower-Body Strength",
+    "block": {"label": "Program #1", "weeks": 5, "station_minutes": 6, "sets": 4},
+    "timing": _P1_TIMING, "focus_points": _P1_FOCUS,
+    "instructions": ["Track your sets at each station.",
+                     "Four working sets per station, 30 seconds to change over."],
+    "pods": [
+        {"pod": 1, "exercise_id": "ex_p1_back_squat", "exercise_name": "Back Squat",
+         "track": "sets", "sets": 4, "reps": "6-8",
+         "notes": "Tempo: 3 sec down, 1 sec pause, drive up.\nBrace before you unrack and keep your chest tall."},
+        {"pod": 2, "exercise_id": "ex_p1_deadlift", "exercise_name": "Conventional Deadlift",
+         "track": "sets", "sets": 4, "reps": "5-6",
+         "notes": "Reset every rep.\nControlled movement - no bouncing off the floor."},
+        {"pod": 3, "exercise_id": "ex_p1_legpress_curl", "exercise_name": "Leg Press & Leg Curls Machine",
+         "track": "sets", "sets": 4, "reps": "8-10", "machines": ["Leg Press", "Leg Curl"],
+         "notes": "2 sec lowering phase on both machines.\nFull range, no locking the knees hard at the top."},
+        {"pod": 4, "exercise_id": "ex_p1_db_rdl", "exercise_name": "Dumbbell RDLs",
+         "track": "sets", "sets": 4, "reps": "8-10",
+         "notes": "Hinge the hips, controlled movement.\nAngle your feet in to work the outside hamstring."},
+        {"pod": 5, "exercise_id": "ex_p1_calf_raise", "exercise_name": "Standing Calf Raises",
+         "track": "sets", "sets": 4, "reps": "8-10",
+         "notes": "2 sec pause at the top.\nLower all the way for the stretch."},
+        {"pod": 6, "exercise_id": "ex_p1_core_lower", "exercise_name": "Core", "label": "Core station",
+         "track": "done", "finisher": True, "protocol": _P1_CORE_PROTOCOL,
+         "items": [{"name": "Dead Bug", "detail": "30 sec on / 30 sec off × 3"},
+                   {"name": "Plank Shoulder Taps", "detail": "30 sec on / 30 sec off × 3"}]},
+    ],
+}
+
+UPPER_P1_SESSION = {
+    "id": "sess_upper_p1", "program_id": "prog_8wk", "day": "thursday", "title": "Upper Body",
+    "focus": "Program #1 · Upper-Body Strength",
+    "block": {"label": "Program #1", "weeks": 5, "station_minutes": 6, "sets": 4},
+    "timing": _P1_TIMING, "focus_points": _P1_FOCUS,
+    "instructions": ["Track your sets at each station.",
+                     "Four working sets per station, 30 seconds to change over."],
+    "pods": [
+        {"pod": 1, "exercise_id": "ex_p1_bench", "exercise_name": "Barbell Bench Press",
+         "track": "sets", "sets": 4, "reps": "6-8",
+         "notes": "Tempo: 3 sec down, 1 sec pause, press.\nKeep your feet planted and shoulder blades back."},
+        {"pod": 2, "exercise_id": "ex_p1_incline_db", "exercise_name": "Incline Dumbbell Press",
+         "track": "sets", "sets": 4, "reps": "8-10",
+         "notes": "Full range of motion.\nLower under control to the stretch, then press."},
+        {"pod": 3, "exercise_id": "ex_p1_cs_row", "exercise_name": "Chest-Supported Dumbbell Row",
+         "track": "sets", "sets": 4, "reps": "8-10",
+         "notes": "2 second squeeze at the top.\nPull with your back, not your arms."},
+        {"pod": 4, "exercise_id": "ex_p1_db_shoulder_press", "exercise_name": "Standing Dumbbell Shoulder Press",
+         "track": "sets", "sets": 4, "reps": "8-10",
+         "notes": "Strict press, no leg drive.\nRibs down, press straight overhead."},
+        {"pod": 5, "exercise_id": "ex_p1_arms_superset", "exercise_name": "Bicep Curl + Tricep Extension (Superset)",
+         "track": "sets", "sets": 4, "reps": "10-12",
+         "machines": ["Standing Dumbbell Bicep Curl", "Dumbbell Tricep Overhead Extension"],
+         "notes": "10-12 reps on each, back to back.\nElbows still on both movements."},
+        {"pod": 6, "exercise_id": "ex_p1_core_upper", "exercise_name": "Core", "label": "Core station",
+         "track": "done", "finisher": True, "protocol": _P1_CORE_PROTOCOL,
+         "items": [{"name": "Weighted Sit-Ups", "detail": "30 sec on / 30 sec off × 3"},
+                   {"name": "Plate Hold", "detail": "30 sec on / 30 sec off × 3"}]},
+    ],
+}
+
+STRENGTH_P1_SESSIONS = (LOWER_P1_SESSION, UPPER_P1_SESSION)
 
 HYBRID_SESSIONS = (HYBRID_CORE_SESSION, HYBRID_POWER_SESSION, HYBRID_X_SESSION)
 

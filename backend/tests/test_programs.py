@@ -168,10 +168,13 @@ class TestProgramsTab:
         assert rows["sess_hybrid_power"]["pods"] == 4
         assert rows["sess_hybrid_x"]["pods"] == 10 and rows["sess_hybrid_x"]["pod_label"] == "stations"
 
-    def test_strength_shows_six_working_pods(self, api, member_auth):
+    def test_strength_counts_each_block_own_stations(self, api, member_auth):
+        """Program #3 runs six stations, Program #1 five - the card must not assume."""
         classes = requests.get(f"{api}/member/classes", headers=member_auth["headers"], timeout=TIMEOUT).json()["classes"]
         strength = next(c for c in classes if c["key"] == "strength")
-        assert all(s["pods"] == 6 for s in strength["sessions"])
+        rows = {s["session_id"]: s["pods"] for s in strength["sessions"]}
+        assert rows["sess_upper"] == 6 and rows["sess_lower"] == 6
+        assert rows["sess_upper_p1"] == 5 and rows["sess_lower_p1"] == 5
 
     @pytest.mark.parametrize("sid,fmt", [("sess_hybrid_core", "amrap"), ("sess_hybrid_power", "amrap"),
                                          ("sess_hybrid_x", "stations")])

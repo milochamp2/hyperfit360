@@ -8,7 +8,7 @@ from content import (
     YOUTH_PROGRAM_ID, YOUTH_SESSIONS, YOUTH_SCHEDULE,
     HYROX_STATIONS, CLASS_TYPES, CLASS_SESSION_DEFS, SESSION_LOGOS,
     TWELVE_WEEK_ID, TWELVE_WEEK_SCHEDULE, TWELVE_WEEK_SESSIONS, LOWER_BODY_SESSION, UPPER_BODY_SESSION,
-    HYBRID_SESSIONS,
+    HYBRID_SESSIONS, STRENGTH_P1_SESSIONS,
 )
 
 SEED_VERSION = 8
@@ -371,6 +371,16 @@ async def ensure_classes():
         for p in sess["pods"]:
             await db.exercises.update_one({"id": p["exercise_id"]}, {"$setOnInsert": {
                 "id": p["exercise_id"], "name": p["exercise_name"], "category": "hybrid",
+                "cues": p.get("notes", "See coaching notes."), "video": None, "alternatives": []}},
+                upsert=True)
+
+    # ---- Strength Lab · Program #1: the club's other block, alongside #3 ----
+    for sess in STRENGTH_P1_SESSIONS:
+        await db.sessions.replace_one({"id": sess["id"]}, dict(sess), upsert=True)
+        cat = "lower" if "lower" in sess["id"] else "upper"
+        for p in sess["pods"]:
+            await db.exercises.update_one({"id": p["exercise_id"]}, {"$setOnInsert": {
+                "id": p["exercise_id"], "name": p["exercise_name"], "category": cat,
                 "cues": p.get("notes", "See coaching notes."), "video": None, "alternatives": []}},
                 upsert=True)
 
