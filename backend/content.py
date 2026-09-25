@@ -336,7 +336,8 @@ HOME_WELCOME = {
 CLASS_TYPES = [
     {"key": "strength", "title": "Strength", "tag": "Upper & Lower", "logo": "strength", "accent": "#60A5FA",
      "icon": "barbell-outline", "blurb": "Upper & lower strength progression.",
-     "sessions": ["sess_upper", "sess_lower", "sess_upper_p1", "sess_lower_p1"]},
+     "sessions": ["sess_upper", "sess_lower", "sess_upper_p1", "sess_lower_p1",
+                  "sess_upper_p2", "sess_lower_p2"]},
     {"key": "hyrox", "title": "HYROX", "tag": "12-Week Simulation", "logo": "hyrox", "accent": "#A3E635",
      "icon": "stopwatch-outline", "blurb": "15-station HYROX race simulation.",
      "route": "/hyrox", "sessions": []},
@@ -651,6 +652,88 @@ UPPER_P1_SESSION = {
 }
 
 STRENGTH_P1_SESSIONS = (LOWER_P1_SESSION, UPPER_P1_SESSION)
+
+
+# ---------------------------------------------------------------------------
+# Strength Lab Program #2: the six-week block. Six strength pods at five
+# minutes, then the core pod - the boards number the core as pod 7, so the app
+# does too.
+# ---------------------------------------------------------------------------
+_P2_TIMING = ["6 strength pods", "5 min per pod", "30 sec changeover",
+              "Core pod · 5 min", "4 working sets per pod", "8 reps per set"]
+_P2_FOCUS = ["8 reps every set", "Control the lowering phase", "Add load as form holds"]
+_P2_CORE_PROTOCOL = "30 sec ON / 30 sec OFF × 3 rounds each exercise"
+_P2_BLOCK = {"label": "Program #2", "weeks": 6, "station_minutes": 5, "sets": 4}
+_P2_INSTRUCTIONS = ["Track your sets at each pod.",
+                    "Four working sets of eight, 30 seconds to change over."]
+
+LOWER_P2_SESSION = {
+    "id": "sess_lower_p2", "program_id": "prog_8wk", "day": "tuesday", "title": "Lower Body",
+    "focus": "Program #2 · Lower-Body Strength",
+    "block": _P2_BLOCK, "timing": _P2_TIMING, "focus_points": _P2_FOCUS,
+    "instructions": _P2_INSTRUCTIONS,
+    "pods": [
+        {"pod": 1, "exercise_id": "ex_p2_trap_bar_dl", "exercise_name": "Trap Bar Deadlifts",
+         "track": "sets", "sets": 4, "reps": "8",
+         "notes": "Run tall with a slight forward lean.\nLand softly under your hips and maintain a steady pace."},
+        {"pod": 2, "exercise_id": "ex_p2_hip_thrust", "exercise_name": "Barbell Hip Thrust",
+         "track": "sets", "sets": 4, "reps": "8",
+         "notes": "Drive through your heels.\nSqueeze your glutes for 2 seconds at the top."},
+        {"pod": 3, "exercise_id": "ex_p2_bulgarian", "exercise_name": "Bulgarian Split Squats",
+         "track": "sets", "sets": 4, "reps": "8 each leg",
+         "notes": "Stay tall through your torso.\nControl the lowering phase."},
+        {"pod": 4, "exercise_id": "ex_p2_goblet_squat", "exercise_name": "Heel-Elevated Goblet Squats",
+         "track": "sets", "sets": 4, "reps": "8",
+         "notes": "Keep your chest tall and the kettlebell close to your body.\n"
+                  "Drive your knees over your toes and push through your heels to stand."},
+        {"pod": 5, "exercise_id": "ex_p2_legpress_curl", "exercise_name": "Leg Press & Hamstring Curl",
+         "track": "sets", "sets": 4, "reps": "8", "machines": ["Leg Press", "Leg Extension"],
+         "notes": "8 leg press, 8 leg extensions.\nDrive through your heels on the leg press.\n"
+                  "Control every rep - avoid locking out."},
+        {"pod": 6, "exercise_id": "ex_p2_calf_raise", "exercise_name": "Standing Calf Raises",
+         "track": "sets", "sets": 4, "reps": "8",
+         "notes": "Pause for 2 seconds at the top.\nLower slowly to a full stretch."},
+        {"pod": 7, "exercise_id": "ex_p2_core_lower", "exercise_name": "Core", "label": "Core pod",
+         "track": "done", "finisher": True, "protocol": _P2_CORE_PROTOCOL,
+         "items": [{"name": "Bicycle Abs", "detail": "30 sec on / 30 sec off × 3"},
+                   {"name": "Russian Twists", "detail": "30 sec on / 30 sec off × 3"}]},
+    ],
+}
+
+UPPER_P2_SESSION = {
+    "id": "sess_upper_p2", "program_id": "prog_8wk", "day": "thursday", "title": "Upper Body",
+    "focus": "Program #2 · Upper-Body Strength",
+    "block": _P2_BLOCK, "timing": _P2_TIMING, "focus_points": _P2_FOCUS,
+    "instructions": _P2_INSTRUCTIONS,
+    "pods": [
+        {"pod": 1, "exercise_id": "ex_p2_bb_row", "exercise_name": "Bent Over Barbell Row",
+         "track": "sets", "sets": 4, "reps": "8",
+         "notes": "Pull elbows towards your hips.\nKeep your chest up and spine neutral."},
+        {"pod": 2, "exercise_id": "ex_p2_incline_bench", "exercise_name": "Incline Barbell Bench Press",
+         "track": "sets", "sets": 4, "reps": "8",
+         "notes": "Control the bar to the upper chest.\nDrive through your feet and press straight up."},
+        {"pod": 3, "exercise_id": "ex_p2_fly_pulldown", "exercise_name": "Chest Pec Fly + Lat Pulldown (Superset)",
+         "track": "sets", "sets": 4, "reps": "8", "machines": ["Chest Pec Fly", "Lat Pulldown"],
+         "notes": "8 pec fly reps, 8 lat pulldown reps.\nSqueeze the chest on every rep.\n"
+                  "Pull elbows down with control."},
+        {"pod": 4, "exercise_id": "ex_p2_arnold_press", "exercise_name": "Arnold Press",
+         "track": "sets", "sets": 4, "reps": "8",
+         "notes": "Rotate throughout the press.\nFinish with biceps beside your ears."},
+        {"pod": 5, "exercise_id": "ex_p2_raises_superset", "exercise_name": "Lateral Raise + Front Raise (Superset)",
+         "track": "sets", "sets": 4, "reps": "8", "machines": ["Lateral Raise", "Front Raise"],
+         "notes": "8 lateral raises, 8 front raises.\nLift to shoulder height.\nControl every rep."},
+        {"pod": 6, "exercise_id": "ex_p2_bb_curl", "exercise_name": "Barbell Bicep Curl",
+         "track": "sets", "sets": 4, "reps": "8",
+         "notes": "Keep elbows tucked by your sides.\nControl the lowering phase."},
+        {"pod": 7, "exercise_id": "ex_p2_core_upper", "exercise_name": "Core Finisher", "label": "Core pod",
+         "track": "done", "finisher": True, "protocol": _P2_CORE_PROTOCOL,
+         "items": [{"name": "Plate Pass Crunches", "detail": "30 sec"},
+                   {"name": "Plate Twists", "detail": "30 sec"}],
+         "notes": "Brace your core.\nRotate through the torso."},
+    ],
+}
+
+STRENGTH_P2_SESSIONS = (LOWER_P2_SESSION, UPPER_P2_SESSION)
 
 HYBRID_SESSIONS = (HYBRID_CORE_SESSION, HYBRID_POWER_SESSION, HYBRID_X_SESSION)
 
