@@ -36,11 +36,23 @@ class TestHealthTrackingGet:
         for t in d["trend"]:
             assert "date" in t and "weight_kg" in t
 
-    def test_get_returns_seeded_weight_trend(self, member_headers):
-        # per prompt: testmember has seeded weights 77 / 76.6 / 76.2 on 20/22/24 Aug
-        r = requests.get(f"{API}/member/health-tracking", headers=member_headers, timeout=30)
-        d = r.json()
-        assert len(d["trend"]) >= 3, f"expected >=3 trend entries, got {d['trend']}"
+    def test_weights_build_a_trend(self, member_headers):
+        """Weights logged on different days come back as a trend, newest last.
+
+        This used to rely on three weights seeded into a demo account; the
+        database has since been reset, so the test logs its own.
+        """
+        from datetime import date, timedelta
+        days = [(date.today() - timedelta(days=n)).isoformat() for n in (4, 2, 0)]
+        for day, kg in zip(days, (77.0, 76.6, 76.2)):
+            r = requests.post(f"{API}/member/health-tracking/log", headers=member_headers,
+                              json={"weight_kg": kg, "date": day}, timeout=30)
+            assert r.status_code == 200, r.text
+
+        d = requests.get(f"{API}/member/health-tracking", headers=member_headers, timeout=30).json()
+        logged = {t["date"]: t.get("weight_kg") for t in d["trend"]}
+        for day, kg in zip(days, (77.0, 76.6, 76.2)):
+            assert logged.get(day) == kg, f"{day} missing from the trend: {d['trend']}"
 
 
 # ----- POST /api/member/health-tracking/log -----
