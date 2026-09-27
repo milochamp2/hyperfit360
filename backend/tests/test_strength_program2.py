@@ -80,13 +80,14 @@ class TestTheBoards:
 
 
 class TestTheApp:
-    def test_all_three_blocks_are_offered(self, api, member_auth):
+    def test_the_block_can_be_put_on_the_wall_in_one_line(self, api, member_auth):
+        """Only the active block is listed, so the swap has to be this small."""
+        assert content.STRENGTH_BLOCKS["p2"] == ["sess_upper_p2", "sess_lower_p2"]
         classes = requests.get(f"{api}/member/classes", headers=member_auth["headers"],
                                timeout=TIMEOUT).json()["classes"]
         strength = next(c for c in classes if c["key"] == "strength")
-        focuses = {s["focus"] for s in strength["sessions"]}
-        assert {"Program #2 · Upper-Body Strength", "Program #2 · Lower-Body Strength",
-                "Program #1 · Upper-Body Strength", "Program #3 · Upper-Body Strength"} <= focuses
+        listed = [s["session_id"] for s in strength["sessions"]]
+        assert listed == content.STRENGTH_BLOCKS[content.ACTIVE_STRENGTH_BLOCK]
 
     @pytest.mark.parametrize("sid", ["sess_lower_p2", "sess_upper_p2"])
     def test_the_session_opens_with_four_set_rows(self, api, member_auth, sid):

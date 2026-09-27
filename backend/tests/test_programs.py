@@ -188,24 +188,27 @@ class TestProgramsTab:
         assert rows["sess_hybrid_power"]["pods"] == 4
         assert rows["sess_hybrid_x"]["pods"] == 10 and rows["sess_hybrid_x"]["pod_label"] == "stations"
 
-    def test_every_strength_row_says_which_program_it_is(self, api, member_auth):
-        """Six rows all titled "Upper Body" or "Lower Body" cannot be told apart."""
+    def test_only_the_block_on_the_wall_is_offered(self, api, member_auth):
+        """One sheet at a time. Listing every block the app knows about is not
+        what anyone is training, and the rows are indistinguishable besides."""
         classes = requests.get(f"{api}/member/classes", headers=member_auth["headers"], timeout=TIMEOUT).json()["classes"]
         strength = next(c for c in classes if c["key"] == "strength")
-        labels = [(s["block_label"], s["title"]) for s in strength["sessions"]]
-        assert all(l for l, _ in labels), labels
-        assert labels == [("Program #1", "Upper Body"), ("Program #1", "Lower Body"),
-                          ("Program #2", "Upper Body"), ("Program #2", "Lower Body"),
-                          ("Program #3", "Upper Body"), ("Program #3", "Lower Body")]
+        ids = [s["session_id"] for s in strength["sessions"]]
+        assert ids == content.STRENGTH_BLOCKS[content.ACTIVE_STRENGTH_BLOCK]
+        assert len(ids) == 2, ids
 
-    def test_strength_counts_each_block_own_stations(self, api, member_auth):
-        """#3 and #2 run six stations, #1 five - the card must not assume."""
+    def test_the_row_still_names_its_program(self, api, member_auth):
+        """A member should know which sheet they are opening."""
         classes = requests.get(f"{api}/member/classes", headers=member_auth["headers"], timeout=TIMEOUT).json()["classes"]
         strength = next(c for c in classes if c["key"] == "strength")
-        rows = {s["session_id"]: s["pods"] for s in strength["sessions"]}
-        assert rows["sess_upper"] == 6 and rows["sess_lower"] == 6
-        assert rows["sess_upper_p1"] == 5 and rows["sess_lower_p1"] == 5
-        assert rows["sess_upper_p2"] == 6 and rows["sess_lower_p2"] == 6
+        labels = [(s["block_label"], s["title"], s["pods"]) for s in strength["sessions"]]
+        assert labels == [("Program #3", "Upper Body", 6), ("Program #3", "Lower Body", 6)]
+
+    def test_the_blocks_off_the_wall_keep_their_sheets(self):
+        """Swapping the wall must be one line, with the other sheets intact."""
+        assert set(content.STRENGTH_BLOCKS) == {"p1", "p2", "p3"}
+        assert content.STRENGTH_BLOCKS["p1"] == ["sess_upper_p1", "sess_lower_p1"]
+        assert content.STRENGTH_BLOCKS["p2"] == ["sess_upper_p2", "sess_lower_p2"]
 
     @pytest.mark.parametrize("sid,fmt", [("sess_hybrid_core", "amrap"), ("sess_hybrid_power", "amrap"),
                                          ("sess_hybrid_x", "stations")])

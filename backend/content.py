@@ -340,16 +340,26 @@ HOME_WELCOME = {
 }
 
 
+
+# ---- Which strength block is on the wall --------------------------------
+# Members see one Upper/Lower sheet at a time. To put the next program up,
+# change ACTIVE_STRENGTH_BLOCK - nothing else moves, and the sheets below stay
+# where they are for when a block comes back round.
+STRENGTH_BLOCKS = {
+    "p1": ["sess_upper_p1", "sess_lower_p1"],
+    "p2": ["sess_upper_p2", "sess_lower_p2"],
+    "p3": ["sess_upper", "sess_lower"],
+}
+ACTIVE_STRENGTH_BLOCK = "p3"
+
+
 # ---- Class types (pod/station tracked classes) --------------------------
 # Each class is tracked like Strength: pods with 3 working sets x 10 reps by default.
 # A pod can have 2 machines -> the member logs a separate set-group per machine.
 CLASS_TYPES = [
     {"key": "strength", "title": "Strength", "tag": "Upper & Lower", "logo": "strength", "accent": "#60A5FA",
      "icon": "barbell-outline", "blurb": "Upper & lower strength progression.",
-     # In board order. Six rows that all read "Upper Body" are impossible to
-     # tell apart, so each row carries its program number.
-     "sessions": ["sess_upper_p1", "sess_lower_p1", "sess_upper_p2", "sess_lower_p2",
-                  "sess_upper", "sess_lower"]},
+     "sessions": STRENGTH_BLOCKS[ACTIVE_STRENGTH_BLOCK]},
     {"key": "hyrox", "title": "HYROX", "tag": "12-Week Simulation", "logo": "hyrox", "accent": "#A3E635",
      "icon": "stopwatch-outline", "blurb": "7 stations, 8 runs. The full race simulation.",
      "route": "/hyrox", "sessions": []},

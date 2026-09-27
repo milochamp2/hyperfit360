@@ -68,21 +68,15 @@ class TestTheBoards:
 
 
 class TestTheApp:
-    def test_both_blocks_are_offered(self, api, member_auth):
-        classes = requests.get(f"{api}/member/classes", headers=member_auth["headers"],
-                               timeout=TIMEOUT).json()["classes"]
-        strength = next(c for c in classes if c["key"] == "strength")
-        focuses = {s["focus"] for s in strength["sessions"]}
-        assert {"Program #1 · Upper-Body Strength", "Program #1 · Lower-Body Strength",
-                "Program #3 · Upper-Body Strength", "Program #3 · Lower-Body Strength"} <= focuses
-
-    def test_the_stations_count_as_five(self, api, member_auth):
-        """The core station is not a pod anyone logs sets against."""
-        classes = requests.get(f"{api}/member/classes", headers=member_auth["headers"],
-                               timeout=TIMEOUT).json()["classes"]
-        strength = next(c for c in classes if c["key"] == "strength")
-        for s in strength["sessions"]:
-            assert s["pods"] == (5 if "Program #1" in s["focus"] else 6), s
+    def test_the_sheet_is_ready_when_this_block_goes_up(self, api, member_auth):
+        """Program #1 is off the wall, but its sheet still has to open: a member
+        finishing the block, or the club putting it back up, must not 404."""
+        for sid in ("sess_upper_p1", "sess_lower_p1"):
+            r = requests.get(f"{api}/member/session/{sid}?week=1",
+                             headers=member_auth["headers"], timeout=TIMEOUT)
+            assert r.status_code == 200, r.text
+            working = [p for p in r.json()["session"]["pods"] if not p.get("finisher")]
+            assert len(working) == 5, "the core station is not a pod anyone logs sets against"
 
     @pytest.mark.parametrize("sid", ["sess_lower_p1", "sess_upper_p1"])
     def test_the_session_opens_with_four_set_rows(self, api, member_auth, sid):
