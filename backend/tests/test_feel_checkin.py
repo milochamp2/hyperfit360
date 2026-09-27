@@ -41,6 +41,9 @@ class TestTheContent:
 
 
 class TestTheSessionScreen:
+    """Hybrid X is off the card, but its session is still the thing a check-in
+    is logged against - and Boxing's screen shares the same wording."""
+
     def test_hybrid_x_offers_the_check_in_wording(self, api, member_auth):
         d = requests.get(f"{api}/member/session/sess_hybrid_x?week=1",
                          headers=member_auth["headers"], timeout=TIMEOUT).json()

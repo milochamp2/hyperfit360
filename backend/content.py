@@ -284,8 +284,8 @@ GYM_INFO = {
     "whatsapp_display": "0409 732 117",
     "hours": [
         {"label": "Gym · ground floor", "value": "Open 24/7", "always": True},
-        {"label": "Boxing · The Hyper Chamber", "value": "5:00am – 9:00pm"},
-        {"label": "Recovery Hub", "value": "5:00am – 9:00pm"},
+        {"label": "Boxing · The Hyper Chamber", "value": "5:00am – 10:00pm"},
+        {"label": "Recovery Hub", "value": "5:00am – 10:00pm"},
     ],
 }
 
@@ -363,12 +363,14 @@ CLASS_TYPES = [
     {"key": "hyrox", "title": "HYROX", "tag": "12-Week Simulation", "logo": "hyrox", "accent": "#A3E635",
      "icon": "stopwatch-outline", "blurb": "7 stations, 8 runs. The full race simulation.",
      "route": "/hyrox", "sessions": []},
-    {"key": "hybrid", "title": "Hybrid", "tag": "Core · Power · X", "logo": "hybrid", "accent": "#22E4E4",
-     "icon": "flash-outline", "blurb": "AMRAP pods and a 10-station circuit.",
+    {"key": "hybrid", "title": "Hybrid", "tag": "Core · Power", "logo": "hybrid", "accent": "#22E4E4",
+     "icon": "flash-outline", "blurb": "41-minute AMRAP classes.",
      "about": "Hybrid Core and Hybrid Power are 41-minute AMRAP classes: four pods of 8 minutes, "
-              "with active recovery on the treadmill, ski, row and bike. Hybrid X is a 10-station "
-              "circuit run over three rounds.",
-     "sessions": ["sess_hybrid_core", "sess_hybrid_power", "sess_hybrid_x"]},
+              "with active recovery on the treadmill, ski, row and bike.",
+     # Hybrid X is not listed: its circuit changes week to week, so a fixed
+     # sheet on a member's phone was wrong more often than it was right. The
+     # session below stays defined for whenever the club wants it back.
+     "sessions": ["sess_hybrid_core", "sess_hybrid_power"]},
     {"key": "boxing", "title": "Boxing", "tag": "The Hyper Chamber", "logo": "boxing", "accent": "#F472B6",
      "icon": "hand-left-outline", "blurb": "Coach-led rounds in The Hyper Chamber.",
      "about": "Coach-led boxing in The Hyper Chamber. There is no sheet to fill in - log how the "
@@ -482,10 +484,10 @@ UPPER_BODY_SESSION = {
 
 
 # ---- Hybrid -----------------------------------------------------------------
-# Three classes under one Hybrid card. Core and Power are 41-minute AMRAP classes
-# (4 pods x 8 min, 6 people per pod); members log rounds per pod on their phone
-# while the leaderboard stays on the gym whiteboard. Hybrid X is a timed
-# 10-station circuit; members tick stations off.
+# Core and Power are 41-minute AMRAP classes (4 pods x 8 min, 6 people per pod);
+# members log rounds per pod on their phone while the leaderboard stays on the
+# gym whiteboard. Hybrid X, the timed 10-station circuit, is kept below but is
+# not on the card - see the comment on CLASS_TYPES.
 _AMRAP_TIMING = ["3-min warm-up", "3-min demonstration", "8 min per pod", "1-min changeover"]
 _AMRAP_INSTRUCTIONS = [
     "Complete as many rounds as possible.",

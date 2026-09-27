@@ -105,9 +105,13 @@ class TestHybrid:
         assert [(r["work_sec"], r["changeover_sec"]) for r in x["round_timing"]] == [(60, 30), (30, 20)]
         assert x["rest_between_rounds_sec"] == 90
 
-    def test_one_hybrid_card_holds_all_three_classes(self):
+    def test_the_card_holds_core_and_power_only(self):
+        """Hybrid X's circuit changes week to week, so it is not offered as a
+        fixed sheet. Its session stays defined for when the club wants it back."""
         hybrid = next(c for c in content.CLASS_TYPES if c["key"] == "hybrid")
-        assert hybrid["sessions"] == [s["id"] for s in content.HYBRID_SESSIONS]
+        assert hybrid["sessions"] == ["sess_hybrid_core", "sess_hybrid_power"]
+        assert "X" not in hybrid["tag"]
+        assert content.HYBRID_X_SESSION["id"] == "sess_hybrid_x", "the sheet is kept"
 
 
 class TestHyroxSimulation:
@@ -179,14 +183,14 @@ def _log_rounds(api, qa, week, rounds):
 
 
 class TestProgramsTab:
-    def test_hybrid_card_lists_its_three_classes(self, api, member_auth):
+    def test_hybrid_card_lists_core_and_power(self, api, member_auth):
         classes = requests.get(f"{api}/member/classes", headers=member_auth["headers"], timeout=TIMEOUT).json()["classes"]
         hybrid = next((c for c in classes if c["key"] == "hybrid"), None)
         assert hybrid, "the Hybrid card must be on the Programs tab"
         rows = {s["session_id"]: s for s in hybrid["sessions"]}
+        assert set(rows) == {"sess_hybrid_core", "sess_hybrid_power"}
         assert rows["sess_hybrid_core"]["pods"] == 4
         assert rows["sess_hybrid_power"]["pods"] == 4
-        assert rows["sess_hybrid_x"]["pods"] == 10 and rows["sess_hybrid_x"]["pod_label"] == "stations"
 
     def test_only_the_block_on_the_wall_is_offered(self, api, member_auth):
         """One sheet at a time. Listing every block the app knows about is not
@@ -210,8 +214,7 @@ class TestProgramsTab:
         assert content.STRENGTH_BLOCKS["p1"] == ["sess_upper_p1", "sess_lower_p1"]
         assert content.STRENGTH_BLOCKS["p2"] == ["sess_upper_p2", "sess_lower_p2"]
 
-    @pytest.mark.parametrize("sid,fmt", [("sess_hybrid_core", "amrap"), ("sess_hybrid_power", "amrap"),
-                                         ("sess_hybrid_x", "stations")])
+    @pytest.mark.parametrize("sid,fmt", [("sess_hybrid_core", "amrap"), ("sess_hybrid_power", "amrap")])
     def test_session_screens_get_their_format(self, api, member_auth, sid, fmt):
         r = requests.get(f"{api}/member/session/{sid}?week=1", headers=member_auth["headers"], timeout=TIMEOUT)
         assert r.status_code == 200, r.text

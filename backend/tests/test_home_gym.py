@@ -41,6 +41,19 @@ class TestGymInfo:
         assert "consult" not in _gym(api, member_auth)["gym"]
 
 
+class TestOpeningHours:
+    """A member checks these before driving over, so they have to be right."""
+
+    def test_boxing_and_recovery_run_to_ten(self, api, member_auth):
+        hours = {h["label"]: h["value"] for h in _gym(api, member_auth)["gym"]["hours"]}
+        assert hours["Boxing \u00b7 The Hyper Chamber"] == "5:00am \u2013 10:00pm"
+        assert hours["Recovery Hub"] == "5:00am \u2013 10:00pm"
+
+    def test_the_gym_floor_is_still_always_open(self, api, member_auth):
+        floor = next(h for h in _gym(api, member_auth)["gym"]["hours"] if h.get("always"))
+        assert floor["value"] == "Open 24/7"
+
+
 class TestHomeWelcome:
     """Home opens with prose: who the gym is, then the programs it runs."""
 
