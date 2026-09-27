@@ -295,11 +295,15 @@ GYM_INFO = {
 # described under `facilities` instead of sitting in the program list.
 HOME_WELCOME = {
     "heading": "Welcome to HYPERFIT360",
-    "intro": "We're Mitcham's all-in-one functional training hub — a gym built around coaching rather "
-             "than just equipment. Ground-floor access twenty-four hours a day, a dedicated sprint track, "
-             "a full strength floor, a HYROX rig, a boxing chamber and a private recovery hub, all under "
-             "one roof. Whatever you're training for, there's a program behind it and a coach who knows "
-             "your name.",
+    "tagline": "Your training. Your progress. Your community.",
+    # Paragraphs, split on the blank line by whatever renders this.
+    "intro": "Your connection to everything Hyperfit Mitcham — inside and outside the gym.\n\n"
+             "Track your workouts and follow your progress across Hybrid, strength, HYROX and boxing. "
+             "Connect with our nutrition partners, make recovery part of your routine and stay up to "
+             "date with community news, events and challenges.\n\n"
+             "Whether you're getting started or chasing your next personal best, you've got coaches who "
+             "know your name and a community backing you.",
+    "sign_off": "Train with purpose. Build consistency. See your progress.",
     "programs_lead": "The programs we run",
     "programs": [
         {"key": "strength", "title": "Strength", "icon": "barbell", "accent": "#60A5FA",
@@ -314,10 +318,15 @@ HOME_WELCOME = {
                  "A 12-week progression with a target time on every week. Best if you're racing, or you "
                  "want the engine of someone who does."},
         {"key": "twelve", "title": "Youth Program", "icon": "ribbon", "accent": "#A78BFA",
-         "desc": "A fully coached journey of six sessions a week across strength, running and endurance, "
-                 "with check-ins from your coach the whole way through. Finishes with a Week 1 to Week 12 "
-                 "report showing exactly what changed. Best if you want structure and someone holding you "
-                 "to it."},
+         "tagline": "Build strength. Grow confidence. See your progress.",
+         "desc": "A fully coached, 12-week journey with five training sessions and one recovery session "
+                 "each week. Develop your strength, running and endurance through a plan tailored to your "
+                 "goals, with regular coach check-ins to keep you supported and accountable.\n\n"
+                 "Explore mentoring opportunities in football, HYROX, netball and running, helping you "
+                 "build confidence and learn from experience in your chosen sport.\n\n"
+                 "Compare your Week 1 and Week 12 results with a progress report showing how far you've "
+                 "come and what to work towards next.\n\n"
+                 "For young athletes ready to build better habits and take their training seriously."},
         {"key": "pt", "title": "Personal Training", "icon": "person", "accent": "#34D399",
          "desc": "One-on-one coaching with a program built around you and nobody else — strength, fat "
                  "loss, rehab or sport-specific performance. Your coach adjusts the plan as you progress "

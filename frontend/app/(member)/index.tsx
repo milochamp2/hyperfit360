@@ -221,9 +221,21 @@ export default function Home() {
             {w ? (
               <>
                 <AppText variant="h3" style={{ fontSize: 18 }}>{w.heading}</AppText>
-                <AppText variant="body" style={{ marginTop: 6, color: colors.muted, lineHeight: 21, textAlign: "justify" }}>
-                  {w.intro}
-                </AppText>
+                {w.tagline ? (
+                  <AppText variant="small" style={{ marginTop: 4, color: colors.brand, fontFamily: font.displaySemi }}>
+                    {w.tagline}
+                  </AppText>
+                ) : null}
+                {String(w.intro).split("\n\n").map((para: string, i: number) => (
+                  <AppText key={i} variant="body" style={{ marginTop: i === 0 ? 8 : 10, color: colors.muted, lineHeight: 21, textAlign: "justify" }}>
+                    {para}
+                  </AppText>
+                ))}
+                {w.sign_off ? (
+                  <AppText variant="small" style={{ marginTop: space.md, color: colors.brand, fontFamily: font.displaySemi }}>
+                    {w.sign_off}
+                  </AppText>
+                ) : null}
               </>
             ) : (
               <AppText variant="body" style={{ marginTop: space.sm, color: colors.muted, lineHeight: 21 }}>{g.positioning}</AppText>
@@ -253,9 +265,18 @@ export default function Home() {
                     <Feather name={open ? "chevron-up" : "chevron-down"} size={18} color={colors.faint} />
                   </View>
                   {open ? (
-                    <AppText variant="body" style={{ marginTop: space.sm, color: colors.muted, lineHeight: 20, textAlign: "justify" }}>
-                      {pr.desc}
-                    </AppText>
+                    <>
+                      {pr.tagline ? (
+                        <AppText variant="small" style={{ marginTop: space.sm, color: pr.accent, fontFamily: font.displaySemi }}>
+                          {pr.tagline}
+                        </AppText>
+                      ) : null}
+                      {String(pr.desc).split("\n\n").map((para: string, i: number) => (
+                        <AppText key={i} variant="body" style={{ marginTop: i === 0 && !pr.tagline ? space.sm : 8, color: colors.muted, lineHeight: 20, textAlign: "justify" }}>
+                          {para}
+                        </AppText>
+                      ))}
+                    </>
                   ) : null}
                 </Glass>
               );

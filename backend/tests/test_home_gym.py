@@ -51,6 +51,16 @@ class TestHomeWelcome:
         assert w["programs_lead"] and w["facilities_lead"]
         assert len(w["facilities"]) >= 100
 
+    def test_the_copy_keeps_its_paragraphs(self, api, member_auth):
+        """The club wrote it in paragraphs; one run-on block is not that copy."""
+        w = _gym(api, member_auth)["welcome"]
+        assert w["tagline"] and w["sign_off"]
+        assert len(w["intro"].split("\n\n")) >= 3
+        youth = next(p for p in w["programs"] if p["key"] == "twelve")
+        assert youth["tagline"] == "Build strength. Grow confidence. See your progress."
+        assert len(youth["desc"].split("\n\n")) >= 4
+        assert "mentoring" in youth["desc"]
+
     def test_four_programs(self, api, member_auth):
         w = _gym(api, member_auth)["welcome"]
         assert [p["key"] for p in w["programs"]] == ["strength", "hyrox", "twelve", "pt"]
