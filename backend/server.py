@@ -1509,6 +1509,52 @@ async def admin_users(u: dict = Depends(require_roles("admin"))):
     return [public_user(x) for x in users]
 
 
+@api.get("/admin/integrations")
+async def admin_integrations(u: dict = Depends(require_roles("admin"))):
+    """Which integrations are switched on, and what is missing from each.
+
+    Booleans and variable names only - never a value. Reading this back is how
+    the owner checks a key landed without having to delete a real account to
+    find out.
+    """
+    def missing(*names):
+        return [n for n in names if not (os.environ.get(n) or "").strip()]
+
+    apple_rev = missing("APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY")
+    whatsapp_send = missing("WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_ACCESS_TOKEN")
+    whatsapp_hook = missing("WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN")
+    photos = missing("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET")
+    google = missing("GOOGLE_CLIENT_IDS")
+    email = missing("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD")
+
+    items = [
+        {"key": "apple_signin", "name": "Sign in with Apple",
+         "ready": True, "missing": [],
+         "note": f"Verifying tokens for {apple_auth.CLIENT_ID}."},
+        {"key": "apple_revocation", "name": "Apple token revocation",
+         "ready": apple_auth.revocation_configured(), "missing": apple_rev,
+         "note": "Apple requires a deleted account's sign-in to be revoked "
+                 "(App Store guideline 5.1.1(v))."},
+        {"key": "google_signin", "name": "Google Sign-In",
+         "ready": not google, "missing": google,
+         "note": "Members can still sign up with an email and password without it."},
+        {"key": "email", "name": "Email (password resets, reports)",
+         "ready": not email, "missing": email,
+         "note": "Without it a forgotten password cannot be reset by the member."},
+        {"key": "coach_chat", "name": "Coach chat to WhatsApp",
+         "ready": not whatsapp_send and not whatsapp_hook,
+         "missing": whatsapp_send + whatsapp_hook,
+         "note": "Messages queue and deliver once this is on. Sending without "
+                 "the webhook means replies never come back."},
+        {"key": "photos", "name": "Photo uploads",
+         "ready": not photos, "missing": photos,
+         "note": "Profile pictures and event images are disabled without it."},
+    ]
+    return {"integrations": items,
+            "ready_count": sum(1 for i in items if i["ready"]),
+            "total": len(items)}
+
+
 @api.get("/admin/audit")
 async def admin_audit(u: dict = Depends(require_roles("admin"))):
     return await db.audit_events.find({}, NO_ID).sort("timestamp", -1).to_list(200)
