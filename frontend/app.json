@@ -27,6 +27,8 @@
       "package": "au.com.hyperfit.app",
       "permissions": [
         "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.CAMERA",
         "android.permission.READ_MEDIA_IMAGES"
       ]
     },
@@ -72,6 +74,12 @@
       },
       "router": {}
     },
-    "owner": "milochamp2"
+    "owner": "milochamp2",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/c6dcb300-8f2d-4851-b7d2-507ce182ad1d"
+    }
   }
 }
