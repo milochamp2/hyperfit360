@@ -68,8 +68,10 @@
     },
     "extra": {
       "eas": {
-        "projectId": "5206557f-1807-4a33-9a73-6490761c7142"
-      }
-    }
+        "projectId": "c6dcb300-8f2d-4851-b7d2-507ce182ad1d"
+      },
+      "router": {}
+    },
+    "owner": "milochamp2"
   }
 }
