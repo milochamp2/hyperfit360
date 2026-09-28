@@ -15,7 +15,7 @@
       "distribution": "internal",
       "channel": "preview",
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://hyperfit360-api.onrender.com",
+        "EXPO_PUBLIC_BACKEND_URL": "https://api.hyperfit.com.au",
         "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "",
         "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": ""
       },
@@ -30,7 +30,7 @@
       "channel": "production",
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://hyperfit360-api.onrender.com",
+        "EXPO_PUBLIC_BACKEND_URL": "https://api.hyperfit.com.au",
         "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "",
         "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": ""
       },
@@ -43,8 +43,8 @@
     "production": {
       "ios": {
         "appleId": "REPLACE_WITH_APPLE_ID_EMAIL",
-        "ascAppId": "REPLACE_WITH_APP_STORE_CONNECT_APP_ID",
-        "appleTeamId": "REPLACE_WITH_APPLE_TEAM_ID"
+        "ascAppId": "6817087702",
+        "appleTeamId": "2K59N7N8Z4"
       },
       "android": {
         "serviceAccountKeyPath": "./play-service-account.json",
