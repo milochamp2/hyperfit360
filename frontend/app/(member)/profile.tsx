@@ -20,10 +20,25 @@ const LEGAL_DOCS = [
   { slug: "health", title: "Health & Safety Disclaimer" },
 ];
 
+/**
+ * One expandable section of the profile.
+ *
+ * Only the header toggles it. When the whole card was pressable, a tap on
+ * anything inside an open section bubbled up to the toggle and closed it -
+ * which unmounted the text inputs mid-tap, so height, weight, the password
+ * fields and the delete confirmation could not be typed into at all.
+ */
 function Row({ icon, title, subtitle, open, onPress, testID, children }: any) {
   return (
-    <Card testID={testID} onPress={onPress} style={{ padding: 0 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 14, padding: space.lg }}>
+    <Card testID={testID} style={{ padding: 0 }}>
+      <Pressable
+        testID={`${testID}-toggle`}
+        onPress={onPress}
+        style={({ pressed }: any) => [
+          { flexDirection: "row", alignItems: "center", gap: 14, padding: space.lg },
+          pressed ? { opacity: 0.85 } : null,
+        ]}
+      >
         <View style={{ width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.panel2, alignItems: "center", justifyContent: "center" }}>
           <Ionicons name={icon} size={20} color={colors.brand} />
         </View>
@@ -32,7 +47,7 @@ function Row({ icon, title, subtitle, open, onPress, testID, children }: any) {
           <AppText variant="small">{subtitle}</AppText>
         </View>
         <Feather name={open ? "chevron-up" : "chevron-down"} size={18} color={colors.faint} />
-      </View>
+      </Pressable>
       {open ? (
         <View style={{ paddingHorizontal: space.lg, paddingBottom: space.lg, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.md, gap: 6 }}>
           {children}

@@ -334,9 +334,9 @@ HOME_WELCOME = {
                  "deadline, or a goal that's yours alone."},
     ],
     "facilities_lead": "Also included",
-    "facilities": "Your membership also covers 24/7 open gym access on the ground floor, coach-led boxing "
-                  "classes in The Hyper Chamber, and the Recovery Hub — hot and cold baths plus an "
-                  "infrared sauna in a private room for up to four people.",
+    "facilities": "Your membership also covers 24/7 open gym access on the ground floor, coach-led and "
+                  "automated boxing classes in The Hyper Chamber, and the Recovery Hub — hot and cold "
+                  "baths plus an infrared sauna in a private room for up to four people.",
 }
 
 
@@ -372,9 +372,10 @@ CLASS_TYPES = [
      # session below stays defined for whenever the club wants it back.
      "sessions": ["sess_hybrid_core", "sess_hybrid_power"]},
     {"key": "boxing", "title": "Boxing", "tag": "The Hyper Chamber", "logo": "boxing", "accent": "#F472B6",
-     "icon": "hand-left-outline", "blurb": "Coach-led rounds in The Hyper Chamber.",
-     "about": "Coach-led boxing in The Hyper Chamber. There is no sheet to fill in - log how the "
-              "class felt, how hard you worked and anything you want your coach to know.",
+     "icon": "hand-left-outline", "blurb": "Coach-led and automated rounds in The Hyper Chamber.",
+     "about": "Boxing in The Hyper Chamber, coach-led or automated on the screens. There is no sheet "
+              "to fill in - log how the class felt, how hard you worked and anything you want your "
+              "coach to know.",
      "route": "/(member)/boxing", "sessions": []},
 ]
 

@@ -53,14 +53,18 @@ export default function NutritionPlans() {
                 const pOpen = openPlan === p.key;
                 return (
                   <View key={p.key} style={{ marginLeft: space.md, marginTop: space.sm }}>
-                    <Card testID={`plan-${p.key}`} onPress={() => togglePlan(p.key)} style={pOpen ? { borderColor: colors.brand } : undefined}>
-                      <View style={{ flexDirection: "row", alignItems: "center" }}>
+                    <Card testID={`plan-${p.key}`} style={pOpen ? { borderColor: colors.brand } : undefined}>
+                      {/* Only the header toggles. With the whole card pressable,
+                          a tap on the calorie field below closed the card and
+                          unmounted the field, so it could not be typed into. */}
+                      <Pressable testID={`plan-toggle-${p.key}`} onPress={() => togglePlan(p.key)}
+                        style={{ flexDirection: "row", alignItems: "center" }}>
                         <View style={{ flex: 1 }}>
                           <AppText variant="h3" style={{ fontSize: 15 }}>{p.name}</AppText>
                           <AppText variant="small" style={{ marginTop: 2 }}>{p.points.join(" · ")}</AppText>
                         </View>
                         <Feather name={pOpen ? "chevron-up" : "chevron-down"} size={18} color={colors.faint} />
-                      </View>
+                      </Pressable>
                       {pOpen ? (
                         <View style={{ marginTop: space.md, paddingTop: space.md, borderTopWidth: 1, borderTopColor: colors.border }}>
                           <AppText variant="label" style={{ marginBottom: 8 }}>Choose your daily calories</AppText>

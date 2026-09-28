@@ -86,7 +86,7 @@ export default function Boxing() {
             <Ionicons name="hand-left-outline" size={30} color="#F472B6" />
           </View>
           <AppText variant="body" style={{ textAlign: "center", marginTop: space.md }}>
-            Coach-led rounds on the bag and the pads. Nothing to count — just tell your coach how it went.
+            Coach-led or automated rounds on the bag and the pads. Nothing to count — just tell your coach how it went.
           </AppText>
         </Card>
 
