@@ -8,6 +8,7 @@ import { AppText, Header, Card, Button, Avatar } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 import { pickAndUpload } from "@/src/upload";
 import { DeleteAccountForm } from "@/src/DeleteAccount";
+import { ChangePasswordForm } from "@/src/ChangePassword";
 
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -202,6 +203,12 @@ export default function Profile() {
           <Line label="Injuries" value={p.injuries} />
           <Line label="Restrictions" value={p.restrictions} />
           <Line label="Training history" value={p.training_history} />
+        </Row>
+
+        <Row icon="lock-closed-outline" title="Password"
+          subtitle={user?.has_password === false ? "Set a password for email login" : "Change your password"}
+          open={open === "password"} onPress={() => expand("password")} testID="profile-password">
+          <ChangePasswordForm />
         </Row>
 
         <Row icon="shield-checkmark-outline" title="Privacy & Consent" subtitle="Data access & sharing" open={open === "privacy"} onPress={() => expand("privacy")} testID="profile-privacy">

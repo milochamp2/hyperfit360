@@ -463,6 +463,41 @@ async def reset_password(body: ResetPasswordIn):
     return {"ok": True, "message": "Password updated. You can now log in."}
 
 
+class ChangePasswordIn(BaseModel):
+    # Absent on an account that signed up with Apple or Google and has none.
+    current_password: str | None = None
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+@api.post("/auth/change-password")
+async def change_password(body: ChangePasswordIn, u: dict = Depends(current_user)):
+    """Change your own password while signed in.
+
+    Deliberately not restricted by role: the owner has the same problem as
+    everyone else, and the seeded default is in the repository.
+    """
+    me = await db.users.find_one({"id": u["id"]})
+    if not me:
+        raise HTTPException(404, "Account not found.")
+
+    existing = me.get("hashed_password")
+    if existing:
+        if not body.current_password:
+            raise HTTPException(400, "Enter your current password.")
+        if not verify_password(body.current_password, existing):
+            raise HTTPException(400, "That is not your current password.")
+        if verify_password(body.new_password, existing):
+            raise HTTPException(400, "Choose a password you have not used here before.")
+
+    await db.users.update_one({"id": u["id"]},
+                              {"$set": {"hashed_password": hash_password(body.new_password)}})
+    # A password nobody asked to change is worth noticing in the audit log.
+    await audit(u["id"], u["role"], "password_changed", u["id"])
+    # Any reset code outstanding for this account is now someone else's problem.
+    await db.password_resets.delete_one({"email": me["email"]})
+    return {"ok": True, "message": "Password changed."}
+
+
 class ProfileUpdateIn(BaseModel):
     height_cm: float | None = None
     weight_kg: float | None = None
