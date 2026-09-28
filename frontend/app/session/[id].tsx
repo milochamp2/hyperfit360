@@ -312,15 +312,6 @@ export default function SessionLog() {
       <View style={{ flex: 1 }}>
         <Stepper value={s.reps} step={1} onChange={(v: string) => setSet(pod.exercise_id, i, "reps", v)} testID={`set-reps-${pod.exercise_id}-${i}`} />
       </View>
-      <TextInput
-        testID={`set-rpe-${pod.exercise_id}-${i}`}
-        value={s.rpe}
-        onChangeText={(v) => setSet(pod.exercise_id, i, "rpe", v)}
-        keyboardType="decimal-pad"
-        placeholder="-"
-        placeholderTextColor={colors.faint}
-        style={styles.rpeInput}
-      />
     </View>
   );
 
@@ -477,7 +468,6 @@ export default function SessionLog() {
                         <AppText variant="label" style={{ width: 34 }}>Set</AppText>
                         <AppText variant="label" style={{ flex: 1, textAlign: "center" }}>Load (kg)</AppText>
                         <AppText variant="label" style={{ flex: 1, textAlign: "center" }}>Reps</AppText>
-                        <AppText variant="label" style={{ width: 54, textAlign: "center" }}>Effort</AppText>
                       </View>
                       {(() => {
                         let localNum = 0;
@@ -579,7 +569,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.sm, minWidth: 38,
     alignItems: "center", backgroundColor: colors.panel2, borderWidth: 1, borderColor: colors.border,
   },
-  rpeInput: { width: 54, height: 36, textAlign: "center", backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.body },
   itemRow: { backgroundColor: colors.panel2, borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 9 },
   recoveryRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: space.sm },
   timingRow: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: colors.panel2, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 7 },
