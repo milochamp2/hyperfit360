@@ -208,6 +208,19 @@ class TestProgramsTab:
         labels = [(s["block_label"], s["title"], s["pods"]) for s in strength["sessions"]]
         assert labels == [("Program #3", "Upper Body", 6), ("Program #3", "Lower Body", 6)]
 
+    def test_the_progress_bar_follows_the_block_on_the_wall(self):
+        """Each block is its own length - #1 five weeks, #2 six, #3 eight - so
+        "Week 3 of 5" must come from the sheet a member is training, not from a
+        number typed into the program document."""
+        active = content.STRENGTH_BLOCKS[content.ACTIVE_STRENGTH_BLOCK]
+        sheet = next(x for x in content._ALL_STRENGTH_SESSIONS if x["id"] in active)
+        assert content.active_strength_weeks() == sheet["block"]["weeks"]
+
+    def test_each_block_keeps_its_own_length(self):
+        assert content.LOWER_BODY_SESSION["block"]["weeks"] == 8   # Program #3
+        assert content.LOWER_P1_SESSION["block"]["weeks"] == 5
+        assert content.LOWER_P2_SESSION["block"]["weeks"] == 6
+
     def test_the_blocks_off_the_wall_keep_their_sheets(self):
         """Swapping the wall must be one line, with the other sheets intact."""
         assert set(content.STRENGTH_BLOCKS) == {"p1", "p2", "p3"}

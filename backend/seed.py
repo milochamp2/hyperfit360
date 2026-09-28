@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from db import db, now_iso, compute_checkin_flags
 from security import hash_password
 from content import (
+    active_strength_weeks,
     YOUTH_PROGRAM_ID, YOUTH_SESSIONS, YOUTH_SCHEDULE,
     HYROX_STATIONS, CLASS_TYPES, CLASS_SESSION_DEFS, SESSION_LOGOS,
     TWELVE_WEEK_ID, TWELVE_WEEK_SCHEDULE, TWELVE_WEEK_SESSIONS, LOWER_BODY_SESSION, UPPER_BODY_SESSION,
@@ -393,9 +394,10 @@ async def ensure_classes():
                 "id": p["exercise_id"], "name": p["exercise_name"], "category": cat,
                 "cues": p.get("notes", "See coaching notes."), "video": None, "alternatives": []}}, upsert=True)
 
-    # Strength block is now 5 weeks; keep the program doc in step so the progress
-    # percentage in /member/programs matches the block length.
-    await db.programs.update_one({"id": "prog_8wk"}, {"$set": {"weeks": 5}})
+    # Keep the program doc in step with the block on the wall, so the progress
+    # percentage in /member/programs matches the sheet a member is training.
+    await db.programs.update_one({"id": "prog_8wk"},
+                                 {"$set": {"weeks": active_strength_weeks()}})
 
     # Class programs. strength=prog_8wk, hyrox=prog_hyrox already exist.
     for c in CLASS_TYPES:

@@ -345,6 +345,19 @@ HOME_WELCOME = {
 # Members see one Upper/Lower sheet at a time. To put the next program up,
 # change ACTIVE_STRENGTH_BLOCK - nothing else moves, and the sheets below stay
 # where they are for when a block comes back round.
+def active_strength_weeks(default: int = 8) -> int:
+    """How many weeks the block currently on the wall runs for.
+
+    Each block is its own length - #1 five weeks, #2 six, #3 eight - and the
+    progress bar has to follow whichever one is up rather than a number typed
+    in somewhere else.
+    """
+    for session in _ALL_STRENGTH_SESSIONS:
+        if session["id"] in STRENGTH_BLOCKS[ACTIVE_STRENGTH_BLOCK]:
+            return (session.get("block") or {}).get("weeks") or default
+    return default
+
+
 STRENGTH_BLOCKS = {
     "p1": ["sess_upper_p1", "sess_lower_p1"],
     "p2": ["sess_upper_p2", "sess_lower_p2"],
@@ -422,7 +435,7 @@ _STRENGTH_FOCUS = ["Controlled reps", "Quality form", "Progressive load"]
 LOWER_BODY_SESSION = {
     "id": "sess_lower", "program_id": "prog_8wk", "day": "tuesday", "title": "Lower Body",
     "focus": "Program #3 · Lower-Body Strength",
-    "block": {"label": "Program #3", "weeks": 5, "station_minutes": 6, "sets": 3},
+    "block": {"label": "Program #3", "weeks": 8, "station_minutes": 6, "sets": 3},
     "timing": _STRENGTH_TIMING, "focus_points": _STRENGTH_FOCUS,
     "instructions": ["Track your sets at each pod."],
     "pods": [
@@ -454,7 +467,7 @@ LOWER_BODY_SESSION = {
 UPPER_BODY_SESSION = {
     "id": "sess_upper", "program_id": "prog_8wk", "day": "thursday", "title": "Upper Body",
     "focus": "Program #3 · Upper-Body Strength",
-    "block": {"label": "Program #3", "weeks": 5, "station_minutes": 6, "sets": 3},
+    "block": {"label": "Program #3", "weeks": 8, "station_minutes": 6, "sets": 3},
     "timing": _STRENGTH_TIMING, "focus_points": _STRENGTH_FOCUS,
     "instructions": ["Track your sets at each pod."],
     "pods": [
@@ -775,6 +788,10 @@ UPPER_P2_SESSION = {
 }
 
 STRENGTH_P2_SESSIONS = (LOWER_P2_SESSION, UPPER_P2_SESSION)
+
+# Every Upper/Lower sheet the club has, whichever one is currently on the wall.
+_ALL_STRENGTH_SESSIONS = (LOWER_BODY_SESSION, UPPER_BODY_SESSION) + \
+    STRENGTH_P1_SESSIONS + STRENGTH_P2_SESSIONS
 
 HYBRID_SESSIONS = (HYBRID_CORE_SESSION, HYBRID_POWER_SESSION, HYBRID_X_SESSION)
 
