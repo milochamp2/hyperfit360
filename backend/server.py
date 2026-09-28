@@ -505,11 +505,16 @@ class ProfileUpdateIn(BaseModel):
 
 @api.post("/member/profile")
 async def update_profile(body: ProfileUpdateIn, u: dict = Depends(current_user)):
+    # A field that was sent as null is a member clearing the box; a field that
+    # was not sent at all is one this request has nothing to say about.
+    sent = body.model_fields_set
     updates = {}
-    if body.height_cm is not None:
-        updates["profile.height_cm"] = round(max(0, min(300, body.height_cm)), 1)
-    if body.weight_kg is not None:
-        updates["profile.weight_kg"] = round(max(0, min(500, body.weight_kg)), 1)
+    if "height_cm" in sent:
+        updates["profile.height_cm"] = (None if body.height_cm is None
+                                        else round(max(0, min(300, body.height_cm)), 1))
+    if "weight_kg" in sent:
+        updates["profile.weight_kg"] = (None if body.weight_kg is None
+                                        else round(max(0, min(500, body.weight_kg)), 1))
     if updates:
         await db.users.update_one({"id": u["id"]}, {"$set": updates})
         await audit(u["id"], u["role"], "profile_updated", u["id"])
