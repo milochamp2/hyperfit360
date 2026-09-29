@@ -138,10 +138,10 @@ export default function Unlock() {
             HYPERFIT360 is the member app for our gym in Mitcham, VIC. Your code comes with your
             membership. Ask your coach or the front desk, or get in touch and we&apos;ll help.
           </AppText>
-          <Pressable onPress={() => Linking.openURL("tel:+61421327425").catch(() => {})} testID="unlock-call"
+          <Pressable onPress={() => Linking.openURL("tel:+61409732117").catch(() => {})} testID="unlock-call"
             style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: space.md }}>
             <Feather name="phone" size={16} color={colors.brand} />
-            <AppText variant="body" style={{ color: colors.brand }}>0421 327 425</AppText>
+            <AppText variant="body" style={{ color: colors.brand }}>0409 732 117</AppText>
           </Pressable>
           <Pressable onPress={() => Linking.openURL("mailto:admin@hyperfit.com.au").catch(() => {})} testID="unlock-email"
             style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: space.sm }}>
