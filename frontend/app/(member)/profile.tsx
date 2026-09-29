@@ -57,6 +57,18 @@ function Row({ icon, title, subtitle, open, onPress, testID, children }: any) {
   );
 }
 
+function Figure({ label, value, unit }: any) {
+  return (
+    <View style={{ flex: 1, alignItems: "center" }}>
+      <AppText style={{ fontFamily: font.display, fontSize: 22, color: colors.brand }}>
+        {value}
+        {unit ? <AppText variant="small" style={{ color: colors.brand }}>{unit}</AppText> : null}
+      </AppText>
+      <AppText variant="small" style={{ color: colors.faint, marginTop: 2, textAlign: "center" }}>{label}</AppText>
+    </View>
+  );
+}
+
 function Line({ label, value }: any) {
   return (
     <View style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 }}>
@@ -75,6 +87,7 @@ export default function Profile() {
   // Photo storage is a server setting. Until it is on, offering the picker only
   // leads to an upload error, so the controls stay hidden.
   const [photosOn, setPhotosOn] = useState(false);
+  const [progress, setProgress] = useState<any>(null);
   useFocusEffect(useCallback(() => {
     api.get("/media/status").then((m) => setPhotosOn(!!m.configured)).catch(() => setPhotosOn(false));
   }, []));
@@ -133,6 +146,16 @@ export default function Profile() {
     } catch {} finally { setSaving(false); }
   };
 
+  // Failing quietly is right here: a member with nothing logged yet still has
+  // a profile to look at, and the card simply does not appear.
+  useFocusEffect(useCallback(() => {
+    let live = true;
+    api.get("/member/progress")
+      .then((d) => { if (live) setProgress(d?.summary || null); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []));
+
   const expand = (k: string) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setOpen(open === k ? null : k);
@@ -189,6 +212,35 @@ export default function Profile() {
             </AppText>
           ) : null}
         </Card>
+
+        {progress && progress.sessions > 0 ? (
+          <Card testID="profile-progress">
+            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: space.md }}>
+              <AppText variant="label" style={{ flex: 1 }}>Your progress</AppText>
+              <Pressable onPress={() => router.push("/(member)/progress")} testID="profile-progress-open" hitSlop={8}>
+                <AppText variant="small" style={{ color: colors.brand, fontFamily: font.displaySemi }}>See the charts ›</AppText>
+              </Pressable>
+            </View>
+
+            <View style={{ flexDirection: "row", gap: space.sm }}>
+              <Figure label="Sessions logged" value={progress.sessions} />
+              <Figure label="Weeks trained" value={progress.weeks_logged} />
+              <Figure label="Total lifted" value={Math.round(progress.total_volume / 1000)} unit="t" />
+            </View>
+
+            {progress.top_lifts?.length ? (
+              <View style={{ marginTop: space.md, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.sm }}>
+                <AppText variant="small" style={{ color: colors.faint, marginBottom: 6 }}>Your best lifts</AppText>
+                {progress.top_lifts.map((l: any) => (
+                  <View key={l.exercise} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 5 }}>
+                    <AppText variant="body" style={{ flex: 1, color: colors.onSurface }} numberOfLines={1}>{l.exercise}</AppText>
+                    <AppText style={{ fontFamily: font.displaySemi, fontSize: 15, color: colors.brand }}>{l.pb} kg</AppText>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </Card>
+        ) : null}
 
         <Row icon="person-outline" title="Personal Information" subtitle="Contact & emergency details" open={open === "personal"} onPress={() => expand("personal")} testID="profile-personal">
           <Line label="Email" value={user?.email} />

@@ -726,27 +726,36 @@ async def member_progress(u: dict = Depends(current_user)):
         vol_by_week[l["week"]] += l.get("volume", 0)
     volume_series = [{"week": w, "value": round(v)} for w, v in sorted(vol_by_week.items())]
 
-    def lift_series(ex_id):
-        pts = []
-        for l in sorted(logs, key=lambda x: x["week"]):
-            for e in l["entries"]:
-                if e["exercise_id"] == ex_id:
-                    top = max((s["load"] for s in e["sets"]), default=0)
-                    pts.append({"week": l["week"], "value": top})
-        return pts
-
-    pbs = []
-    for ex_id, name in (("ex_backsquat", "Back Squat"), ("ex_bench", "Bench Press"),
-                        ("ex_rdl", "Romanian Deadlift"), ("ex_ohp", "Overhead Press")):
-        s = lift_series(ex_id)
-        if s:
-            pbs.append({"exercise": name, "series": s, "pb": max(p["value"] for p in s)})
+    # Personal bests come from what this member actually lifted. They used to be
+    # read from four fixed exercise ids, none of which survived the club
+    # changing its strength block, so the list was always empty.
+    best: dict[str, dict] = {}
+    for l in sorted(logs, key=lambda x: x["week"]):
+        for e in l.get("entries") or []:
+            top = max((s.get("load") or 0 for s in (e.get("sets") or [])), default=0)
+            if top <= 0:
+                continue
+            rec = best.setdefault(e["exercise_id"], {
+                "exercise": e.get("exercise_name") or e["exercise_id"],
+                "series": [], "pb": 0})
+            rec["series"].append({"week": l["week"], "value": top})
+            rec["pb"] = max(rec["pb"], top)
+    # Heaviest first, and only the lifts worth charting: a one-off entry is not
+    # a progression.
+    pbs = sorted(best.values(), key=lambda r: r["pb"], reverse=True)[:8]
 
     weeks_logged = {l["week"] for l in logs}
     consistency = [{"week": w, "done": len({l["day"] for l in logs if l["week"] == w}),
                     "target": len(program["schedule"])} for w in range(1, current_week + 1)]
     return {"volume_series": volume_series, "pbs": pbs, "consistency": consistency,
-            "total_volume": round(sum(vol_by_week.values())), "sessions": len(logs)}
+            "total_volume": round(sum(vol_by_week.values())), "sessions": len(logs),
+            # The headline numbers, so a screen that only wants those does not
+            # have to add up the series itself.
+            "summary": {"sessions": len(logs), "weeks_logged": len(weeks_logged),
+                        "current_week": current_week,
+                        "total_volume": round(sum(vol_by_week.values())),
+                        "lifts_tracked": len(best),
+                        "top_lifts": [{"exercise": r["exercise"], "pb": r["pb"]} for r in pbs[:3]]}}
 
 
 @api.get("/member/checkin/current")
