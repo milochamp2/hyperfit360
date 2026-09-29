@@ -40,7 +40,10 @@
       "ios": {
         "appleId": "admin@hyperfit.com.au",
         "ascAppId": "6817087702",
-        "appleTeamId": "2K59N7N8Z4"
+        "appleTeamId": "2K59N7N8Z4",
+        "ascApiKeyPath": "C:/Users/ajala/.hyperfit-keys/AuthKey_AU3T2UCS5G.p8",
+        "ascApiKeyId": "AU3T2UCS5G",
+        "ascApiKeyIssuerId": "9359080a-557f-4180-babf-b68ba900af34"
       },
       "android": {
         "serviceAccountKeyPath": "./play-service-account.json",
