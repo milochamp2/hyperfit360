@@ -307,7 +307,7 @@ HOME_WELCOME = {
     "programs_lead": "The programs we run",
     "programs": [
         {"key": "strength", "title": "Strength", "icon": "barbell", "accent": "#60A5FA",
-         "desc": "Upper and lower body blocks on a five-week progression, logged set by set. Seven pods a "
+         "desc": "Upper and lower body blocks on {strength_block} progression, logged set by set. Seven pods a "
                  "session on a timed rotation, so the weight goes up as you do and the app remembers "
                  "exactly where you got to. Best if you want to get measurably stronger and see it in "
                  "the numbers."},
@@ -345,6 +345,22 @@ HOME_WELCOME = {
 # Members see one Upper/Lower sheet at a time. To put the next program up,
 # change ACTIVE_STRENGTH_BLOCK - nothing else moves, and the sheets below stay
 # where they are for when a block comes back round.
+def welcome_copy() -> dict:
+    """HOME_WELCOME with the block's own length written into the copy.
+
+    The Strength blurb says how long the block runs, and that changes whenever
+    the club puts a new program on the wall. Filling it in here means the words
+    cannot drift from the sheet a member is actually training.
+    """
+    weeks = active_strength_weeks()
+    # "an 8-week", but "a 5-week": the article follows how the number is said.
+    article = "an" if str(weeks).startswith(("8", "11", "18")) else "a"
+    block = f"{article} {weeks}-week"
+    programs = [{**p, "desc": p["desc"].replace("{strength_block}", block)}
+                for p in HOME_WELCOME["programs"]]
+    return {**HOME_WELCOME, "programs": programs}
+
+
 def active_strength_weeks(default: int = 8) -> int:
     """How many weeks the block currently on the wall runs for.
 

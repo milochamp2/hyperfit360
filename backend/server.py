@@ -31,7 +31,7 @@ from content import (
     RECOVERY_ACTIVITIES, READINESS_KEYS, compute_readiness, readiness_band, MEAL_SLOTS,
     CALORIE_LEVELS, CALORIE_MIN, CALORIE_MAX, CALORIE_STEP, normalise_calories, calories_in_range,
     NUTRITION_GOALS, macro_targets, find_nutrition_plan, NUTRITION_PLAN_DISCLAIMER,
-    CLASS_TYPES, CLASS_SESSION_DEFS, GYM_INFO, HOME_WELCOME,
+    CLASS_TYPES, CLASS_SESSION_DEFS, GYM_INFO, HOME_WELCOME, welcome_copy,
     FEEL_OPTIONS, FEEL_PROMPT, EFFORT_PROMPT,
     youth_week as youth_week_plan, YOUTH_PROGRAM_ID,
 )
@@ -1910,7 +1910,7 @@ async def member_gym(u: dict = Depends(current_user)):
     # The WhatsApp line is a coach's own phone. Members reach it through coach
     # chat, never directly, so the number stays on the server.
     gym = {k: v for k, v in GYM_INFO.items() if not k.startswith("whatsapp")}
-    return {"gym": gym, "welcome": HOME_WELCOME}
+    return {"gym": gym, "welcome": welcome_copy()}
 
 
 # ============================ Coach chat (relayed over WhatsApp) ============================

@@ -64,6 +64,20 @@ class TestHomeWelcome:
         assert w["programs_lead"] and w["facilities_lead"]
         assert len(w["facilities"]) >= 100
 
+    def test_the_strength_blurb_counts_the_block_on_the_wall(self, api, member_auth):
+        """It said "five-week" while Program #3 ran eight. The words have to come
+        from the sheet, or they go stale every time the club swaps the wall."""
+        import sys
+        from pathlib import Path as _P
+        sys.path.insert(0, str(_P(__file__).resolve().parents[1]))
+        import content
+
+        weeks = content.active_strength_weeks()
+        strength = next(p for p in _gym(api, member_auth)["welcome"]["programs"]
+                        if p["key"] == "strength")
+        assert f"{weeks}-week progression" in strength["desc"], strength["desc"]
+        assert "{strength_block}" not in strength["desc"], "the placeholder reached a member"
+
     def test_the_copy_keeps_its_paragraphs(self, api, member_auth):
         """The club wrote it in paragraphs; one run-on block is not that copy."""
         w = _gym(api, member_auth)["welcome"]
