@@ -347,6 +347,19 @@ HOME_WELCOME = {
 # Members see one Upper/Lower sheet at a time. To put the next program up,
 # change ACTIVE_STRENGTH_BLOCK - nothing else moves, and the sheets below stay
 # where they are for when a block comes back round.
+def club_week_sessions() -> set:
+    """Sessions that run to the club's calendar rather than a member's tally.
+
+    The strength block on the wall and the Hybrid classes are all in the same
+    week together. HYROX is not here: it is a twelve-week simulation a member
+    starts when they start it, not something the club puts up on a Monday.
+    """
+    return set(STRENGTH_BLOCKS[ACTIVE_STRENGTH_BLOCK]) | {
+        s["id"] for s in HYBRID_SESSIONS if s["id"] in
+        {sid for c in CLASS_TYPES if c["key"] == "hybrid" for sid in c["sessions"]}
+    }
+
+
 def active_strength_week(today=None) -> int:
     """Which week of the block the club is in, counting from the Monday it went up.
 

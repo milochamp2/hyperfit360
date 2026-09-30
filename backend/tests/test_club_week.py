@@ -99,10 +99,15 @@ class TestWhatAMemberSees:
                       headers=m["headers"], timeout=TIMEOUT)
         assert _strength_rows(api, m)[sid]["logged_weeks"] == 1
 
-    def test_the_other_classes_still_count_the_member_s_own(self, api):
-        """HYROX and Hybrid are not blocks the club starts on a date."""
+    def test_hybrid_runs_on_the_same_week_as_the_wall(self, api):
+        """The club runs one calendar: strength and Hybrid move together."""
         m = _new_member(api)
         classes = requests.get(f"{api}/member/classes", headers=m["headers"], timeout=TIMEOUT).json()["classes"]
         hybrid = next(c for c in classes if c["key"] == "hybrid")
-        assert all(s["next_week"] == 1 for s in hybrid["sessions"]), \
-            "a member who has logged nothing starts hybrid at week 1"
+        week = content.active_strength_week()
+        assert all(s["next_week"] == week for s in hybrid["sessions"]),             "Hybrid should read the same week as the strength block"
+
+    def test_hyrox_is_left_to_the_member(self):
+        """A twelve-week simulation starts when a member starts it, not on a
+        Monday the club chose."""
+        assert not any("hyrox" in sid for sid in content.club_week_sessions())
