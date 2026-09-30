@@ -145,6 +145,52 @@ class TestBuildingOne:
         assert prog["summary"]["sessions"] == 1, "the logged session should survive the plan"
 
 
+class TestStartingFromAClubProgram:
+    def test_the_club_s_sheets_are_offered(self, api, member_auth):
+        d = requests.get(f"{api}/member/programs/templates", headers=member_auth["headers"],
+                         timeout=TIMEOUT).json()["templates"]
+        assert d, "a member should be able to start from one of the club's own sheets"
+        names = {t["title"] for t in d}
+        assert any("Upper Body" in n for n in names), names
+        assert all(t["pods"] for t in d), "a template with nothing to copy is not a template"
+
+    def test_a_template_carries_the_sheet_s_own_numbers(self, api, member_auth):
+        d = requests.get(f"{api}/member/programs/templates", headers=member_auth["headers"],
+                         timeout=TIMEOUT).json()["templates"]
+        upper = next(t for t in d if t["id"] == "sess_upper")
+        assert upper["pods"][0]["sets"] == 3, "Program #3 runs three working sets"
+        assert all(p["exercise_id"] and p["exercise_name"] for p in upper["pods"])
+
+    def test_the_core_finisher_is_left_out(self, api, member_auth):
+        """It is counted in seconds, which the builder cannot represent."""
+        d = requests.get(f"{api}/member/programs/templates", headers=member_auth["headers"],
+                         timeout=TIMEOUT).json()["templates"]
+        upper = next(t for t in d if t["id"] == "sess_upper")
+        assert not any("core" in p["exercise_name"].lower() for p in upper["pods"])
+
+    def test_hybrid_is_not_offered_as_a_template(self, api, member_auth):
+        """Its pods are counted in rounds, not sets and reps."""
+        d = requests.get(f"{api}/member/programs/templates", headers=member_auth["headers"],
+                         timeout=TIMEOUT).json()["templates"]
+        assert not any(t["id"].startswith("sess_hybrid") for t in d)
+
+    def test_a_copy_is_a_copy(self, api):
+        """Editing what was copied must not touch the club's own sheet."""
+        m = _new_member(api)
+        t = next(x for x in requests.get(f"{api}/member/programs/templates", headers=m["headers"],
+                                         timeout=TIMEOUT).json()["templates"] if x["id"] == "sess_upper")
+        pods = [dict(p, sets=9) for p in t["pods"]]
+        assert _save(api, m, "My Upper", pods).status_code == 200
+
+        club = requests.get(f"{api}/member/session/sess_upper?week=1", headers=m["headers"],
+                            timeout=TIMEOUT).json()["session"]
+        working = [p for p in club["pods"] if not p.get("finisher")]
+        assert all(p["sets"] == 3 for p in working), "the club's sheet was edited"
+
+    def test_a_stranger_cannot_read_them(self, api):
+        assert requests.get(f"{api}/member/programs/templates", timeout=TIMEOUT).status_code == 401
+
+
 class TestItIsPrivate:
     def test_another_member_cannot_open_it(self, api):
         """A session id used to be public. Now some of them are not."""

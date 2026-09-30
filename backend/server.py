@@ -2235,6 +2235,34 @@ def _custom_summary(sess: dict) -> dict:
             "created_at": sess.get("created_at")}
 
 
+@api.get("/member/programs/templates")
+async def program_templates(u: dict = Depends(current_user)):
+    """The club's sheets, as a starting point for a member's own program.
+
+    Only pods logged as sets and reps come across: a Hybrid pod is counted in
+    rounds and a core finisher in seconds, and the builder cannot represent
+    either. A sheet with nothing else in it is left out rather than copied
+    across as something it is not.
+    """
+    out = []
+    for cls in CLASS_TYPES:
+        for sid in (cls.get("sessions") or []):
+            sess = await db.sessions.find_one({"id": sid}, NO_ID)
+            if not sess:
+                continue
+            pods = [{"exercise_id": pod["exercise_id"], "exercise_name": pod["exercise_name"],
+                     "sets": int(pod.get("sets") or 3), "reps": str(pod.get("reps") or "10")}
+                    for pod in (sess.get("pods") or [])
+                    if pod.get("track", "sets") == "sets" and not pod.get("finisher")]
+            if not pods:
+                continue
+            block = (sess.get("block") or {}).get("label")
+            out.append({"id": sid, "class": cls["title"],
+                        "title": f"{block} · {sess['title']}" if block else sess["title"],
+                        "focus": sess.get("focus"), "pods": pods})
+    return {"templates": out}
+
+
 @api.get("/member/programs/mine")
 async def my_programs(u: dict = Depends(current_user)):
     rows = await db.sessions.find({"owner_id": u["id"]}, NO_ID).to_list(CUSTOM_MAX_PROGRAMS + 5)

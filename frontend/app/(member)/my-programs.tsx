@@ -10,6 +10,7 @@ import { colors, space, radius, font } from "@/src/theme";
 type Ex = { id: string; name: string; category?: string; cues?: string };
 type Pod = { exercise_id: string; exercise_name: string; sets: number; reps: string };
 type Program = { id: string; title: string; pods: number; exercises: string[] };
+type Template = { id: string; title: string; class: string; focus?: string; pods: Pod[] };
 
 const inputStyle = {
   height: 44, paddingHorizontal: 12, backgroundColor: colors.panel2, borderRadius: radius.sm,
@@ -42,6 +43,10 @@ export default function MyPrograms() {
   const [picking, setPicking] = useState(false);
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
+
+  // Starting from one of the club's sheets rather than an empty program.
+  const [templates, setTemplates] = useState<Template[] | null>(null);
+  const [choosingTemplate, setChoosingTemplate] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -93,6 +98,21 @@ export default function MyPrograms() {
 
   const startNew = () => {
     setEditingId(null); setTitle(""); setPods([]); setError(null); setBuilding(true);
+  };
+
+  const openTemplates = async () => {
+    setChoosingTemplate(true);
+    if (!templates) {
+      try { setTemplates((await api.get("/member/programs/templates")).templates || []); }
+      catch { setTemplates([]); }
+    }
+  };
+
+  // A copy, not a link: editing it afterwards changes nothing on the wall.
+  const useTemplate = (t: Template) => {
+    setPods(t.pods.map((p) => ({ ...p })));
+    setTitle((cur) => cur.trim() || t.title);
+    setChoosingTemplate(false);
   };
 
   const save = async () => {
@@ -153,6 +173,41 @@ export default function MyPrograms() {
           {!shown.length && q.length < 2 ? (
             <AppText variant="small" style={{ color: colors.faint }}>Loading the list…</AppText>
           ) : null}
+        </ScrollView>
+      </View>
+    );
+  }
+
+  // ------------------------------------------------------- club templates --
+  if (choosingTemplate) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.surface }} testID="template-picker">
+        <Header title="Start from a club program" subtitle="Copied in for you to change"
+          onBack={() => setChoosingTemplate(false)} />
+        <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.sm, paddingBottom: 40 }}>
+          <AppText variant="small" style={{ color: colors.faint }}>
+            The exercises are copied into your program. Changing them afterwards changes
+            nothing on the club&apos;s own sheet.
+          </AppText>
+          {(templates || []).map((t) => (
+            <Pressable key={t.id} testID={`template-${t.id}`} onPress={() => useTemplate(t)}>
+              <Card>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="h3" style={{ fontSize: 15 }}>{t.title}</AppText>
+                    <AppText variant="small" style={{ color: colors.faint, marginTop: 2 }} numberOfLines={1}>
+                      {t.class} · {t.pods.length} exercises
+                    </AppText>
+                  </View>
+                  <Feather name="copy" size={17} color={colors.brand} />
+                </View>
+              </Card>
+            </Pressable>
+          ))}
+          {templates && !templates.length ? (
+            <AppText variant="small" style={{ color: colors.faint }}>No club programs to copy yet.</AppText>
+          ) : null}
+          {!templates ? <AppText variant="small" style={{ color: colors.faint }}>Loading…</AppText> : null}
         </ScrollView>
       </View>
     );
@@ -221,6 +276,11 @@ export default function MyPrograms() {
 
           <Button title="Add an exercise" icon="plus" variant="secondary" onPress={openPicker}
             testID="builder-add-exercise" />
+
+          {!pods.length ? (
+            <Button title="Start from a club program" icon="copy" variant="ghost"
+              onPress={openTemplates} testID="builder-use-template" />
+          ) : null}
 
           {error ? <AppText variant="small" style={{ color: colors.error }} testID="builder-error">{error}</AppText> : null}
         </ScrollView>
