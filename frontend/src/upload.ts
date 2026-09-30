@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { api } from "@/src/api";
 
@@ -11,8 +12,12 @@ import { api } from "@/src/api";
  * outcome, not an error worth showing them.
  */
 export async function pickAndUpload(kind: "avatar" | "event"): Promise<string | null> {
-  const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (!perm.granted) throw new Error("HYPERFIT360 needs permission to open your photos.");
+  // The browser asks for the file through its own picker dialog, and has no
+  // media-library permission to grant. Asking anyway fails on some browsers.
+  if (Platform.OS !== "web") {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) throw new Error("HYPERFIT360 needs permission to open your photos.");
+  }
 
   const picked = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ["images"],
@@ -31,11 +36,18 @@ export async function pickAndUpload(kind: "avatar" | "event"): Promise<string | 
   const sig = await api.post("/media/sign", { kind });
 
   const form = new FormData();
-  form.append("file", {
-    uri: asset.uri,
-    name: asset.fileName || "upload.jpg",
-    type: asset.mimeType || "image/jpeg",
-  } as any);
+  const filename = asset.fileName || "upload.jpg";
+
+  if (Platform.OS === "web") {
+    // Browser FormData only understands Blobs and strings. Handed React
+    // Native's {uri, name, type} it appends the string "[object Object]",
+    // which Cloudinary rejects - so read the picked file back as a Blob.
+    const blob = await (await fetch(asset.uri)).blob();
+    form.append("file", blob, filename);
+  } else {
+    form.append("file", { uri: asset.uri, name: filename, type: asset.mimeType || "image/jpeg" } as any);
+  }
+
   form.append("api_key", String(sig.api_key));
   form.append("timestamp", String(sig.timestamp));
   form.append("folder", sig.folder);
@@ -43,7 +55,15 @@ export async function pickAndUpload(kind: "avatar" | "event"): Promise<string | 
   form.append("signature", sig.signature);
 
   const res = await fetch(sig.url, { method: "POST", body: form });
-  if (!res.ok) throw new Error("The photo could not be uploaded. Please try again.");
+  if (!res.ok) {
+    // Cloudinary says exactly what was wrong. Swallowing it cost a day of
+    // guessing at a working signature and a malformed file field.
+    let detail = "";
+    try { detail = (await res.json())?.error?.message || ""; } catch { /* not JSON */ }
+    throw new Error(detail
+      ? `The photo could not be uploaded: ${detail}`
+      : "The photo could not be uploaded. Please try again.");
+  }
 
   const out = await res.json();
   if (!out.secure_url) throw new Error("The photo could not be uploaded. Please try again.");
