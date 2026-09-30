@@ -251,22 +251,28 @@ class TestRoundLogging:
     def test_impossible_round_counts_are_refused(self, api, qa, bad):
         assert _log_rounds(api, qa, 7, bad).status_code == 422
 
-    def test_a_hybrid_class_does_not_advance_the_strength_program(self, api, qa):
+    def test_a_hybrid_class_does_not_advance_the_strength_program(self, api):
         """The hazard: every log used to count toward the Strength week.
 
-        Compared against what the Strength sessions alone imply, not a before/after
-        snapshot: the week-40 Hybrid log persists between runs, so a snapshot
-        would already include it and pass even with the bug back in.
+        Run against a member of its own. The shared account carries a week-40
+        Hybrid log from previous runs, so a before/after comparison there would
+        already include it and pass with the bug back in.
         """
-        assert _log_rounds(api, qa, 40, 3).status_code == 200
+        import uuid
+        email = f"hybridweek_{uuid.uuid4().hex[:10]}@example.com"
+        r = requests.post(f"{api}/auth/register",
+                          json={"name": "Hybrid Week", "email": email, "password": "FirstPass1!"},
+                          timeout=TIMEOUT)
+        assert r.status_code == 200, r.text
+        fresh = {"headers": {"Authorization": f"Bearer {r.json()['access_token']}"}}
 
-        classes = requests.get(f"{api}/member/classes", headers=qa["headers"], timeout=TIMEOUT).json()["classes"]
-        strength = next(c for c in classes if c["key"] == "strength")["sessions"]
-        logged = [s for s in strength if s["logged_weeks"] > 0]
-        expected = min(strength[0]["weeks"], max(s["next_week"] for s in logged)) if logged else 1
+        before = requests.get(f"{api}/member/home", headers=fresh["headers"], timeout=TIMEOUT).json()
+        assert before["current_week"] == 1, "a member who has logged nothing is on week 1"
 
-        home = requests.get(f"{api}/member/home", headers=qa["headers"], timeout=TIMEOUT).json()
-        assert home["current_week"] == expected, (
-            f"Strength week is {home['current_week']} but the Strength logs imply {expected}: "
+        assert _log_rounds(api, fresh, 40, 3).status_code == 200
+
+        after = requests.get(f"{api}/member/home", headers=fresh["headers"], timeout=TIMEOUT).json()
+        assert after["current_week"] == 1, (
+            f"a Hybrid log at week 40 moved the Strength week to {after['current_week']}: "
             "a class log is being counted toward the program"
         )

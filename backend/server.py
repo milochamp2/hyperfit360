@@ -33,6 +33,7 @@ from content import (
     CALORIE_LEVELS, CALORIE_MIN, CALORIE_MAX, CALORIE_STEP, normalise_calories, calories_in_range,
     NUTRITION_GOALS, macro_targets, find_nutrition_plan, NUTRITION_PLAN_DISCLAIMER,
     CLASS_TYPES, CLASS_SESSION_DEFS, GYM_INFO, HOME_WELCOME, welcome_copy,
+    STRENGTH_BLOCKS, ACTIVE_STRENGTH_BLOCK, active_strength_week,
     FEEL_OPTIONS, FEEL_PROMPT, EFFORT_PROMPT,
     youth_week as youth_week_plan, YOUTH_PROGRAM_ID,
 )
@@ -2784,6 +2785,10 @@ async def _class_sessions(member_id: str, cls: dict) -> list[dict]:
         if not s:
             continue
         logged_n, next_week = await _session_week_state(member_id, sid)
+        # The strength block runs to the club's calendar, so every member sees
+        # the week that is on the wall rather than a tally of their own.
+        if sid in STRENGTH_BLOCKS[ACTIVE_STRENGTH_BLOCK]:
+            next_week = active_strength_week()
         machines = sum(1 for p in s["pods"] if len(p.get("machines") or []) > 1)
         # A finisher is not a working pod, so "6 pods" matches the session sheet.
         working = sum(1 for p in s["pods"] if not p.get("finisher"))

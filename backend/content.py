@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 """Static program & nutrition content for HyperFit Mitcham."""
 
 # ---- HYROX simulation: 7 workout stations, 8 runs ------------------------
@@ -345,6 +347,28 @@ HOME_WELCOME = {
 # Members see one Upper/Lower sheet at a time. To put the next program up,
 # change ACTIVE_STRENGTH_BLOCK - nothing else moves, and the sheets below stay
 # where they are for when a block comes back round.
+def active_strength_week(today=None) -> int:
+    """Which week of the block the club is in, counting from the Monday it went up.
+
+    Clamped to the block's length: a block left up past its last week keeps
+    reading as the last week rather than running away into week 14.
+    """
+    import clock
+    from datetime import date
+
+    today = today or clock.today()
+    try:
+        started = date.fromisoformat(ACTIVE_STRENGTH_STARTED)
+    except ValueError:
+        return 1
+    # From the Monday of each week, so a block started on a Monday and read on
+    # the Sunday after is still week 1.
+    start_monday = started - timedelta(days=started.weekday())
+    this_monday = today - timedelta(days=today.weekday())
+    week = ((this_monday - start_monday).days // 7) + 1
+    return max(1, min(active_strength_weeks(), week))
+
+
 def welcome_copy() -> dict:
     """HOME_WELCOME with the block's own length written into the copy.
 
@@ -380,6 +404,10 @@ STRENGTH_BLOCKS = {
     "p3": ["sess_upper", "sess_lower"],
 }
 ACTIVE_STRENGTH_BLOCK = "p3"
+# The Monday the current block went up. Week 1 is the week containing this date,
+# so everyone training off the wall is on the same week as the wall. Set this
+# when you change ACTIVE_STRENGTH_BLOCK.
+ACTIVE_STRENGTH_STARTED = "2026-09-14"
 
 
 # ---- Class types (pod/station tracked classes) --------------------------
