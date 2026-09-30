@@ -27,6 +27,7 @@ export default function MemberLayout() {
       <Tabs.Screen name="health-tracking" options={{ href: null }} />
       <Tabs.Screen name="class-detail" options={{ href: null }} />
       <Tabs.Screen name="youth" options={{ href: null }} />
+      <Tabs.Screen name="my-programs" options={{ href: null }} />
       <Tabs.Screen name="train" options={{ href: null }} />
       <Tabs.Screen name="twelve-week" options={{ href: null }} />
       <Tabs.Screen name="pt" options={{ href: null }} />

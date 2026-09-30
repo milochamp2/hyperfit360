@@ -38,6 +38,7 @@ export default function PT() {
         ))}
 
         <Button title="Message your coach" icon="message-circle" onPress={() => router.push("/(member)/whatsapp")} testID="pt-message-coach" style={{ marginTop: space.sm }} />
+        <Button title="Build your own program" icon="plus" variant="secondary" onPress={() => router.push("/(member)/my-programs")} testID="pt-my-programs" />
       </ScrollView>
     </View>
   );

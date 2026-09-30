@@ -1,4 +1,5 @@
 import logging
+import re
 from collections import defaultdict
 from datetime import datetime, timezone
 
@@ -672,6 +673,10 @@ async def member_week(week: int = 0, u: dict = Depends(current_user)):
 async def get_session(session_id: str, week: int = 0, u: dict = Depends(current_user)):
     session = await db.sessions.find_one({"id": session_id}, NO_ID)
     if not session:
+        raise HTTPException(404, "Session not found")
+    # A member's own program is theirs alone. 404 rather than 403: whether
+    # somebody else's program exists is not this member's business.
+    if session.get("owner_id") and session["owner_id"] != u["id"]:
         raise HTTPException(404, "Session not found")
     _program, _logs, current_week = await _program_state(u)
     if week == 0:
@@ -2159,6 +2164,128 @@ async def whatsapp_webhook(request: Request):
     return {"ok": True}
 
 
+# ============================ A member's own programs ============================
+# The club's sheets cover what the club runs. This is for everything else: the
+# machine someone likes, an accessory lift, a push day of their own. Stored as
+# ordinary sessions with an owner, so the training screen needs no special case.
+CUSTOM_MAX_PROGRAMS = 20
+CUSTOM_MAX_PODS = 12
+
+
+class CustomPodIn(BaseModel):
+    exercise_id: str = Field(min_length=1, max_length=64)
+    exercise_name: str = Field(min_length=1, max_length=80)
+    sets: int = Field(default=3, ge=1, le=10)
+    reps: str = Field(default="10", max_length=24)
+    notes: str | None = Field(default=None, max_length=300)
+
+
+class CustomProgramIn(BaseModel):
+    id: str | None = None                       # absent = a new program
+    title: str = Field(min_length=1, max_length=60)
+    pods: list[CustomPodIn] = Field(min_length=1, max_length=CUSTOM_MAX_PODS)
+
+
+class MemberExerciseIn(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    cues: str | None = Field(default=None, max_length=300)
+
+
+@api.get("/member/exercises")
+async def member_exercises(u: dict = Depends(current_user)):
+    """The exercise library a member picks from when building a program.
+
+    The same library the club's own sheets are built from, so a lift logged in
+    someone's own program shares its history with the same lift on a board.
+    """
+    rows = await db.exercises.find({}, {"_id": 0, "id": 1, "name": 1, "category": 1, "cues": 1}).to_list(1000)
+    rows.sort(key=lambda e: (e.get("name") or "").lower())
+    return {"exercises": rows}
+
+
+@api.post("/member/exercises")
+async def add_member_exercise(body: MemberExerciseIn, u: dict = Depends(current_user)):
+    """Add an exercise the library does not have yet.
+
+    Matched on name first: a second "Leg Press" would split one member's
+    history in two and show the coach two of everything.
+    """
+    import uuid
+    name = " ".join(body.name.split())
+    existing = await db.exercises.find_one(
+        {"name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}},
+        {"_id": 0, "id": 1, "name": 1, "category": 1, "cues": 1})
+    if existing:
+        return {"exercise": existing, "created": False}
+
+    ex = {"id": "ex_m_" + uuid.uuid4().hex[:8], "name": name, "category": "member",
+          "cues": (body.cues or "").strip() or "Added by a member.",
+          "video": None, "alternatives": [], "added_by": u["id"], "created_at": now_iso()}
+    await db.exercises.insert_one(dict(ex))
+    ex.pop("_id", None)
+    await audit(u["id"], u["role"], "exercise_added", ex["id"], {"name": name})
+    return {"exercise": {k: ex[k] for k in ("id", "name", "category", "cues")}, "created": True}
+
+
+def _custom_summary(sess: dict) -> dict:
+    return {"id": sess["id"], "title": sess["title"],
+            "pods": len(sess.get("pods") or []),
+            "exercises": [p["exercise_name"] for p in (sess.get("pods") or [])],
+            "created_at": sess.get("created_at")}
+
+
+@api.get("/member/programs/mine")
+async def my_programs(u: dict = Depends(current_user)):
+    rows = await db.sessions.find({"owner_id": u["id"]}, NO_ID).to_list(CUSTOM_MAX_PROGRAMS + 5)
+    rows.sort(key=lambda r: r.get("created_at") or "", reverse=True)
+    return {"programs": [_custom_summary(r) for r in rows], "max": CUSTOM_MAX_PROGRAMS}
+
+
+@api.post("/member/programs/mine")
+async def save_my_program(body: CustomProgramIn, u: dict = Depends(current_user)):
+    """Create a program, or replace one the member already owns."""
+    import uuid
+    if body.id:
+        existing = await db.sessions.find_one({"id": body.id, "owner_id": u["id"]}, NO_ID)
+        if not existing:
+            raise HTTPException(404, "Program not found")
+        sid, created_at = body.id, existing.get("created_at") or now_iso()
+    else:
+        mine = await db.sessions.count_documents({"owner_id": u["id"]})
+        if mine >= CUSTOM_MAX_PROGRAMS:
+            raise HTTPException(400, f"You can keep {CUSTOM_MAX_PROGRAMS} programs. Delete one to add another.")
+        sid, created_at = "sess_my_" + uuid.uuid4().hex[:10], now_iso()
+
+    doc = {
+        "id": sid, "owner_id": u["id"], "custom": True,
+        "program_id": f"prog_my_{u['id']}",
+        "title": body.title.strip(), "focus": "Your own program", "day": "flex",
+        "instructions": ["Your program. Track your sets at each exercise."],
+        "pods": [{"pod": i, "exercise_id": pod.exercise_id, "exercise_name": pod.exercise_name,
+                  "track": "sets", "sets": pod.sets, "reps": pod.reps,
+                  "notes": (pod.notes or "").strip() or None}
+                 for i, pod in enumerate(body.pods, 1)],
+        "created_at": created_at, "updated_at": now_iso(),
+    }
+    await db.sessions.replace_one({"id": sid}, doc, upsert=True)
+    await audit(u["id"], u["role"], "custom_program_saved", sid, {"pods": len(doc["pods"])})
+    return {"program": _custom_summary(doc)}
+
+
+@api.delete("/member/programs/mine/{program_id}")
+async def delete_my_program(program_id: str, u: dict = Depends(current_user)):
+    """The program goes; what was logged against it stays.
+
+    A member's training history is theirs, and deleting a plan is not the same
+    as saying the sessions never happened.
+    """
+    res = await db.sessions.delete_one({"id": program_id, "owner_id": u["id"]})
+    if not res.deleted_count:
+        raise HTTPException(404, "Program not found")
+    await audit(u["id"], u["role"], "custom_program_deleted", program_id)
+    return {"ok": True}
+
+
 # ============================ Youth Program ============================
 @api.get("/member/youth")
 async def youth_week(u: dict = Depends(current_user)):
@@ -2686,7 +2813,14 @@ async def member_classes(u: dict = Depends(current_user)):
                     "sessions": sessions, "session_count": len(sessions),
                     "logged_total": sum(s["logged_weeks"] for s in sessions)})
     enrolled = bool(u.get("twelve_week_enrolled"))
+    mine = await db.sessions.count_documents({"owner_id": u["id"]})
     pathways = [
+        # A member's own programs sit with the coached pathways rather than with
+        # the club's classes: it is a way of training, not a class on the wall.
+        {"key": "mine", "title": "My Programs",
+         "sub": (f"{mine} you built" if mine else "Build your own from any exercise"),
+         "icon": "construct", "route": "/(member)/my-programs", "accent": "#F59E0B",
+         "active": mine > 0},
         {"key": "twelve", "title": "Youth Program", "sub": "Coach-led performance program",
          "icon": "ribbon", "route": "/(member)/twelve-week", "accent": "#A78BFA", "active": enrolled},
         {"key": "pt", "title": "Personal Training", "sub": "1:1 custom program", "icon": "person",
