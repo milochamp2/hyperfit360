@@ -33,15 +33,17 @@ export default function Health() {
   const [nut, setNut] = useState<any>(null);
   const [rec, setRec] = useState<any>(null);
   const [ht, setHt] = useState<any>(null);
+  const [prog, setProg] = useState<any>(null);
 
   const load = useCallback(async () => {
     try {
-      const [n, r, h] = await Promise.all([
+      const [n, r, h, p] = await Promise.all([
         api.get("/member/nutrition/today"),
         api.get("/member/recovery/daily"),
         api.get("/member/health-tracking"),
+        api.get("/member/progress"),
       ]);
-      setNut(n); setRec(r); setHt(h);
+      setNut(n); setRec(r); setHt(h); setProg(p?.summary || null);
     } catch {}
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -50,6 +52,19 @@ export default function Health() {
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="health-screen">
       <Header title="Health" subtitle="Fuel · recover · thrive" />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}>
+        <HubCard
+          testID="training-progress-card" icon="trending-up" accent="#60A5FA"
+          title="Training Progress"
+          subtitle="PBs, volume and every session you have logged"
+          stat={prog?.sessions ? { value: `${prog.sessions}`, label: "logged" } : null}
+          onPress={() => router.push("/(member)/progress")}
+        />
+        <HubCard
+          testID="training-history-card" icon="calendar" accent="#22E4E4"
+          title="Training History"
+          subtitle="What you did, session by session"
+          onPress={() => router.push("/(member)/history")}
+        />
         <HubCard
           testID="health-tracking-card" icon="fitness" accent="#F59E0B"
           title="Health & Tracking"

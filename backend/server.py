@@ -764,6 +764,74 @@ async def member_progress(u: dict = Depends(current_user)):
                         "top_lifts": [{"exercise": r["exercise"], "pb": r["pb"]} for r in pbs[:3]]}}
 
 
+@api.get("/member/history")
+async def training_history(limit: int = 50, u: dict = Depends(current_user)):
+    """What a member actually did, most recent first.
+
+    Every session, whoever wrote the program: the club's sheets, the classes
+    and a member's own. Enough per row to recognise the session without
+    opening it, and the id so they can.
+    """
+    limit = max(1, min(200, limit))
+    logs = await db.workout_logs.find({"member_id": u["id"]}, NO_ID).to_list(1000)
+    logs.sort(key=lambda l: (l.get("date") or l.get("created_at") or ""), reverse=True)
+
+    out = []
+    for l in logs[:limit]:
+        entries = l.get("entries") or []
+        sets = [s for e in entries for s in (e.get("sets") or [])]
+        top = max((s.get("load") or 0 for s in sets), default=0)
+        out.append({
+            "session_id": l.get("session_id"),
+            "title": l.get("session_title") or "Session",
+            "week": l.get("week"),
+            "date": l.get("date") or l.get("created_at"),
+            "volume": round(l.get("volume") or 0),
+            "exercises": len(entries),
+            "sets": len(sets),
+            "top_load": top or None,
+            # A class logged as a check-in has neither, and says so differently.
+            "feel": l.get("feel"),
+            "effort": l.get("effort"),
+            "pain_flag": any(e.get("pain_flag") for e in entries),
+            "notes": l.get("session_notes"),
+        })
+    return {"history": out, "total": len(logs)}
+
+
+@api.get("/member/history/exercise/{exercise_id}")
+async def exercise_history(exercise_id: str, u: dict = Depends(current_user)):
+    """One lift, every time a member has done it.
+
+    Across every program it appears in - which is the point of the exercise
+    library being shared: the same Back Squat on the club's sheet and in a
+    member's own program is one line on one chart.
+    """
+    logs = await db.workout_logs.find({"member_id": u["id"]}, NO_ID).to_list(1000)
+    logs.sort(key=lambda l: (l.get("date") or l.get("created_at") or ""))
+
+    name, points = None, []
+    for l in logs:
+        for e in l.get("entries") or []:
+            if e.get("exercise_id") != exercise_id:
+                continue
+            name = name or e.get("exercise_name")
+            sets = [s for s in (e.get("sets") or []) if (s.get("load") or 0) > 0]
+            if not sets:
+                continue
+            best = max(sets, key=lambda s: s.get("load") or 0)
+            points.append({"date": l.get("date") or l.get("created_at"),
+                           "week": l.get("week"), "session": l.get("session_title"),
+                           "load": best.get("load"), "reps": best.get("reps"),
+                           "sets": len(sets),
+                           "volume": round(sum((s.get("load") or 0) * (s.get("reps") or 0) for s in sets))})
+    if not points and not name:
+        ex = await db.exercises.find_one({"id": exercise_id}, {"_id": 0, "name": 1})
+        name = (ex or {}).get("name")
+    return {"exercise_id": exercise_id, "exercise_name": name, "points": points,
+            "pb": max((p["load"] for p in points), default=None)}
+
+
 @api.get("/member/checkin/current")
 async def current_checkin(u: dict = Depends(current_user)):
     _, _, current_week = await _program_state(u)
