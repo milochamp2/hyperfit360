@@ -30,13 +30,27 @@ LOCAL_APP = "http://localhost:8081"
 # misconfiguration rather than a developer's laptop.
 IS_HOSTED = bool(os.environ.get("RENDER") or os.environ.get("RENDER_EXTERNAL_URL"))
 
-PUBLIC_BASE_URL = (
-    os.environ.get("PUBLIC_BASE_URL")
-    or os.environ.get("RENDER_EXTERNAL_URL")
-    or LOCAL_API
-).rstrip("/")
+def _url(*candidates: str | None) -> str:
+    """The first usable URL, with the whitespace a paste leaves behind removed.
 
-APP_WEB_URL = (os.environ.get("APP_WEB_URL") or LOCAL_APP).rstrip("/")
+    A value pasted into a hosting dashboard often arrives with a trailing
+    newline. rstrip("/") does not touch it, so the URL went into an href as
+    two lines and every link built from it led nowhere.
+    """
+    for c in candidates:
+        c = (c or "").strip().strip('"\'')
+        if c:
+            return c.rstrip("/")
+    return ""
+
+
+PUBLIC_BASE_URL = _url(
+    os.environ.get("PUBLIC_BASE_URL"),
+    os.environ.get("RENDER_EXTERNAL_URL"),
+    LOCAL_API,
+)
+
+APP_WEB_URL = _url(os.environ.get("APP_WEB_URL"), LOCAL_APP)
 
 
 def is_local(url: str) -> bool:
@@ -51,6 +65,13 @@ def check() -> list[str]:
             "PUBLIC_BASE_URL points at localhost on a hosted deploy. OAuth "
             "callbacks and emailed report links will be unreachable. Set it to "
             "the API's public URL.")
+    # The app URL pointing at the API is the mistake that sends a member
+    # finishing an OAuth connection to a page that does not exist.
+    if IS_HOSTED and APP_WEB_URL == PUBLIC_BASE_URL:
+        problems.append(
+            "APP_WEB_URL is the same as PUBLIC_BASE_URL. It should be where "
+            "members open the app, not the API - anyone finishing a MyZone or "
+            "Strava connection will be sent to a page that does not exist.")
     if IS_HOSTED and PUBLIC_BASE_URL.startswith("http://"):
         problems.append(
             "PUBLIC_BASE_URL is http, not https. Apple and Google both refuse "
