@@ -21,6 +21,9 @@ const BLANK: EntryV = { sets: [], rounds: 0, minutes: "", distance: "", rpe: "",
 
 const EFFORT_SCALE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
+// Strava's own orange, as their API agreement requires wherever they appear.
+const STRAVA_ORANGE = "#FC4C02";
+
 function Stepper({ value, onChange, step = 2.5, testID }: any) {
   const num = parseFloat(value) || 0;
   return (
@@ -177,6 +180,9 @@ export default function SessionLog() {
   const [maxBpm, setMaxBpm] = useState("");
   const [sessionNotes, setSessionNotes] = useState("");
   const [feel, setFeel] = useState<string | null>(null);
+  // Strava runs, fetched only when a session actually has a timed pod.
+  const [runs, setRuns] = useState<any[] | null>(null);
+  const [runsFor, setRunsFor] = useState<string | null>(null);
   const [effort, setEffort] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -252,6 +258,29 @@ export default function SessionLog() {
   // Hybrid X and Boxing are coach-led: there is no sheet to fill in, so the
   // whole session is one check-in rather than a log against every station.
   const checkIn = data.session.log_style === "feel";
+
+  // Asked for only when a member taps, so a session with no runs in it never
+  // calls Strava at all - their rate limit is per application, not per member.
+  const openRuns = async (ex: string) => {
+    setRunsFor(ex);
+    if (runs === null) {
+      try { setRuns((await api.get("/member/strava/runs")).runs || []); }
+      catch { setRuns([]); }
+    }
+  };
+
+  const fillFromRun = (ex: string, run: any) => {
+    setEntries((cur) => ({
+      ...cur,
+      [ex]: {
+        ...cur[ex],
+        minutes: run.minutes != null ? String(run.minutes) : cur[ex].minutes,
+        distance: run.distance_km != null ? String(run.distance_km) : cur[ex].distance,
+        completed: true,
+      },
+    }));
+    setRunsFor(null);
+  };
 
   const togglePain = (ex: string) =>
     setEntries((cur) => ({ ...cur, [ex]: { ...cur[ex], pain_flag: !cur[ex].pain_flag } }));
@@ -442,6 +471,47 @@ export default function SessionLog() {
                       onChange={(v: string) => setTimed(pod.exercise_id, "rpe", v)}
                       testID={`effort-${pod.exercise_id}`} />
                   </View>
+
+                  {/* Strava already has the minutes and the distance. */}
+                  {runsFor === pod.exercise_id ? (
+                    <View style={{ marginTop: space.sm, gap: 6 }}>
+                      {runs === null ? (
+                        <AppText variant="small" style={{ color: colors.faint }}>Looking for your runs…</AppText>
+                      ) : !runs.length ? (
+                        <AppText variant="small" style={{ color: colors.faint }}>
+                          No recent runs on Strava. Connect it from Programs → Connected apps,
+                          or just type the numbers in.
+                        </AppText>
+                      ) : runs.slice(0, 6).map((r: any) => (
+                        <Pressable key={r.id} testID={`strava-fill-${r.id}`}
+                          onPress={() => fillFromRun(pod.exercise_id, r)}
+                          style={styles.runRow}>
+                          <View style={{ flex: 1 }}>
+                            <AppText variant="small" style={{ color: colors.onSurface }} numberOfLines={1}>{r.name}</AppText>
+                            <AppText variant="small" style={{ color: colors.faint, fontSize: 11 }}>
+                              {new Date(r.start).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+                            </AppText>
+                          </View>
+                          <AppText variant="small" style={{ color: colors.onSurface }}>
+                            {r.distance_km ? `${r.distance_km} km` : ""}{r.minutes ? ` · ${r.minutes} min` : ""}
+                          </AppText>
+                        </Pressable>
+                      ))}
+                      {runs?.length ? (
+                        <AppText variant="small" style={{ color: colors.faint, fontSize: 10, textAlign: "right" }}>
+                          Powered by Strava
+                        </AppText>
+                      ) : null}
+                    </View>
+                  ) : (
+                    <Pressable onPress={() => openRuns(pod.exercise_id)}
+                      testID={`strava-open-${pod.exercise_id}`} style={styles.stravaBtn}>
+                      <Feather name="download" size={13} color={STRAVA_ORANGE} />
+                      <AppText variant="small" style={{ color: STRAVA_ORANGE, fontFamily: font.displaySemi }}>
+                        Fill from Strava
+                      </AppText>
+                    </Pressable>
+                  )}
                 </>
               ) : null}
 
@@ -564,6 +634,16 @@ const styles = StyleSheet.create({
   stepper: { flexDirection: "row", alignItems: "center", backgroundColor: colors.panel2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border },
   stepBtn: { paddingHorizontal: 8, paddingVertical: 9 },
   stepInput: { flex: 1, textAlign: "center", color: colors.onSurface, fontFamily: font.displaySemi, fontSize: 16, paddingVertical: 8 },
+  stravaBtn: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6,
+    marginTop: space.sm, paddingVertical: 9, borderRadius: radius.sm,
+    borderWidth: 1, borderColor: STRAVA_ORANGE + "66", backgroundColor: STRAVA_ORANGE + "11",
+  },
+  runRow: {
+    flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8,
+    paddingHorizontal: 10, borderRadius: radius.sm, backgroundColor: colors.panel2,
+    borderWidth: 1, borderColor: colors.border,
+  },
   pickRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   pickChip: {
     paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.sm, minWidth: 38,

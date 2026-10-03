@@ -23,6 +23,7 @@ import apple_auth
 import google_auth
 import media
 import myzone
+import strava
 import whatsapp
 import ai
 from content import (
@@ -1608,6 +1609,7 @@ async def admin_integrations(u: dict = Depends(require_roles("admin"))):
     whatsapp_hook = missing("WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN")
     photos = missing("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET")
     google = missing("GOOGLE_CLIENT_IDS")
+    strava_vars = missing("STRAVA_CLIENT_ID", "STRAVA_CLIENT_SECRET")
     email = missing("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD")
 
     items = [
@@ -1629,6 +1631,10 @@ async def admin_integrations(u: dict = Depends(require_roles("admin"))):
          "missing": whatsapp_send + whatsapp_hook,
          "note": "Messages queue and deliver once this is on. Sending without "
                  "the webhook means replies never come back."},
+        {"key": "strava", "name": "Strava",
+         "ready": not strava_vars, "missing": strava_vars,
+         "note": "Members connect their own Strava so their runs fill in the "
+                 "timed pods instead of being typed twice."},
         {"key": "photos", "name": "Photo uploads",
          "ready": not photos, "missing": photos,
          "note": "Profile pictures and event images are disabled without it."},
@@ -3311,6 +3317,138 @@ async def _myzone_access_token(acct: dict) -> str:
         "expires_at": tok.get("expires_at"),
     }})
     return tok.get("access_token")
+
+
+# ============================ Strava ============================
+# A member connects their own Strava account and the runs they already record
+# there fill in the timed pods here - the Youth Program's runs and the race
+# simulation - rather than being typed in twice.
+
+async def _strava_access(member_id: str) -> tuple[str, dict]:
+    """A usable access token, refreshing first if it has aged out.
+
+    Strava's tokens last six hours, so every caller would otherwise need to
+    remember to check. They do not; this does.
+    """
+    conn = await db.strava_accounts.find_one({"member_id": member_id}, NO_ID)
+    if not conn:
+        raise HTTPException(400, "Strava is not connected")
+    if not strava.expired(conn):
+        return conn["access_token"], conn
+
+    fresh = await strava.refresh(conn["refresh_token"])
+    await db.strava_accounts.update_one({"member_id": member_id}, {"$set": {
+        "access_token": fresh["access_token"], "refresh_token": fresh["refresh_token"],
+        "expires_at": fresh["expires_at"]}})
+    return fresh["access_token"], {**conn, **fresh}
+
+
+@api.get("/member/strava/status")
+async def strava_status(u: dict = Depends(current_user)):
+    conn = await db.strava_accounts.find_one({"member_id": u["id"]}, NO_ID)
+    base = {**strava.status(), "connected": bool(conn)}
+    if conn:
+        base.update({"athlete_name": conn.get("athlete_name"),
+                     "connected_at": conn.get("connected_at")})
+    return base
+
+
+@api.get("/member/strava/authorize")
+async def strava_authorize(u: dict = Depends(current_user)):
+    # The callback is a bare browser redirect with no Authorization header, so
+    # the member is carried across in a short-lived signed state token.
+    state = make_token(u["id"], "strava_state", minutes=10)
+    return {"url": strava.authorize_url(state)}
+
+
+@api.get("/member/strava/callback")
+async def strava_callback(code: str | None = None, state: str | None = None,
+                          error: str | None = None, scope: str | None = None):
+    """Public on purpose - Strava redirects the browser here with no app credentials."""
+    if error or not code or not state:
+        return _oauth_page("Not connected",
+                           "Strava didn't finish the connection. You can try again from "
+                           "Programs → Connected apps.", ok=False)
+    try:
+        member_id = decode_token(state, "strava_state")["sub"]
+    except HTTPException:
+        return _oauth_page("Link expired",
+                           "That connection link has expired. Start again from "
+                           "Programs → Connected apps.", ok=False)
+    member = await db.users.find_one({"id": member_id, "disabled": {"$ne": True}}, NO_ID)
+    if not member:
+        return _oauth_page("Not connected",
+                           "We couldn't match that to an active HYPERFIT360 account.", ok=False)
+
+    # Strava lets the member untick scopes on their own consent screen, so a
+    # connection can come back without permission to read anything.
+    if scope and "activity:read" not in scope:
+        return _oauth_page("Not connected",
+                           "Strava connected without permission to read your activities, "
+                           "so there would be nothing to fill in. Try again and leave the "
+                           "activity permission ticked.", ok=False)
+    try:
+        tok = await strava.exchange_code(code)
+    except HTTPException as e:
+        return _oauth_page("Not connected", str(e.detail), ok=False)
+
+    await db.strava_accounts.replace_one({"member_id": member_id}, {
+        "member_id": member_id,
+        "athlete_id": tok.get("athlete_id"),
+        "athlete_name": tok.get("athlete_name"),
+        "access_token": tok.get("access_token"),
+        "refresh_token": tok.get("refresh_token"),
+        "expires_at": tok.get("expires_at"),
+        "connected_at": now_iso(),
+        "cached_at": None,
+        "cached_activities": None,
+    }, upsert=True)
+    await audit(member_id, member.get("role", "member"), "strava_connected", member_id, {})
+    logger.info("Strava connected for member %s", member_id)
+    return _oauth_page("Strava connected",
+                       "Your runs will now fill themselves in. You can close this and go "
+                       "back to the app.", ok=True)
+
+
+@api.delete("/member/strava")
+async def strava_disconnect(u: dict = Depends(current_user)):
+    """Disconnect, and tell Strava so.
+
+    Dropping our copy alone would leave HYPERFIT360 listed in the member's
+    Strava settings forever - theirs to be rid of, not ours to keep.
+    """
+    conn = await db.strava_accounts.find_one({"member_id": u["id"]}, NO_ID)
+    if conn:
+        await strava.deauthorize(conn.get("access_token"))
+        await db.strava_accounts.delete_one({"member_id": u["id"]})
+        await audit(u["id"], u["role"], "strava_disconnected", u["id"])
+    return {"ok": True}
+
+
+@api.get("/member/strava/runs")
+async def strava_runs(days: int = 30, u: dict = Depends(current_user)):
+    """The member's recent runs, newest first, for filling in a timed pod.
+
+    Cached briefly: Strava's rate limit is per application rather than per
+    member, so one person refreshing hard would slow the whole gym down.
+    """
+    from datetime import timedelta as _td
+    access, conn = await _strava_access(u["id"])
+
+    cached_at = conn.get("cached_at")
+    if cached_at and conn.get("cached_activities") is not None:
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(cached_at)
+        if age < _td(minutes=strava.CACHE_MINUTES):
+            return {"runs": conn["cached_activities"], "cached": True, "brand": strava.BRAND}
+
+    days = max(1, min(180, days))
+    after = datetime.now(timezone.utc) - _td(days=days)
+    activities = await strava.list_activities(access, after=after)
+    runs = [a for a in activities if strava.is_run(a)]
+
+    await db.strava_accounts.update_one({"member_id": u["id"]}, {"$set": {
+        "cached_at": now_iso(), "cached_activities": runs, "last_sync": now_iso()}})
+    return {"runs": runs, "cached": False, "brand": strava.BRAND}
 
 
 @api.get("/member/myzone/status")

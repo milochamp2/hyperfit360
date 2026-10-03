@@ -115,6 +115,14 @@ services:
       - key: APPLE_PRIVATE_KEY   # paste the .p8 contents as-is
         sync: false
 
+      # --- Strava: members connect their own account so runs fill themselves in.
+      # developers.strava.com > My API Application. The Authorization Callback
+      # Domain there must be api.hyperfit.com.au - domain only, no path. ---
+      - key: STRAVA_CLIENT_ID
+        sync: false
+      - key: STRAVA_CLIENT_SECRET
+        sync: false
+
       # --- Coach chat: members message in the app, coaches answer in WhatsApp ---
       # Meta > WhatsApp > API Setup. Webhook URL to give Meta:
       #   https://api.hyperfit.com.au/webhook/whatsapp  (subscribe to "messages")
