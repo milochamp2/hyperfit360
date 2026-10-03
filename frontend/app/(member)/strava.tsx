@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { View, ScrollView, RefreshControl, Linking, Platform } from "react-native";
+import { View, ScrollView, RefreshControl, Linking, Platform, Pressable, Image } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { api } from "@/src/api";
@@ -9,6 +9,12 @@ import { colors, space, radius, font } from "@/src/theme";
 // Strava's own orange. Their API agreement requires their colour and wording
 // on the connect button and an attribution wherever their data is shown.
 const STRAVA_ORANGE = "#FC4C02";
+
+// Strava's own artwork, unaltered, from their brand pack. Their API agreement
+// asks for their button and their attribution rather than ones we draw.
+const STRAVA_CONNECT_BTN = require("@/assets/images/strava-connect.png");
+const STRAVA_POWERED = require("@/assets/images/strava-powered.png");
+const STRAVA_MARK = require("@/assets/images/strava-mark.png");
 
 const when = (iso?: string) => {
   if (!iso) return "";
@@ -82,10 +88,7 @@ export default function Strava() {
         ) : !data.connected ? (
           <>
             <Card style={{ alignItems: "center", paddingVertical: space.xl }}>
-              <View style={{ width: 64, height: 64, borderRadius: radius.md, backgroundColor: STRAVA_ORANGE + "22",
-                             alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name="walk" size={30} color={STRAVA_ORANGE} />
-              </View>
+              <Image source={STRAVA_MARK} style={{ width: 150, height: 51 }} resizeMode="contain" />
               <AppText variant="h3" style={{ marginTop: space.md, textAlign: "center" }}>
                 Connect your Strava
               </AppText>
@@ -95,14 +98,11 @@ export default function Strava() {
               </AppText>
             </Card>
 
-            <Button
-              title={brand.connect_label || "Connect with Strava"}
-              icon="link"
-              loading={busy}
-              onPress={connect}
-              testID="strava-connect"
-              style={{ backgroundColor: STRAVA_ORANGE }}
-            />
+            {/* Their button, their artwork. Not one of ours tinted orange. */}
+            <Pressable onPress={connect} disabled={busy} testID="strava-connect"
+              style={({ pressed }: any) => [{ alignSelf: "center", opacity: pressed || busy ? 0.75 : 1 }]}>
+              <Image source={STRAVA_CONNECT_BTN} style={{ width: 237, height: 48 }} resizeMode="contain" />
+            </Pressable>
 
             <AppText variant="small" style={{ color: colors.faint, textAlign: "center" }}>
               We only ever read your activities, never post to Strava, and you can
@@ -156,9 +156,9 @@ export default function Strava() {
             ))}
 
             {/* Required by Strava's API agreement wherever their data appears. */}
-            <AppText variant="small" style={{ color: colors.faint, textAlign: "center", marginTop: space.sm }}>
-              {brand.powered_by || "Powered by Strava"}
-            </AppText>
+            <Image source={STRAVA_POWERED} accessibilityLabel={brand.powered_by || "Powered by Strava"}
+              style={{ width: 146, height: 15, alignSelf: "center", marginTop: space.sm, opacity: 0.8 }}
+              resizeMode="contain" />
           </>
         )}
 

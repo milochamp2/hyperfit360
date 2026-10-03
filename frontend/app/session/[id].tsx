@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { View, Pressable, TextInput, StyleSheet } from "react-native";
+import { View, Pressable, TextInput, StyleSheet, Image } from "react-native";
 import { KeyboardAwareScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Feather, Ionicons } from "@expo/vector-icons";
@@ -23,6 +23,8 @@ const EFFORT_SCALE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 // Strava's own orange, as their API agreement requires wherever they appear.
 const STRAVA_ORANGE = "#FC4C02";
+// Strava's own attribution artwork, unaltered, as their agreement requires.
+const STRAVA_POWERED = require("@/assets/images/strava-powered.png");
 
 function Stepper({ value, onChange, step = 2.5, testID }: any) {
   const num = parseFloat(value) || 0;
@@ -498,9 +500,9 @@ export default function SessionLog() {
                         </Pressable>
                       ))}
                       {runs?.length ? (
-                        <AppText variant="small" style={{ color: colors.faint, fontSize: 10, textAlign: "right" }}>
-                          Powered by Strava
-                        </AppText>
+                        <Image source={STRAVA_POWERED} accessibilityLabel="Powered by Strava"
+                          style={{ width: 97, height: 10, alignSelf: "flex-end", opacity: 0.8 }}
+                          resizeMode="contain" />
                       ) : null}
                     </View>
                   ) : (

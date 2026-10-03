@@ -12,6 +12,7 @@ const WHATSAPP_GREEN = "#25D366";
 const MYZONE_LOGO = require("@/assets/images/myzone.png");
 // Strava's own orange, as their API agreement requires.
 const STRAVA_ORANGE = "#FC4C02";
+const STRAVA_LOGO = require("@/assets/images/strava-mark.png");
 
 /** One program row. Collapsed by default; expands in place rather than navigating. */
 function ProgramRow({ c, open, onToggle, router }: any) {
@@ -206,7 +207,7 @@ export default function Programs() {
           onPress={() => router.push("/(member)/whatsapp")}
         />
         <ConnectRow
-          testID="connect-strava" name="Strava" colour={STRAVA_ORANGE} icon="walk"
+          testID="connect-strava" name="Strava" colour={STRAVA_ORANGE} logo={STRAVA_LOGO}
           connected={!!st?.connected}
           sub={st?.connected ? `Connected as ${st.athlete_name || "Strava"}` : "Let your runs fill themselves in"}
           onPress={() => router.push("/(member)/strava")}
