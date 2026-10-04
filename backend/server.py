@@ -1613,7 +1613,9 @@ async def admin_integrations(u: dict = Depends(require_roles("admin"))):
     google = missing("GOOGLE_CLIENT_IDS")
     strava_vars = missing("STRAVA_CLIENT_ID", "STRAVA_CLIENT_SECRET")
     email = missing("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD")
-    anthropic_key = missing("ANTHROPIC_API_KEY")
+    # Either key switches the AI features on, so neither alone is "missing"
+    # while the other is set.
+    ai_keys = [] if ai.configured() else ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"]
 
     items = [
         {"key": "apple_signin", "name": "Sign in with Apple",
@@ -1641,12 +1643,14 @@ async def admin_integrations(u: dict = Depends(require_roles("admin"))):
         {"key": "photos", "name": "Photo uploads",
          "ready": not photos, "missing": photos,
          "note": "Profile pictures and event images are disabled without it."},
-        {"key": "ai", "name": f"Claude ({ai.MODEL})",
-         "ready": not anthropic_key, "missing": anthropic_key,
+        {"key": "ai",
+         "name": f"{ai.PROVIDER or 'AI'} ({ai.MODEL})" if ai.configured() else "AI drafting",
+         "ready": ai.configured(), "missing": ai_keys,
          "note": "Three staff-facing features need it: the coach's assistant, "
                  "suggested replies on a check-in, and sample meal plans. "
                  "Without it each one says so instead of answering. No member "
-                 "feature depends on it."},
+                 "feature depends on it. Either key works - set AI_PROVIDER to "
+                 "choose when both are present."},
     ]
     return {"integrations": items,
             "ready_count": sum(1 for i in items if i["ready"]),

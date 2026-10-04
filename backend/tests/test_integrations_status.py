@@ -14,7 +14,7 @@ TIMEOUT = 30
 
 SECRET_VARS = ("APPLE_PRIVATE_KEY", "APPLE_KEY_ID", "WHATSAPP_ACCESS_TOKEN",
                "WHATSAPP_APP_SECRET", "CLOUDINARY_API_SECRET", "SMTP_PASSWORD",
-               "ANTHROPIC_API_KEY")
+               "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
 
 
 def _status(api, auth):
@@ -72,11 +72,18 @@ class TestEveryCredentialIsListed:
     so did not look at it.
     """
 
-    def test_the_anthropic_key_is_reported(self, api, admin_auth):
+    def test_the_ai_key_is_reported(self, api, admin_auth):
+        """Either provider's key switches the feature on, so an unready row
+        names both rather than sending someone to the wrong console."""
         row = next((i for i in _status(api, admin_auth)["integrations"] if i["key"] == "ai"), None)
-        assert row, "the Anthropic key is not listed on the integrations page"
+        assert row, "no AI provider is listed on the integrations page"
         if not row["ready"]:
-            assert row["missing"] == ["ANTHROPIC_API_KEY"]
+            assert set(row["missing"]) == {"OPENAI_API_KEY", "ANTHROPIC_API_KEY"}
+        else:
+            # A ready row names what is actually running, so the bill and the
+            # screen agree.
+            assert row["missing"] == []
+            assert any(p in row["name"].lower() for p in ("openai", "anthropic")), row["name"]
 
     def test_it_says_no_member_feature_depends_on_it(self, api, admin_auth):
         """Whether a member touches AI is the question App Review asked."""

@@ -137,8 +137,8 @@ export default function Assistant() {
               The assistant isn&apos;t switched on for this server.
             </AppText>
             <AppText variant="small" style={{ color: colors.subtle, marginTop: 6 }}>
-              It needs an Anthropic API key set as ANTHROPIC_API_KEY. Everything else in
-              the app works without it.
+              It needs an API key for OpenAI or Anthropic set on the server. Everything
+              else in the app works without it.
             </AppText>
           </Card>
         </View>

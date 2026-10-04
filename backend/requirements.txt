@@ -27,6 +27,7 @@ requests>=2.31.0
 
 # Coach reply suggestions and draft meal plans
 anthropic>=1.2.0
+openai>=1.60.0
 
 python-dotenv>=1.0.1
 tzdata>=2024.2
