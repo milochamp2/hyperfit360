@@ -280,7 +280,8 @@ export default function Assistant() {
               athlete gets a different answer from an experienced lifter. */}
           <AppText variant="label">Who is it for?</AppText>
           <ScrollView horizontal showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
+            style={{ flexGrow: 0, flexShrink: 0 }}
+            contentContainerStyle={{ gap: 8, paddingVertical: 2, alignItems: "center" }}>
             {members.map((m: any) => {
               const on = forMember === m.id;
               return (

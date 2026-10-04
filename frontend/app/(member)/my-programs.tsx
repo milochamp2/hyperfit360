@@ -201,7 +201,9 @@ export default function MyPrograms() {
         {/* Standing in front of a machine, this is how you look for an exercise. */}
         {machines.length ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.md, gap: 8 }}>
+            style={{ flexGrow: 0, flexShrink: 0 }}
+            contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.md,
+                                     gap: 8, alignItems: "center" }}>
             {[{ id: "", name: "Everything" }, ...machines].map((m) => {
               const on = (m.id || null) === onMachine;
               return (
