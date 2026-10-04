@@ -123,16 +123,22 @@ export function Motto({ style }: any) {
 
 // ---------------- Card ----------------
 export function Card({ children, style, onPress, testID }: any) {
-  const Comp: any = onPress ? Pressable : View;
-  return (
-    <Comp
-      testID={testID}
-      onPress={onPress}
-      style={({ pressed }: any) => [styles.card, style, onPress && pressed ? { opacity: 0.85 } : null]}
-    >
-      {children}
-    </Comp>
-  );
+  // Only a Pressable takes a function style. A View given one drops it
+  // silently, which took every card without an onPress - almost all of them -
+  // down to transparent, unpadded text with the caller's own style ignored too.
+  // Glass, just below, has always branched like this.
+  if (onPress) {
+    return (
+      <Pressable
+        testID={testID}
+        onPress={onPress}
+        style={({ pressed }: any) => [styles.card, style, pressed ? { opacity: 0.85 } : null]}
+      >
+        {children}
+      </Pressable>
+    );
+  }
+  return <View testID={testID} style={[styles.card, style]}>{children}</View>;
 }
 
 // ---------------- Glass ----------------
