@@ -13,7 +13,8 @@ import requests
 TIMEOUT = 30
 
 SECRET_VARS = ("APPLE_PRIVATE_KEY", "APPLE_KEY_ID", "WHATSAPP_ACCESS_TOKEN",
-               "WHATSAPP_APP_SECRET", "CLOUDINARY_API_SECRET", "SMTP_PASSWORD")
+               "WHATSAPP_APP_SECRET", "CLOUDINARY_API_SECRET", "SMTP_PASSWORD",
+               "ANTHROPIC_API_KEY")
 
 
 def _status(api, auth):
@@ -61,6 +62,26 @@ class TestWhatItSays:
         if not row["ready"]:
             assert set(row["missing"]) <= {"APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY"}
             assert row["missing"], "an unready row has to say what is outstanding"
+
+
+class TestEveryCredentialIsListed:
+    """A key this page does not mention is a key nobody knows is missing.
+
+    ANTHROPIC_API_KEY was exactly that: unset on the host, with three staff
+    features quietly answering 503 because the one screen that would have said
+    so did not look at it.
+    """
+
+    def test_the_anthropic_key_is_reported(self, api, admin_auth):
+        row = next((i for i in _status(api, admin_auth)["integrations"] if i["key"] == "ai"), None)
+        assert row, "the Anthropic key is not listed on the integrations page"
+        if not row["ready"]:
+            assert row["missing"] == ["ANTHROPIC_API_KEY"]
+
+    def test_it_says_no_member_feature_depends_on_it(self, api, admin_auth):
+        """Whether a member touches AI is the question App Review asked."""
+        row = next(i for i in _status(api, admin_auth)["integrations"] if i["key"] == "ai")
+        assert "member" in row["note"].lower()
 
 
 class TestItLeaksNothing:
