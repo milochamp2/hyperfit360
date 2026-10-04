@@ -7,9 +7,10 @@ Config:
   ANTHROPIC_API_KEY   from console.anthropic.com
   ANTHROPIC_MODEL     optional override; defaults to Claude Sonnet 5
 
-Used in exactly two places, both staff- or cache-facing rather than a chatbot:
+Used in staff- or cache-facing places rather than as a member chatbot:
   - coach reply suggestions on a weekly check-in
   - draft sample meal plans, cached per plan and calorie level
+  - the trainer's assistant, which is multi-turn and staff-only
 
 Unset the key and both degrade honestly: the caller gets a 503 it can explain,
 not a crash.
@@ -53,8 +54,8 @@ def _get_client():
     return _client
 
 
-async def complete(system: str, prompt: str, max_tokens: int = 4000) -> str:
-    """One request, one answer. Returns the text, or raises HTTPException.
+async def _ask(system: str, messages: list[dict], max_tokens: int) -> str:
+    """Send a conversation and return the reply text.
 
     Errors are translated rather than surfaced raw: an Anthropic outage or a
     billing problem is ours to explain, and its message should never reach a
@@ -68,7 +69,7 @@ async def complete(system: str, prompt: str, max_tokens: int = 4000) -> str:
             model=MODEL,
             max_tokens=max_tokens,
             system=system,
-            messages=[{"role": "user", "content": prompt}],
+            messages=messages,
         )
     except anthropic.AuthenticationError:
         logger.error("Anthropic rejected the API key")
@@ -90,3 +91,19 @@ async def complete(system: str, prompt: str, max_tokens: int = 4000) -> str:
         raise HTTPException(422, "The AI could not answer that request")
 
     return "".join(b.text for b in resp.content if b.type == "text").strip()
+
+
+async def complete(system: str, prompt: str, max_tokens: int = 4000) -> str:
+    """One request, one answer."""
+    return await _ask(system, [{"role": "user", "content": prompt}], max_tokens)
+
+
+async def converse(system: str, messages: list[dict], max_tokens: int = 2000) -> str:
+    """A conversation, so a follow-up question knows what was already asked.
+
+    `messages` alternate user and assistant, oldest first, exactly as the
+    Messages API expects them.
+    """
+    if not messages:
+        raise HTTPException(400, "Nothing to answer")
+    return await _ask(system, messages, max_tokens)

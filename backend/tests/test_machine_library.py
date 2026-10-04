@@ -1,0 +1,155 @@
+"""The floor's machines, and the exercises a member is actually offered.
+
+The rule worth testing is the gate. Several exercises in the library only work
+if a particular attachment exists, or if the manufacturer permits one-armed
+use. Offering a single-leg press to a 15-year-old because a document listed it
+is the failure this is here to prevent, so these tests check that an
+unconfirmed exercise stays out of the member's picker, that a coach can let it
+in, and - just as important - that a coach can take it back out when an
+attachment goes missing.
+"""
+import pytest
+
+from machines import MACHINES, MACHINE_EXERCISES, MACHINE_EXERCISE_DOCS
+
+# Four exercises that depend on something a coach has to confirm: one-armed use
+# on a machine the manufacturer may not allow it on, a rope, a bench, a wide bar.
+GATED = ["ex_lp04", "ex_ca17", "ex_sm07", "ex_cr02"]
+
+
+def _member_ids(s, member_auth):
+    r = s.get(f"{s.api}/member/exercises", headers=member_auth["headers"], timeout=30)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.fixture(autouse=True)
+def _api_on_session(s, api):
+    """The helpers below read the base URL off the session."""
+    s.api = api
+
+
+# ---- the library itself ---------------------------------------------------
+def test_library_is_the_document():
+    """Eight machines and fifty-nine exercises, with no id used twice.
+
+    A duplicate id would quietly merge two exercises' histories.
+    """
+    assert len(MACHINES) == 8
+    assert len(MACHINE_EXERCISES) == 59
+    ids = [d["id"] for d in MACHINE_EXERCISE_DOCS]
+    assert len(set(ids)) == len(ids)
+
+
+def test_every_exercise_belongs_to_a_machine_that_exists():
+    known = {m["id"] for m in MACHINES}
+    for d in MACHINE_EXERCISE_DOCS:
+        assert d["machine_id"] in known, d["id"]
+        assert d["machine_name"], d["id"]
+        # Every machine says how its load should be read, so a member's history
+        # never adds a Smith bar to a cable stack.
+        assert d["load_convention"], d["id"]
+
+
+def test_a_gated_exercise_says_what_needs_checking():
+    """"Conditional" with no reason is something nobody can action."""
+    for d in MACHINE_EXERCISE_DOCS:
+        if d["needs_check"]:
+            assert len(d["needs_check"]) > 20, d["id"]
+            assert d["verified"] is False, d["id"]
+        else:
+            assert d["verified"] is True, d["id"]
+
+
+def test_most_of_the_library_is_usable_without_a_check():
+    """A gate that hides most of the library is a gate nobody will respect.
+
+    Ordinary machine work - a leg press, a pulldown on the bar it came with -
+    needs no confirmation. Only genuinely conditional setups do.
+    """
+    gated = [d for d in MACHINE_EXERCISE_DOCS if d["needs_check"]]
+    assert len(gated) < len(MACHINE_EXERCISE_DOCS) / 2
+
+
+# ---- what a member is offered --------------------------------------------
+def test_member_gets_the_library_with_its_detail(s, member_auth):
+    body = _member_ids(s, member_auth)
+    assert len(body["machines"]) == 8
+    by_id = {e["id"]: e for e in body["exercises"]}
+
+    press = by_id["ex_lp01"]
+    assert press["machine_name"] == "Nautilus Impact seated leg press"
+    assert press["muscles"] == ["Quadriceps", "Glutes"]
+    assert press["default_reps"] == "10-15"
+    assert press["rest_sec"] == 120
+    assert "foot" in press["setup"].lower()
+    assert press["avoid"]
+
+
+def test_the_clubs_own_exercises_are_still_there(s, member_auth):
+    """One library, so a lift in someone's own program shares its history with
+    the same lift on a board."""
+    body = _member_ids(s, member_auth)
+    cats = {e.get("category") for e in body["exercises"]}
+    assert "machine" in cats
+    assert cats & {"upper", "lower"}, cats
+
+
+def test_unconfirmed_exercises_are_not_offered(s, member_auth):
+    body = _member_ids(s, member_auth)
+    offered = {e["id"] for e in body["exercises"]}
+    for eid in GATED:
+        assert eid not in offered, f"{eid} was offered before anyone checked the equipment"
+
+
+def test_machines_report_which_exercises_are_on_them(s, member_auth):
+    body = _member_ids(s, member_auth)
+    offered = {e["id"] for e in body["exercises"]}
+    for m in body["machines"]:
+        assert m["setup"] and m["confirm"]
+        # A machine only lists exercises the member can actually pick.
+        for eid in m["exercise_ids"]:
+            assert eid in offered
+
+
+# ---- the coach's view ----------------------------------------------------
+def test_a_member_cannot_see_the_coach_view(s, member_auth):
+    r = s.get(f"{s.api}/coach/machines", headers=member_auth["headers"], timeout=30)
+    assert r.status_code == 403
+
+
+def test_coach_sees_everything_including_what_needs_checking(s, admin_auth):
+    r = s.get(f"{s.api}/coach/machines", headers=admin_auth["headers"], timeout=30)
+    assert r.status_code == 200, r.text
+    machines = r.json()["machines"]
+    assert sum(len(m["exercises"]) for m in machines) == 59
+    assert sum(m["awaiting_check"] for m in machines) > 0
+    gated = [e for m in machines for e in m["exercises"] if e["id"] in GATED]
+    assert len(gated) == len(GATED)
+    for e in gated:
+        assert e["needs_check"], e["id"]
+
+
+def test_a_coach_can_let_an_exercise_in_and_take_it_back_out(s, admin_auth, member_auth):
+    """Withdrawing matters as much as confirming: an attachment that has gone
+    missing should take its exercises out of the picker again."""
+    eid = "ex_lp04"
+    url = f"{s.api}/coach/machines/exercise/{eid}/verify"
+
+    assert s.post(url, json={"verified": True}, headers=admin_auth["headers"], timeout=30).status_code == 200
+    assert eid in {e["id"] for e in _member_ids(s, member_auth)["exercises"]}
+
+    assert s.post(url, json={"verified": False}, headers=admin_auth["headers"], timeout=30).status_code == 200
+    assert eid not in {e["id"] for e in _member_ids(s, member_auth)["exercises"]}
+
+
+def test_verifying_something_that_is_not_a_machine_exercise_is_a_404(s, admin_auth):
+    r = s.post(f"{s.api}/coach/machines/exercise/ex_nope/verify",
+               json={"verified": True}, headers=admin_auth["headers"], timeout=30)
+    assert r.status_code == 404
+
+
+def test_a_member_cannot_confirm_their_own_equipment(s, member_auth):
+    r = s.post(f"{s.api}/coach/machines/exercise/ex_lp04/verify",
+               json={"verified": True}, headers=member_auth["headers"], timeout=30)
+    assert r.status_code == 403

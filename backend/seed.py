@@ -11,6 +11,7 @@ from content import (
     TWELVE_WEEK_ID, TWELVE_WEEK_SCHEDULE, TWELVE_WEEK_SESSIONS, LOWER_BODY_SESSION, UPPER_BODY_SESSION,
     HYBRID_SESSIONS, STRENGTH_P1_SESSIONS, STRENGTH_P2_SESSIONS,
 )
+from machines import MACHINES, MACHINE_EXERCISE_DOCS
 
 SEED_VERSION = 8
 
@@ -337,9 +338,33 @@ def _build_class_pods(pods):
     return out
 
 
+async def ensure_machines():
+    """Idempotent: the floor's machines and every exercise they support.
+
+    Separate from the club's program exercises. These are what a member picks
+    from when they build their own program, so a fix to a setup note or a rep
+    range should reach them on the next deploy without a reseed.
+
+    `verified` is written only on insert. A coach confirming a conditional
+    exercise on the floor is a fact about the gym, not about this file, and a
+    deploy must not undo it.
+    """
+    for m in MACHINES:
+        await db.machines.update_one({"id": m["id"]}, {"$set": m}, upsert=True)
+
+    for doc in MACHINE_EXERCISE_DOCS:
+        d = dict(doc)
+        verified = d.pop("verified")
+        await db.exercises.update_one(
+            {"id": d["id"]},
+            {"$set": d, "$setOnInsert": {"verified": verified}},
+            upsert=True)
+
+
 async def ensure_classes():
     """Idempotent: upsert class programs, sessions and their exercises.
     NEVER touches users or workout logs."""
+    await ensure_machines()
     exercises = {}
     for sid, (title, focus, category, pods) in CLASS_SESSION_DEFS.items():
         for pid, name, _m in pods:

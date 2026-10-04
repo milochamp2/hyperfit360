@@ -7,7 +7,16 @@ import { api } from "@/src/api";
 import { AppText, Header, Card, Button, Loading } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
-type Ex = { id: string; name: string; category?: string; cues?: string };
+type Ex = {
+  id: string; name: string; category?: string; cues?: string;
+  // Everything the machine library records, absent on the club's own exercises
+  // and on anything a member added themselves.
+  machine_id?: string; machine_name?: string; load_convention?: string;
+  muscles?: string[]; level?: string; default_sets?: number; default_reps?: string;
+  rest_sec?: number; setup?: string; perform?: string; avoid?: string; per_side?: boolean;
+};
+type Machine = { id: string; name: string; uses: string[]; load: string;
+                 setup: string; confirm: string; exercise_ids: string[] };
 type Pod = { exercise_id: string; exercise_name: string; sets: number; reps: string };
 type Program = { id: string; title: string; pods: number; exercises: string[] };
 type Template = { id: string; title: string; class: string; focus?: string; pods: Pod[] };
@@ -16,6 +25,19 @@ const inputStyle = {
   height: 44, paddingHorizontal: 12, backgroundColor: colors.panel2, borderRadius: radius.sm,
   borderWidth: 1, borderColor: colors.border, color: colors.onSurface, fontFamily: font.body,
 } as const;
+
+/** One labelled line of an exercise's instructions. */
+function Detail({ label, text, tone }: { label: string; text: string; tone?: string }) {
+  return (
+    <View>
+      <AppText variant="small" style={{ color: tone || colors.brand, fontSize: 10,
+                                        textTransform: "uppercase", letterSpacing: 0.5 }}>
+        {label}
+      </AppText>
+      <AppText variant="small" style={{ color: colors.subtle, marginTop: 2 }}>{text}</AppText>
+    </View>
+  );
+}
 
 /**
  * A member's own programs.
@@ -40,9 +62,13 @@ export default function MyPrograms() {
 
   // The exercise picker.
   const [library, setLibrary] = useState<Ex[]>([]);
+  const [machines, setMachines] = useState<Machine[]>([]);
   const [picking, setPicking] = useState(false);
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
+  // Which machine the list is narrowed to, and which row is opened up.
+  const [onMachine, setOnMachine] = useState<string | null>(null);
+  const [openEx, setOpenEx] = useState<string | null>(null);
 
   // Starting from one of the club's sheets rather than an empty program.
   const [templates, setTemplates] = useState<Template[] | null>(null);
@@ -58,14 +84,23 @@ export default function MyPrograms() {
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const openPicker = async () => {
-    setPicking(true); setSearch("");
+    setPicking(true); setSearch(""); setOnMachine(null); setOpenEx(null);
     if (!library.length) {
-      try { setLibrary((await api.get("/member/exercises")).exercises || []); } catch {}
+      try {
+        const d = await api.get("/member/exercises");
+        setLibrary(d.exercises || []);
+        setMachines(d.machines || []);
+      } catch {}
     }
   };
 
+  // Start from what the exercise was written for. The machine library gives
+  // every exercise its own sets and reps, and they are better than 3 x 10.
   const addPod = (ex: Ex) => {
-    setPods((cur) => [...cur, { exercise_id: ex.id, exercise_name: ex.name, sets: 3, reps: "10" }]);
+    setPods((cur) => [...cur, {
+      exercise_id: ex.id, exercise_name: ex.name,
+      sets: ex.default_sets || 3, reps: ex.default_reps || "10",
+    }]);
     setPicking(false);
   };
 
@@ -140,38 +175,125 @@ export default function MyPrograms() {
   // ---------------------------------------------------------------- picker --
   if (picking) {
     const q = search.trim().toLowerCase();
-    const shown = q ? library.filter((e) => e.name.toLowerCase().includes(q)) : library;
+    // Search what someone would actually type: the exercise, the machine it is
+    // on, or the muscle they came in to train.
+    const matches = (e: Ex) =>
+      e.name.toLowerCase().includes(q) ||
+      (e.machine_name || "").toLowerCase().includes(q) ||
+      (e.muscles || []).some((m) => m.toLowerCase().includes(q));
+    let shown = q ? library.filter(matches) : library;
+    if (onMachine) shown = shown.filter((e) => e.machine_id === onMachine);
     const exact = library.some((e) => e.name.toLowerCase() === q);
+    const machine = machines.find((m) => m.id === onMachine);
+
     return (
       <View style={{ flex: 1, backgroundColor: colors.surface }} testID="exercise-picker">
-        <Header title="Add an exercise" subtitle="Search the club's list, or add your own"
+        <Header title="Add an exercise" subtitle="Pick a machine, search, or add your own"
           onBack={() => setPicking(false)} />
         <View style={{ padding: space.lg, paddingBottom: 0 }}>
           <TextInput
-            testID="exercise-search" value={search} onChangeText={setSearch} autoFocus
-            placeholder="Search exercises and machines" placeholderTextColor={colors.faint}
+            testID="exercise-search" value={search} onChangeText={setSearch}
+            placeholder="Search exercises, machines or muscles" placeholderTextColor={colors.faint}
             style={inputStyle}
           />
         </View>
+
+        {/* Standing in front of a machine, this is how you look for an exercise. */}
+        {machines.length ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.md, gap: 8 }}>
+            {[{ id: "", name: "Everything" }, ...machines].map((m) => {
+              const on = (m.id || null) === onMachine;
+              return (
+                <Pressable key={m.id || "all"} testID={`machine-chip-${m.id || "all"}`}
+                  onPress={() => { setOnMachine(m.id || null); setOpenEx(null); }}
+                  style={{
+                    paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.sm,
+                    borderWidth: 1, borderColor: on ? colors.brand : colors.border,
+                    backgroundColor: on ? colors.brand + "22" : colors.panel2,
+                  }}>
+                  <AppText variant="small"
+                    style={{ color: on ? colors.brand : colors.subtle }}>{m.name}</AppText>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+
         <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.sm, paddingBottom: 40 }}
           keyboardShouldPersistTaps="handled">
+          {/* How this machine's weight should be read, so a member's own
+              history compares like with like. */}
+          {machine ? (
+            <Card testID="machine-note">
+              <AppText variant="small" style={{ color: colors.subtle }}>{machine.setup}</AppText>
+              <AppText variant="small" style={{ color: colors.faint, marginTop: 6 }}>
+                {machine.load}
+              </AppText>
+            </Card>
+          ) : null}
+
           {q.length >= 2 && !exact ? (
             <Button title={`Add "${search.trim()}"`} icon="plus" small loading={adding}
               onPress={addNewExercise} testID="exercise-add-new" />
           ) : null}
-          {shown.map((ex) => (
-            <Pressable key={ex.id} testID={`exercise-${ex.id}`} onPress={() => addPod(ex)}>
-              <Card style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <AppText variant="body" style={{ color: colors.onSurface }}>{ex.name}</AppText>
-                  {ex.category ? <AppText variant="small" style={{ color: colors.faint }}>{ex.category}</AppText> : null}
+
+          {shown.map((ex) => {
+            const open = openEx === ex.id;
+            const sub = [ex.machine_name, (ex.muscles || []).join(", ")].filter(Boolean).join(" · ")
+              || ex.category;
+            return (
+              <Card key={ex.id} testID={`exercise-${ex.id}`}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  {/* Opening a row explains the exercise; the + puts it in. Two
+                      separate taps, so nobody adds something to find out what
+                      it is. */}
+                  <Pressable style={{ flex: 1 }} testID={`exercise-open-${ex.id}`}
+                    onPress={() => setOpenEx(open ? null : ex.id)}>
+                    <AppText variant="body" style={{ color: colors.onSurface }}>{ex.name}</AppText>
+                    {sub ? (
+                      <AppText variant="small" style={{ color: colors.faint, marginTop: 2 }}
+                        numberOfLines={2}>{sub}</AppText>
+                    ) : null}
+                  </Pressable>
+                  {ex.level === "intermediate" ? (
+                    <View style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.sm,
+                                   backgroundColor: colors.panel2, borderWidth: 1, borderColor: colors.border }}>
+                      <AppText variant="small" style={{ color: colors.subtle, fontSize: 10 }}>
+                        Ask a coach
+                      </AppText>
+                    </View>
+                  ) : null}
+                  <Pressable testID={`exercise-add-${ex.id}`} onPress={() => addPod(ex)}
+                    hitSlop={8} style={{ padding: 4 }}>
+                    <Feather name="plus" size={18} color={colors.brand} />
+                  </Pressable>
                 </View>
-                <Feather name="plus" size={18} color={colors.brand} />
+
+                {open && (ex.setup || ex.cues) ? (
+                  <View style={{ marginTop: space.md, gap: space.sm, borderTopWidth: 1,
+                                 borderTopColor: colors.border, paddingTop: space.md }}>
+                    {ex.default_sets ? (
+                      <AppText variant="small" style={{ color: colors.subtle }}>
+                        {ex.default_sets} x {ex.default_reps}
+                        {ex.per_side ? " each side" : ""}
+                        {ex.rest_sec ? `  ·  ${ex.rest_sec}s rest` : ""}
+                      </AppText>
+                    ) : null}
+                    {ex.setup ? <Detail label="Set up" text={ex.setup} /> : null}
+                    {ex.perform ? <Detail label="Do it" text={ex.perform} /> : null}
+                    {ex.avoid ? <Detail label="Avoid" text={ex.avoid} tone={colors.warning} /> : null}
+                    {!ex.setup && ex.cues ? <Detail label="Coaching" text={ex.cues} /> : null}
+                  </View>
+                ) : null}
               </Card>
-            </Pressable>
-          ))}
-          {!shown.length && q.length < 2 ? (
-            <AppText variant="small" style={{ color: colors.faint }}>Loading the list…</AppText>
+            );
+          })}
+
+          {!shown.length ? (
+            <AppText variant="small" style={{ color: colors.faint }}>
+              {library.length ? "Nothing here matches. Try another machine or search." : "Loading the list…"}
+            </AppText>
           ) : null}
         </ScrollView>
       </View>

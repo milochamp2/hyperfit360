@@ -53,6 +53,24 @@ export default function Queue() {
         contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.brand} />}
       >
+        {/* Claude, briefed on this gym: the machines, the boards, the youth
+            block. A drafting tool for staff, not something members see. */}
+        <Pressable onPress={() => router.push("/assistant")} testID="coach-assistant-link">
+          <Card style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: colors.brand + "22",
+                           alignItems: "center", justifyContent: "center" }}>
+              <Feather name="message-square" size={18} color={colors.brand} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText variant="h3" style={{ fontSize: 15 }}>Assistant</AppText>
+              <AppText variant="small" style={{ color: colors.faint, marginTop: 2 }}>
+                Ask about the floor, or draft a program for a member
+              </AppText>
+            </View>
+            <Feather name="chevron-right" size={18} color={colors.faint} />
+          </Card>
+        </Pressable>
+
         {alerts.length > 0 ? (
           <View testID="coach-ai-alerts" style={{ gap: space.sm }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>

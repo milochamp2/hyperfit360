@@ -25,7 +25,7 @@ const ROLE_LABEL: Record<string, string> = {
 
 /** One expandable section. Only the header toggles it, so a tap on a field
  *  inside does not close the section and unmount what you are typing into. */
-function Row({ icon, title, subtitle, open, onPress, testID, children }: any) {
+function Row({ icon, title, subtitle, open, onPress, testID, nav, children }: any) {
   return (
     <Card testID={testID} style={{ padding: 0 }}>
       <Pressable
@@ -43,7 +43,8 @@ function Row({ icon, title, subtitle, open, onPress, testID, children }: any) {
           <AppText variant="h3" style={{ fontSize: 15 }}>{title}</AppText>
           <AppText variant="small">{subtitle}</AppText>
         </View>
-        <Feather name={open ? "chevron-up" : "chevron-down"} size={18} color={colors.faint} />
+        <Feather name={nav ? "chevron-right" : open ? "chevron-up" : "chevron-down"}
+          size={18} color={colors.faint} />
       </Pressable>
       {open ? (
         <View style={{ paddingHorizontal: space.lg, paddingBottom: space.lg, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.md, gap: 6 }}>
@@ -87,6 +88,10 @@ export default function CoachAccount() {
             </View>
           </View>
         </Card>
+
+        <Row icon="barbell-outline" title="Equipment" nav
+          subtitle="Confirm what members can pick off the floor"
+          onPress={() => router.push("/equipment")} testID="coach-equipment" />
 
         <Row icon="lock-closed-outline" title="Password"
           subtitle={user?.has_password === false ? "Set a password for email login" : "Change your password"}

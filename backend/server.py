@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 from collections import defaultdict
@@ -26,6 +27,7 @@ import myzone
 import strava
 import whatsapp
 import ai
+import assistant
 from content import (
     HYROX_STATIONS, hyrox_target_seconds, fmt_mmss,
     NUTRITION_SECTIONS, DAILY_HABITS, NUTRITION_DISCLAIMER,
@@ -2266,16 +2268,96 @@ class MemberExerciseIn(BaseModel):
     cues: str | None = Field(default=None, max_length=300)
 
 
+# The library detail, for the picker and the exercise sheet. Everything the
+# machine library records about an exercise beyond its name.
+EXERCISE_FIELDS = {
+    "_id": 0, "id": 1, "name": 1, "category": 1, "cues": 1,
+    "machine_id": 1, "machine_name": 1, "load_convention": 1,
+    "muscles": 1, "level": 1, "default_sets": 1, "default_reps": 1,
+    "rest_sec": 1, "setup": 1, "perform": 1, "avoid": 1, "per_side": 1,
+}
+
+# An exercise that depends on an attachment, or on the manufacturer permitting
+# one-armed use, is not offered until a coach has confirmed it on the floor.
+AVAILABLE_EXERCISE = {"$or": [{"needs_check": None}, {"verified": True}]}
+
+
 @api.get("/member/exercises")
 async def member_exercises(u: dict = Depends(current_user)):
     """The exercise library a member picks from when building a program.
 
-    The same library the club's own sheets are built from, so a lift logged in
-    someone's own program shares its history with the same lift on a board.
+    Three things in one list: the club's own program exercises, the floor's
+    machine library, and anything a member has added. They share one library on
+    purpose, so a lift logged in someone's own program shares its history with
+    the same lift on a board.
+
+    Exercises still waiting on an equipment check are left out. The machine
+    library flags those that need a particular attachment, or the
+    manufacturer's permission for one-armed use, and they stay hidden until a
+    coach confirms the machine rather than appearing and failing on the floor.
     """
-    rows = await db.exercises.find({}, {"_id": 0, "id": 1, "name": 1, "category": 1, "cues": 1}).to_list(1000)
+    rows = await db.exercises.find(AVAILABLE_EXERCISE, EXERCISE_FIELDS).to_list(1000)
     rows.sort(key=lambda e: (e.get("name") or "").lower())
-    return {"exercises": rows}
+
+    # Grouped by machine as well as flat, so the picker can offer "show me what
+    # this machine does" instead of one list of several hundred names.
+    machines = await db.machines.find({}, NO_ID).to_list(100)
+    machines.sort(key=lambda m: m["id"])
+    by_machine = {}
+    for r in rows:
+        if r.get("machine_id"):
+            by_machine.setdefault(r["machine_id"], []).append(r["id"])
+    for m in machines:
+        m["exercise_ids"] = by_machine.get(m["id"], [])
+
+    return {"exercises": rows, "machines": machines}
+
+
+@api.get("/coach/machines")
+async def coach_machines(u: dict = Depends(require_roles("coach", "admin"))):
+    """Every machine and every exercise on it, including the unconfirmed ones.
+
+    A coach sees what a member cannot yet: the exercises still waiting on an
+    attachment or on the manufacturer's word about one-armed use, and exactly
+    what needs checking on each.
+    """
+    machines = await db.machines.find({}, NO_ID).to_list(100)
+    machines.sort(key=lambda m: m["id"])
+    rows = await db.exercises.find(
+        {"machine_id": {"$ne": None}},
+        {**EXERCISE_FIELDS, "needs_check": 1, "verified": 1}).to_list(1000)
+    by_machine = {}
+    for r in rows:
+        by_machine.setdefault(r["machine_id"], []).append(r)
+    for m in machines:
+        items = by_machine.get(m["id"], [])
+        items.sort(key=lambda e: (e.get("name") or "").lower())
+        m["exercises"] = items
+        m["awaiting_check"] = sum(1 for e in items if e.get("needs_check") and not e.get("verified"))
+    return {"machines": machines}
+
+
+class VerifyExerciseIn(BaseModel):
+    verified: bool
+
+
+@api.post("/coach/machines/exercise/{exercise_id}/verify")
+async def verify_machine_exercise(exercise_id: str, body: VerifyExerciseIn,
+                                  u: dict = Depends(require_roles("coach", "admin"))):
+    """Confirm - or withdraw - an exercise that depended on an equipment check.
+
+    Withdrawing matters as much as confirming: an attachment that has gone
+    missing should take the exercises that need it out of the picker again,
+    without anyone editing a file.
+    """
+    ex = await db.exercises.find_one({"id": exercise_id}, NO_ID)
+    if not ex or not ex.get("machine_id"):
+        raise HTTPException(404, "Exercise not found")
+    await db.exercises.update_one({"id": exercise_id}, {"$set": {
+        "verified": body.verified, "verified_by": u["id"], "verified_at": now_iso()}})
+    await audit(u["id"], u["role"], "machine_exercise_verified", exercise_id,
+                {"verified": body.verified, "name": ex.get("name")})
+    return {"ok": True, "id": exercise_id, "verified": body.verified}
 
 
 @api.post("/member/exercises")
@@ -2372,6 +2454,157 @@ async def save_my_program(body: CustomProgramIn, u: dict = Depends(current_user)
     }
     await db.sessions.replace_one({"id": sid}, doc, upsert=True)
     await audit(u["id"], u["role"], "custom_program_saved", sid, {"pods": len(doc["pods"])})
+    return {"program": _custom_summary(doc)}
+
+
+# ======================= The trainer's assistant =======================
+# Staff only, deliberately. The member-facing chatbot is separate, later work;
+# this is a drafting tool for a qualified trainer, like the suggested reply on a
+# check-in. Everything below rejects a member outright.
+
+ASSISTANT_MAX_TURNS = 60        # a thread is for a session of work, not forever
+
+
+async def _pending_checks() -> set[str]:
+    """Exercise ids still waiting on an equipment check, right now.
+
+    The assistant should warn about a missing rope and stay quiet about one that
+    turned up last week, so this is read from the floor rather than the file.
+    """
+    rows = await db.exercises.find(
+        {"needs_check": {"$ne": None}, "verified": {"$ne": True}}, {"_id": 0, "id": 1}).to_list(500)
+    return {r["id"] for r in rows}
+
+
+class AssistantAskIn(BaseModel):
+    message: str = Field(min_length=1, max_length=assistant.MAX_QUESTION)
+
+
+@api.get("/coach/assistant")
+async def assistant_thread(u: dict = Depends(require_roles("coach", "admin"))):
+    """The conversation so far, and whether the assistant is switched on."""
+    doc = await db.assistant_threads.find_one({"user_id": u["id"]}, NO_ID)
+    return {"configured": ai.configured(),
+            "messages": (doc or {}).get("messages", [])}
+
+
+@api.post("/coach/assistant")
+async def assistant_ask(body: AssistantAskIn,
+                        u: dict = Depends(require_roles("coach", "admin"))):
+    """Ask a question, with the thread so far for context."""
+    doc = await db.assistant_threads.find_one({"user_id": u["id"]}, NO_ID)
+    history = (doc or {}).get("messages", [])
+    history = history + [{"role": "user", "content": body.message.strip(), "at": now_iso()}]
+
+    reply = await assistant.ask(history, await _pending_checks())
+    history = history + [{"role": "assistant", "content": reply, "at": now_iso()}]
+
+    await db.assistant_threads.update_one(
+        {"user_id": u["id"]},
+        {"$set": {"messages": history[-ASSISTANT_MAX_TURNS:], "updated_at": now_iso()}},
+        upsert=True)
+    # The question and the answer are the coach's working notes, so the audit
+    # trail records that the assistant was used, not what was said in it.
+    await audit(u["id"], u["role"], "assistant_asked", None, {"chars": len(body.message)})
+    return {"reply": reply, "messages": history[-ASSISTANT_MAX_TURNS:]}
+
+
+@api.delete("/coach/assistant")
+async def assistant_clear(u: dict = Depends(require_roles("coach", "admin"))):
+    await db.assistant_threads.delete_one({"user_id": u["id"]})
+    return {"ok": True}
+
+
+class ProgramDraftIn(BaseModel):
+    brief: str = Field(min_length=5, max_length=assistant.MAX_QUESTION)
+    member_id: str | None = None        # only to name the member in the brief
+
+
+@api.post("/coach/assistant/program")
+async def assistant_program(body: ProgramDraftIn,
+                            u: dict = Depends(require_roles("coach", "admin"))):
+    """Draft a program, and check every exercise in it against the library.
+
+    An exercise the app does not have cannot be logged: the member would open
+    the session and find a row that does nothing. So an unmatched name is
+    reported back rather than quietly saved or quietly dropped.
+    """
+    brief = body.brief.strip()
+
+    if body.member_id:
+        m = await db.users.find_one({"id": body.member_id}, NO_ID)
+        if not m:
+            raise HTTPException(404, "Member not found")
+        bits = [f"This is for {m.get('name') or 'a member'}"]
+        if m.get("role") == "youth_athlete":
+            bits.append("who is a youth athlete, under 18")
+        for k, label in (("goal", "their goal"), ("experience", "experience")):
+            if m.get(k):
+                bits.append(f"{label}: {m[k]}")
+        brief = ", ".join(bits) + ".\n\n" + brief
+
+    raw = await assistant.draft_program(brief, await _pending_checks())
+
+    # Match on name, because that is what Claude was given. Case-insensitive, so
+    # "Seated Leg Press" finds "Seated leg press".
+    library = await db.exercises.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(2000)
+    by_name = {(e["name"] or "").lower(): e for e in library}
+    try:
+        draft = assistant.parse_program(raw, by_name, CUSTOM_MAX_PODS)
+    except assistant.DraftError as e:
+        logger.warning("assistant returned an unusable program draft: %s", e)
+        raise HTTPException(502, str(e))
+
+    await audit(u["id"], u["role"], "assistant_program_drafted", body.member_id,
+                {"pods": len(draft["pods"]), "dropped": len(draft["dropped"])})
+    # `dropped` is named rather than hidden: a coach should see what could not be
+    # used, so they can tell whether the draft still does what they asked.
+    return draft
+
+
+class AssignProgramIn(BaseModel):
+    title: str = Field(min_length=1, max_length=60)
+    pods: list[CustomPodIn] = Field(min_length=1, max_length=CUSTOM_MAX_PODS)
+    note: str | None = Field(default=None, max_length=300)
+
+
+@api.post("/coach/programs/for/{member_id}")
+async def assign_program(member_id: str, body: AssignProgramIn,
+                         u: dict = Depends(require_roles("coach", "admin"))):
+    """Give a member a program their coach wrote.
+
+    Stored exactly as a member's own program is - an ordinary session with their
+    `owner_id` - so it trains, logs and reports through code that already works.
+    It is recorded as written by a coach, because a member should be able to see
+    the difference between their own plan and one they were given.
+    """
+    import uuid
+    m = await db.users.find_one({"id": member_id}, NO_ID)
+    if not m:
+        raise HTTPException(404, "Member not found")
+    if u["role"] == "coach" and m.get("coach_id") not in (None, u["id"]):
+        raise HTTPException(403, "That member is not yours")
+
+    mine = await db.sessions.count_documents({"owner_id": member_id})
+    if mine >= CUSTOM_MAX_PROGRAMS:
+        raise HTTPException(400, f"{m.get('name') or 'They'} already has {CUSTOM_MAX_PROGRAMS} programs.")
+
+    sid = "sess_my_" + uuid.uuid4().hex[:10]
+    doc = {
+        "id": sid, "owner_id": member_id, "custom": True,
+        "program_id": f"prog_my_{member_id}",
+        "title": body.title.strip(), "focus": "From your coach", "day": "flex",
+        "written_by": u["id"], "written_by_name": u.get("name"),
+        "instructions": [(body.note or "").strip() or "Written for you by your coach."],
+        "pods": [{"pod": i, "exercise_id": pod.exercise_id, "exercise_name": pod.exercise_name,
+                  "track": "sets", "sets": pod.sets, "reps": pod.reps,
+                  "notes": (pod.notes or "").strip() or None}
+                 for i, pod in enumerate(body.pods, 1)],
+        "created_at": now_iso(), "updated_at": now_iso(),
+    }
+    await db.sessions.insert_one(dict(doc))
+    await audit(u["id"], u["role"], "program_assigned", sid,
+                {"member_id": member_id, "pods": len(doc["pods"])})
     return {"program": _custom_summary(doc)}
 
 
