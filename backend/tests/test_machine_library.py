@@ -153,3 +153,36 @@ def test_a_member_cannot_confirm_their_own_equipment(s, member_auth):
     r = s.post(f"{s.api}/coach/machines/exercise/ex_lp04/verify",
                json={"verified": True}, headers=member_auth["headers"], timeout=30)
     assert r.status_code == 403
+
+
+# ---- a photo of the machine ----------------------------------------------
+# A name does not tell a member which rig on the floor to walk to. One photo per
+# machine does, so a coach takes it and every member reads it.
+GOOD = "https://res.cloudinary.com/demo/image/upload/v1/hyperfit/machines/x.jpg"
+
+
+def test_a_member_cannot_set_a_machine_photo(s, member_auth):
+    """Every member sees it, so only staff may put one there."""
+    r = s.post(f"{s.api}/coach/machines/M05/photo", json={"photo_url": GOOD},
+               headers=member_auth["headers"], timeout=30)
+    assert r.status_code == 403
+    r = s.delete(f"{s.api}/coach/machines/M05/photo",
+                 headers=member_auth["headers"], timeout=30)
+    assert r.status_code == 403
+
+
+def test_a_member_cannot_sign_a_machine_upload(s, member_auth):
+    r = s.post(f"{s.api}/media/sign", json={"kind": "machine"},
+               headers=member_auth["headers"], timeout=30)
+    assert r.status_code == 403
+
+
+def test_only_our_own_image_links_are_stored(s, admin_auth):
+    """A client handing back any URL at all would have the app render it."""
+    for bad in ("https://evil.example.com/a.jpg",
+                "javascript:alert(1)",
+                "http://res.cloudinary.com/demo/image/upload/a.jpg",   # not https
+                ""):
+        r = s.post(f"{s.api}/coach/machines/M05/photo", json={"photo_url": bad},
+                   headers=admin_auth["headers"], timeout=30)
+        assert r.status_code == 400, f"{bad!r} was accepted"

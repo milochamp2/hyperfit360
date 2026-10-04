@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { View, ScrollView, Pressable, TextInput, Platform } from "react-native";
+import { View, ScrollView, Pressable, TextInput, Platform, Image } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
@@ -16,7 +16,8 @@ type Ex = {
   rest_sec?: number; setup?: string; perform?: string; avoid?: string; per_side?: boolean;
 };
 type Machine = { id: string; name: string; uses: string[]; load: string;
-                 setup: string; confirm: string; exercise_ids: string[] };
+                 setup: string; confirm: string; exercise_ids: string[];
+                 photo?: string | null; photo_thumb?: string | null };
 type Pod = { exercise_id: string; exercise_name: string; sets: number; reps: string };
 type Program = { id: string; title: string; pods: number; exercises: string[] };
 type Template = { id: string; title: string; class: string; focus?: string; pods: Pod[] };
@@ -228,6 +229,13 @@ export default function MyPrograms() {
               history compares like with like. */}
           {machine ? (
             <Card testID="machine-note">
+              {machine.photo ? (
+                <Image source={{ uri: machine.photo_thumb || machine.photo }}
+                  testID="machine-photo"
+                  style={{ width: "100%", aspectRatio: 4 / 3, borderRadius: radius.sm,
+                           marginBottom: space.md, backgroundColor: colors.panel2 }}
+                  resizeMode="cover" />
+              ) : null}
               <AppText variant="small" style={{ color: colors.subtle }}>{machine.setup}</AppText>
               <AppText variant="small" style={{ color: colors.faint, marginTop: 6 }}>
                 {machine.load}

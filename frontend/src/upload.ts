@@ -11,7 +11,7 @@ import { api } from "@/src/api";
  * Returns null when the person backs out of the picker - that is a normal
  * outcome, not an error worth showing them.
  */
-export async function pickAndUpload(kind: "avatar" | "event"): Promise<string | null> {
+export async function pickAndUpload(kind: "avatar" | "event" | "machine"): Promise<string | null> {
   // The browser asks for the file through its own picker dialog, and has no
   // media-library permission to grant. Asking anyway fails on some browsers.
   if (Platform.OS !== "web") {
@@ -24,7 +24,10 @@ export async function pickAndUpload(kind: "avatar" | "event"): Promise<string | 
     allowsEditing: true,
     // Avatars are shown in a circle; an event photo is a wide banner on both
     // the coach's list and the member's dashboard, so crop it that way up front.
-    aspect: kind === "avatar" ? [1, 1] : kind === "event" ? [16, 9] : undefined,
+    // A gym machine is a tall object in a narrow space, so 4:3 upright is the
+    // crop a phone naturally takes of one.
+    aspect: kind === "avatar" ? [1, 1] : kind === "event" ? [16, 9]
+      : kind === "machine" ? [4, 3] : undefined,
     quality: 0.8,                                     // a phone photo, not a print master
   });
   if (picked.canceled || !picked.assets?.length) return null;

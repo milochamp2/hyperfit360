@@ -2348,6 +2348,42 @@ class VerifyExerciseIn(BaseModel):
     verified: bool
 
 
+class MachinePhotoIn(BaseModel):
+    photo_url: str
+
+
+@api.post("/coach/machines/{machine_id}/photo")
+async def set_machine_photo(machine_id: str, body: MachinePhotoIn,
+                            u: dict = Depends(require_roles("coach", "admin"))):
+    """Put a photo on a machine, so members can recognise it on the floor."""
+    if not media.valid_url(body.photo_url):
+        raise HTTPException(400, "That image link is not one of ours")
+    m = await db.machines.find_one({"id": machine_id}, NO_ID)
+    if not m:
+        raise HTTPException(404, "Machine not found")
+    # The thumbnail is stored beside the original: the picker shows this on
+    # every row it draws, and pulling a full-size phone photo for each would be
+    # slow on the gym wifi.
+    await db.machines.update_one({"id": machine_id}, {"$set": {
+        "photo": body.photo_url,
+        "photo_thumb": media.thumb(body.photo_url, 600),
+        "photo_by": u["id"], "photo_at": now_iso()}})
+    await audit(u["id"], u["role"], "machine_photo_set", machine_id, {"name": m.get("name")})
+    return {"ok": True, "id": machine_id, "photo": body.photo_url}
+
+
+@api.delete("/coach/machines/{machine_id}/photo")
+async def clear_machine_photo(machine_id: str,
+                              u: dict = Depends(require_roles("coach", "admin"))):
+    res = await db.machines.update_one(
+        {"id": machine_id},
+        {"$unset": {"photo": "", "photo_thumb": "", "photo_by": "", "photo_at": ""}})
+    if not res.matched_count:
+        raise HTTPException(404, "Machine not found")
+    await audit(u["id"], u["role"], "machine_photo_cleared", machine_id)
+    return {"ok": True}
+
+
 @api.post("/coach/machines/exercise/{exercise_id}/verify")
 async def verify_machine_exercise(exercise_id: str, body: VerifyExerciseIn,
                                   u: dict = Depends(require_roles("coach", "admin"))):
@@ -3835,7 +3871,7 @@ async def myzone_disconnect(u: dict = Depends(current_user)):
 # A profile picture, or an event banner a coach adds.
 
 class UploadSignIn(BaseModel):
-    kind: str                              # "avatar" or "event"
+    kind: str                              # "avatar", "event" or "machine"
 
 
 @api.get("/media/status")
@@ -3854,6 +3890,11 @@ async def media_sign(body: UploadSignIn, u: dict = Depends(current_user)):
         if u.get("role") not in STAFF_ROLES:
             raise HTTPException(403, "Only coaches can add event photos")
         folder = media.FOLDER_EVENT
+    elif body.kind == "machine":
+        # A machine photo is shown to every member, so only staff may set one.
+        if u.get("role") not in STAFF_ROLES:
+            raise HTTPException(403, "Only coaches can add machine photos")
+        folder = media.FOLDER_MACHINE
     else:
         raise HTTPException(400, "Unknown upload kind")
     return media.sign_upload(folder, f"{u['id']}_{uuid.uuid4().hex[:8]}")
