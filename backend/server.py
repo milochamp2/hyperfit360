@@ -3819,6 +3819,37 @@ async def myzone_status(u: dict = Depends(current_user)):
             "last_sync": acct.get("last_sync")}
 
 
+async def _oauth_step(member_id: str | None, provider: str, step: str,
+                      ok: bool, detail: str | None = None) -> None:
+    """Record one stage of an OAuth connection so a failure can be explained.
+
+    Never stores a token, a code or a verifier: the useful part is which step
+    stopped and what the provider said, and the credentials in flight are
+    exactly what should not be written down.
+    """
+    try:
+        await db.oauth_attempts.insert_one({
+            "member_id": member_id, "provider": provider, "step": step,
+            "ok": ok, "detail": (detail or "")[:400], "at": now_iso()})
+    except Exception as e:                       # diagnostics must never break a flow
+        logger.warning("could not record oauth step %s/%s: %s", provider, step, e)
+    if not ok:
+        logger.warning("oauth %s failed at %s for %s: %s", provider, step, member_id, detail)
+
+
+@api.get("/admin/oauth-attempts")
+async def admin_oauth_attempts(provider: str | None = None, limit: int = 50,
+                               u: dict = Depends(require_roles("admin"))):
+    """The last connection attempts, newest first.
+
+    Here because "I connected it and nothing happened" is unanswerable from the
+    outside, and the alternative is reading the host's logs.
+    """
+    q = {"provider": provider} if provider else {}
+    rows = await db.oauth_attempts.find(q, NO_ID).sort("at", -1).to_list(max(1, min(limit, 200)))
+    return {"attempts": rows}
+
+
 @api.get("/member/myzone/authorize")
 async def myzone_authorize(u: dict = Depends(current_user)):
     # The callback is a bare browser redirect with no Authorization header, so the
@@ -3840,29 +3871,40 @@ async def myzone_callback(code: str | None = None, state: str | None = None,
                           error: str | None = None):
     """Public on purpose - MyZone redirects the browser here with no app credentials."""
     if error or not code or not state:
+        # MyZone itself refused, or sent us back without the pieces.
+        await _oauth_step(None, "myzone", "redirect_back", False,
+                          error or f"code={bool(code)} state={bool(state)}")
         return _oauth_page("Not connected",
                             "MyZone didn't finish the connection. You can try again from "
                             "Programs → Connected apps.", ok=False)
     try:
         member_id = decode_token(state, "myzone_state")["sub"]
     except HTTPException:
+        await _oauth_step(None, "myzone", "state_token", False, "state expired or invalid")
         return _oauth_page("Link expired",
                             "That connection link has expired. Start again from "
                             "Programs → Connected apps.", ok=False)
     member = await db.users.find_one({"id": member_id, "disabled": {"$ne": True}}, NO_ID)
     if not member:
+        await _oauth_step(member_id, "myzone", "member_lookup", False, "no active account")
         return _oauth_page("Not connected",
                             "We couldn't match that to an active HYPERFIT360 account.", ok=False)
     pkce = await db.myzone_pkce.find_one_and_delete({"member_id": member_id, "state": state})
     if not pkce:
         # One verifier, one use. A replayed callback has nothing left to spend.
+        await _oauth_step(member_id, "myzone", "pkce_verifier", False,
+                          "no verifier stored for this state - callback replayed, or "
+                          "authorize was never reached")
         return _oauth_page("Link expired",
                             "That connection link has already been used. Start again from "
                             "the MyZone screen in the app.", ok=False)
     try:
         tok = await myzone.exchange_code(code, pkce["verifier"])
     except HTTPException as e:
+        await _oauth_step(member_id, "myzone", "token_exchange", False, str(e.detail))
         return _oauth_page("Not connected", str(e.detail), ok=False)
+    await _oauth_step(member_id, "myzone", "token_exchange", True,
+                      "scopes: " + str(tok.get("scope") or "(not returned)"))
 
     # Moves are addressed per account, so the id has to be resolved now - without
     # it the connection would succeed and then return nothing.
@@ -3870,10 +3912,14 @@ async def myzone_callback(code: str | None = None, state: str | None = None,
     try:
         account = await myzone.get_account(access)
     except HTTPException as e:
-        logger.warning("myzone account lookup failed for %s: %s", member_id, e.detail)
+        await _oauth_step(member_id, "myzone", "account_lookup", False, str(e.detail))
         account = {}
     account_id = account.get("accountId")
     if not account_id:
+        await _oauth_step(
+            member_id, "myzone", "account_id", False,
+            ("no accountId; keys returned: " + ", ".join(sorted(account)))
+            if account else "the account lookup returned nothing")
         return _oauth_page("Not connected",
                             "MyZone connected but wouldn't tell us which account to read. "
                             "Please try again, or let the team know.", ok=False)
@@ -3891,6 +3937,7 @@ async def myzone_callback(code: str | None = None, state: str | None = None,
         "cached_at": None,
         "cached_sessions": None,
     }, upsert=True)
+    await _oauth_step(member_id, "myzone", "connected", True, f"account {name}")
     await audit(member_id, member.get("role", "member"), "myzone_connected", member_id, {})
     logger.info("MyZone connected for member %s", member_id)
     return _oauth_page("MyZone connected",
@@ -4171,6 +4218,8 @@ async def _startup():
     await db.users.create_index("email", unique=True)
     # The webhook looks messages up by WhatsApp id on every receipt and reply.
     await db.coach_messages.create_index("wamid", sparse=True)
+    # Connection diagnostics are useful for days, not forever.
+    await db.oauth_attempts.create_index("at", expireAfterSeconds=30 * 24 * 3600)
     await db.coach_messages.create_index([("member_id", 1), ("created_at", -1)])
     # A send interrupted by a restart would otherwise sit at "Sending..." forever.
     await db.coach_messages.update_many({"status": "sending"}, {"$set": {"status": "queued"}})
