@@ -186,3 +186,69 @@ def test_only_our_own_image_links_are_stored(s, admin_auth):
         r = s.post(f"{s.api}/coach/machines/M05/photo", json={"photo_url": bad},
                    headers=admin_auth["headers"], timeout=30)
         assert r.status_code == 400, f"{bad!r} was accepted"
+
+
+# ---- one movement per choice ---------------------------------------------
+# db.exercises holds a row per pod on every board. That is right for the boards
+# and wrong for a picker: a member was offered "Bicycle Abs + Russian Twists" as
+# a single choice and could pick neither movement alone, plus "Back Squat" three
+# times and a "Core Finisher" that is a slot on a sheet, not an exercise.
+import re as _re
+
+_PAIR = _re.compile(r"\s[+&]\s|\(superset\)|\bsuperset\b", _re.I)
+
+
+def test_no_choice_contains_two_movements(s, member_auth):
+    offered = [e["name"] for e in _member_ids(s, member_auth)["exercises"]]
+    paired = [n for n in offered if _PAIR.search(n)]
+    assert not paired, f"these offer more than one exercise in one choice: {paired}"
+
+
+def test_placeholders_are_not_offered(s, member_auth):
+    """"Core Finisher" is a slot on a board. Nobody can log it."""
+    offered = {(e["name"] or "").strip().lower() for e in _member_ids(s, member_auth)["exercises"]}
+    assert not offered & {"core", "core finisher", "finisher"}
+
+
+def test_each_movement_appears_once(s, member_auth):
+    """The same lift on three boards is three rows and one exercise.
+
+    Six indistinguishable rows is worse than one, and which one a member picks
+    decides where their history lands.
+    """
+    offered = [e["name"] for e in _member_ids(s, member_auth)["exercises"]]
+    seen = {}
+    for n in offered:
+        seen.setdefault(n.lower(), []).append(n)
+    repeated = {k: v for k, v in seen.items() if len(v) > 1}
+    assert not repeated, f"offered more than once: {repeated}"
+
+
+def test_a_plural_and_its_singular_are_one_movement(s, member_auth):
+    """"Standing Calf Raise" and "Standing Calf Raises" are the same lift."""
+    from server import _canonical
+    offered = [e["name"] for e in _member_ids(s, member_auth)["exercises"]]
+    keys = {}
+    for n in offered:
+        keys.setdefault(_canonical(n), []).append(n)
+    folded = {k: v for k, v in keys.items() if len(v) > 1}
+    assert not folded, f"the same movement under two spellings: {folded}"
+
+
+def test_the_movements_inside_a_pair_can_be_chosen_alone(s, member_auth):
+    """The point of the change: each half of a board couplet is pickable."""
+    offered = {(e["name"] or "").lower() for e in _member_ids(s, member_auth)["exercises"]}
+    for name in ("bicycle abs", "russian twists", "sled push", "sled pull",
+                 "crunches", "windscreen wipers", "lateral raise", "front raise",
+                 "goblet squat", "thrusters", "band jumps", "band rows"):
+        assert name in offered, f"{name} cannot be chosen on its own"
+
+
+def test_a_picked_movement_carries_its_own_coaching(s, member_auth):
+    """A row with no setup note tells a member nothing about what to do."""
+    by_name = {(e["name"] or "").lower(): e
+               for e in _member_ids(s, member_auth)["exercises"]}
+    for name in ("sled push", "russian twists", "goblet squat"):
+        e = by_name[name]
+        assert e["setup"] and e["avoid"] and e["muscles"], name
+        assert e["default_sets"] and e["default_reps"], name

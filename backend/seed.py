@@ -12,6 +12,7 @@ from content import (
     HYBRID_SESSIONS, STRENGTH_P1_SESSIONS, STRENGTH_P2_SESSIONS,
 )
 from machines import MACHINES, MACHINE_EXERCISE_DOCS
+from movements import MOVEMENT_DOCS
 
 SEED_VERSION = 8
 
@@ -351,6 +352,11 @@ async def ensure_machines():
     """
     for m in MACHINES:
         await db.machines.update_one({"id": m["id"]}, {"$set": m}, upsert=True)
+
+    # The free-weight and bodyweight movements that the boards only ever show
+    # inside a pair, so each can be chosen on its own.
+    for doc in MOVEMENT_DOCS:
+        await db.exercises.update_one({"id": doc["id"]}, {"$set": dict(doc)}, upsert=True)
 
     for doc in MACHINE_EXERCISE_DOCS:
         d = dict(doc)

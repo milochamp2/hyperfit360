@@ -2292,6 +2292,49 @@ EXERCISE_FIELDS = {
 # one-armed use, is not offered until a coach has confirmed it on the floor.
 AVAILABLE_EXERCISE = {"$or": [{"needs_check": None}, {"verified": True}]}
 
+# A pod that pairs two movements - "Bicycle Abs + Russian Twists", "Sled Push &
+# Pull", anything marked a superset. Right on a board, where the member does
+# both and logs one set of numbers; useless in a picker, where it offers two
+# exercises in one choice and neither on its own.
+_PAIRED = re.compile(r"\s[+&]\s|\(superset\)|\bsuperset\b", re.I)
+
+# A slot on a sheet rather than a movement anybody can log.
+_PLACEHOLDER = {"core", "core finisher", "finisher", "warm up", "warm-up", "cooldown"}
+
+
+def _canonical(name: str) -> str:
+    """A key that treats one movement spelled two ways as one movement.
+
+    The boards carry the same lift once per program, so the library holds
+    "Back Squat" three times and "Bulgarian Split Squat" beside "Bulgarian
+    Split Squats". Offering a member six indistinguishable rows is worse than
+    offering one, and which row they pick decides where their history lands.
+    """
+    key = re.sub(r"[^a-z0-9 ]+", " ", (name or "").lower())
+    key = re.sub(r"\s+", " ", key).strip()
+    # Crude singularisation, enough for "Squats" vs "Squat". Deliberately not a
+    # library: it only ever has to fold this gym's own exercise names.
+    words = [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+             for w in key.split()]
+    return " ".join(words)
+
+
+def _pickable(rows: list[dict]) -> list[dict]:
+    """One row per movement, each one something a member can actually choose."""
+    best: dict[str, dict] = {}
+    for e in rows:
+        name = (e.get("name") or "").strip()
+        if not name or _PAIRED.search(name) or _canonical(name) in _PLACEHOLDER:
+            continue
+        key = _canonical(name)
+        current = best.get(key)
+        # Prefer the row that can tell a member what the exercise is: the
+        # machine library and the movement list carry setup and coaching notes,
+        # a bare board pod carries "See coaching notes."
+        if current is None or (bool(e.get("setup")) and not current.get("setup")):
+            best[key] = e
+    return list(best.values())
+
 
 @api.get("/member/exercises")
 async def member_exercises(u: dict = Depends(current_user)):
@@ -2302,12 +2345,18 @@ async def member_exercises(u: dict = Depends(current_user)):
     purpose, so a lift logged in someone's own program shares its history with
     the same lift on a board.
 
+    What the boards need and what a picker needs differ, though, so this is
+    filtered to things a member can actually choose: one row per movement, no
+    superset pods offering two exercises in one tap, and no "Core Finisher"
+    placeholders. The rows themselves are untouched - the boards are built from
+    them.
+
     Exercises still waiting on an equipment check are left out. The machine
     library flags those that need a particular attachment, or the
     manufacturer's permission for one-armed use, and they stay hidden until a
     coach confirms the machine rather than appearing and failing on the floor.
     """
-    rows = await db.exercises.find(AVAILABLE_EXERCISE, EXERCISE_FIELDS).to_list(1000)
+    rows = _pickable(await db.exercises.find(AVAILABLE_EXERCISE, EXERCISE_FIELDS).to_list(2000))
     rows.sort(key=lambda e: (e.get("name") or "").lower())
 
     # Grouped by machine as well as flat, so the picker can offer "show me what
