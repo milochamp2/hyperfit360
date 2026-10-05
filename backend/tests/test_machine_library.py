@@ -252,3 +252,55 @@ def test_a_picked_movement_carries_its_own_coaching(s, member_auth):
         e = by_name[name]
         assert e["setup"] and e["avoid"] and e["muscles"], name
         assert e["default_sets"] and e["default_reps"], name
+
+
+def test_every_machine_exercise_is_offered(s, member_auth):
+    """The filtering must never cost the floor an exercise.
+
+    De-duplicating by name is the risk: a board pod sharing a name with a
+    machine exercise could win and take the machine's own entry - with its
+    setup, its load convention, its rest - out of the list.
+    """
+    from machines import MACHINE_EXERCISE_DOCS
+    body = _member_ids(s, member_auth)
+    ids = {e["id"] for e in body["exercises"]}
+    # Only the ones a coach has confirmed can be expected here.
+    expected = [m for m in MACHINE_EXERCISE_DOCS if not m["needs_check"]]
+    missing = [m["name"] for m in expected if m["id"] not in ids]
+    assert not missing, f"the picker lost these machine exercises: {missing}"
+
+
+def test_each_machine_still_lists_all_of_its_own_exercises(s, member_auth):
+    body = _member_ids(s, member_auth)
+    offered = {e["id"] for e in body["exercises"]}
+    for m in body["machines"]:
+        assert m["exercise_ids"], f"{m['name']} offers nothing"
+        for eid in m["exercise_ids"]:
+            assert eid in offered, f"{m['name']} lists {eid} but it is not offered"
+
+
+def test_two_names_for_one_exercise_are_folded(s, member_auth):
+    """The gym has one leg press and one pulldown station, not two of each."""
+    from server import _canonical, _SAME_EXERCISE_NAMES
+    for a, b in _SAME_EXERCISE_NAMES:
+        assert _canonical(a) == _canonical(b), f"{a} and {b} did not fold"
+    # Exactly one of each pair is offered, never both. Which one survives
+    # depends on the floor: the richer entry wins, but a machine exercise still
+    # waiting on an attachment is not offered at all, and then the board's own
+    # name is the only one left. Both are correct, so the invariant is "one".
+    offered = {(e["name"] or "").lower() for e in _member_ids(s, member_auth)["exercises"]}
+    for a, b in _SAME_EXERCISE_NAMES:
+        both = {a.lower(), b.lower()} & offered
+        assert len(both) <= 1, f"{a} and {b} are both offered: {both}"
+
+
+def test_different_lifts_that_share_words_stay_separate(s, member_auth):
+    """A free bar and a fixed rail are not the same lift, and the club runs both."""
+    from server import _canonical
+    for a, b in [("Barbell Bench Press", "Smith flat bench press"),
+                 ("Barbell Hip Thrust", "Smith hip thrust"),
+                 ("Back Squat", "Smith squat"),
+                 ("Seated leg press", "Single leg press"),
+                 ("Seated leg press", "Paused seated leg press"),
+                 ("Lying Hamstring Curl", "Seated leg curl")]:
+        assert _canonical(a) != _canonical(b), f"{a} was wrongly merged with {b}"

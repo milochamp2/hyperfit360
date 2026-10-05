@@ -2302,6 +2302,40 @@ _PAIRED = re.compile(r"\s[+&]\s|\(superset\)|\bsuperset\b", re.I)
 _PLACEHOLDER = {"core", "core finisher", "finisher", "warm up", "warm-up", "cooldown"}
 
 
+# Two names for one exercise on this floor. Left is folded into right, and the
+# richer entry then wins in _pickable, so the member gets the one that can
+# actually tell them how to do it.
+#
+# Keys are already canonical form: lowercase, punctuation stripped, plurals
+# trimmed. Anything not listed here stays a separate exercise - a barbell bench
+# press and a Smith bench press are different lifts, not a naming accident.
+_SAME_EXERCISE_NAMES = [
+    ("Lat Pulldown", "Overhand lat pulldown"),       # the one pulldown station
+    ("Leg Press", "Seated leg press"),               # the one leg press, a Nautilus
+    ("Face Pull", "Cable face pull"),                # done on the cable trainer
+    ("Bench Press", "Barbell Bench Press"),
+    ("Bent-over Row", "Bent Over Barbell Row"),
+    ("Overhead Press", "Standing Overhead Barbell Press"),
+    ("Deadlift", "Conventional Deadlift"),
+    ("Thrusters", "Dumbbell Thrusters"),
+]
+
+
+def _normalise(name: str) -> str:
+    """Lowercase, punctuation out, plurals trimmed. No aliases."""
+    key = re.sub(r"[^a-z0-9 ]+", " ", (name or "").lower())
+    key = re.sub(r"\s+", " ", key).strip()
+    # Crude singularisation, enough for "Squats" vs "Squat". Deliberately not a
+    # library: it only ever has to fold this gym's own exercise names. "press"
+    # ends in a double s and is left alone, which is why the table above is
+    # written as names and normalised here rather than typed out pre-computed.
+    return " ".join(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+                    for w in key.split())
+
+
+_SAME_EXERCISE = {_normalise(a): _normalise(b) for a, b in _SAME_EXERCISE_NAMES}
+
+
 def _canonical(name: str) -> str:
     """A key that treats one movement spelled two ways as one movement.
 
@@ -2310,13 +2344,7 @@ def _canonical(name: str) -> str:
     Split Squats". Offering a member six indistinguishable rows is worse than
     offering one, and which row they pick decides where their history lands.
     """
-    key = re.sub(r"[^a-z0-9 ]+", " ", (name or "").lower())
-    key = re.sub(r"\s+", " ", key).strip()
-    # Crude singularisation, enough for "Squats" vs "Squat". Deliberately not a
-    # library: it only ever has to fold this gym's own exercise names.
-    words = [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
-             for w in key.split()]
-    return " ".join(words)
+    return _SAME_EXERCISE.get(_normalise(name), _normalise(name))
 
 
 def _pickable(rows: list[dict]) -> list[dict]:
