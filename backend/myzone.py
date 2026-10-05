@@ -64,6 +64,19 @@ REDIRECT_URI = os.environ.get("MYZONE_REDIRECT_URI") or f"{PUBLIC_BASE_URL}/api/
 CACHE_MINUTES = int(os.environ.get("MYZONE_CACHE_MINUTES") or 5)
 
 
+class ProviderError(HTTPException):
+    """A failure that carries what the provider said, not only what we show.
+
+    `detail` is for the member, who is standing in a gym and wants a sentence.
+    `upstream` is for the connection trail, where the provider's own error code
+    is the entire diagnosis.
+    """
+
+    def __init__(self, status_code: int, detail: str, upstream: str = ""):
+        super().__init__(status_code=status_code, detail=detail)
+        self.upstream = upstream
+
+
 def configured() -> bool:
     return bool(CLIENT_ID and CLIENT_SECRET)
 
@@ -128,7 +141,8 @@ async def _token_request(payload: dict) -> dict:
         raise HTTPException(503, "Could not reach MyZone, please try again")
     if r.status_code >= 400:
         logger.warning("myzone token request failed %s: %s", r.status_code, r.text[:200])
-        raise HTTPException(502, "MyZone refused the connection")
+        raise ProviderError(502, "MyZone refused the connection",
+                            f"token endpoint HTTP {r.status_code}: {r.text[:300]}")
     return with_expiry(r.json())
 
 
@@ -197,7 +211,8 @@ async def _get(access_token: str, path: str, params: dict | None = None) -> dict
         raise HTTPException(429, "MyZone is rate limiting us, please try again shortly")
     if r.status_code >= 400:
         logger.warning("myzone GET %s failed %s: %s", path, r.status_code, r.text[:200])
-        raise HTTPException(502, "MyZone could not return your data")
+        raise ProviderError(502, "MyZone could not return your data",
+                            f"GET {path} HTTP {r.status_code}: {r.text[:300]}")
     return r.json()
 
 

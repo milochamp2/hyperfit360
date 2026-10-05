@@ -78,3 +78,22 @@ class TestItLeaksNothing:
         """A provider returning a wall of HTML should not fill the collection."""
         for row in _attempts(api, admin_auth, provider="myzone")[:10]:
             assert len(row.get("detail") or "") <= 400
+
+
+class TestItKeepsWhatTheProviderSaid:
+    """"MyZone refused the connection" is the right thing to show a member and
+    the wrong thing to debug from. Both have to survive."""
+
+    def test_a_provider_error_carries_both(self):
+        import myzone
+        e = myzone.ProviderError(502, "MyZone refused the connection",
+                                 'token endpoint HTTP 400: {"error":"invalid_client"}')
+        assert e.detail == "MyZone refused the connection"     # for the member
+        assert "invalid_client" in e.upstream                   # for the trail
+
+    def test_a_plain_exception_still_records_something(self):
+        """Not every failure comes from a provider, and the trail must not be
+        empty when one does not."""
+        from fastapi import HTTPException
+        e = HTTPException(503, "Could not reach MyZone, please try again")
+        assert (getattr(e, "upstream", None) or str(e.detail)).startswith("Could not reach")

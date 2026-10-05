@@ -3901,7 +3901,9 @@ async def myzone_callback(code: str | None = None, state: str | None = None,
     try:
         tok = await myzone.exchange_code(code, pkce["verifier"])
     except HTTPException as e:
-        await _oauth_step(member_id, "myzone", "token_exchange", False, str(e.detail))
+        # ProviderError carries MyZone's own words; a plain HTTPException does not.
+        await _oauth_step(member_id, "myzone", "token_exchange", False,
+                          getattr(e, "upstream", None) or str(e.detail))
         return _oauth_page("Not connected", str(e.detail), ok=False)
     await _oauth_step(member_id, "myzone", "token_exchange", True,
                       "scopes: " + str(tok.get("scope") or "(not returned)"))
@@ -3912,7 +3914,8 @@ async def myzone_callback(code: str | None = None, state: str | None = None,
     try:
         account = await myzone.get_account(access)
     except HTTPException as e:
-        await _oauth_step(member_id, "myzone", "account_lookup", False, str(e.detail))
+        await _oauth_step(member_id, "myzone", "account_lookup", False,
+                          getattr(e, "upstream", None) or str(e.detail))
         account = {}
     account_id = account.get("accountId")
     if not account_id:
