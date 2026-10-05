@@ -90,6 +90,86 @@ def status() -> dict:
     return {"configured": configured(), "api_base": API_BASE}
 
 
+# The OAuth error codes that mean "your credentials are the problem".
+_CLIENT_REFUSED = {"invalid_client", "unauthorized_client"}
+
+
+def _verdict(r) -> dict:
+    """What one token response says about our credentials.
+
+    A pass has to look like OAuth. Judging by what a response is *not* lets an
+    edge server's HTML error page count as success, which is how the first
+    version of this check reported ok on a 403 from nginx.
+    """
+    body = (r.text or "")[:300]
+    try:
+        err = (r.json() or {}).get("error")
+    except ValueError:
+        return {"verdict": "unclear", "error": None, "body": body}
+    if not err:
+        # A 2xx here would be remarkable - the code was made up - but an answer
+        # with no error is not a refusal either.
+        return {"verdict": "pass" if r.status_code < 400 else "unclear",
+                "error": None, "body": body}
+    if err in _CLIENT_REFUSED:
+        return {"verdict": "refused", "error": err, "body": body}
+    # invalid_grant, invalid_request: our client was read and accepted, and only
+    # the fake code was rejected. That is the result we want.
+    return {"verdict": "pass", "error": err, "body": body}
+
+
+async def check_client_auth() -> dict:
+    """Do our credentials authenticate, regardless of any member?
+
+    Sends a token request with a code that cannot be real. MyZone answering
+    invalid_grant means it accepted the client and rejected only the made-up
+    code - which is the pass. invalid_client means it refused the credentials
+    themselves, and no member will ever get through.
+
+    Returns names and verdicts, never a secret.
+    """
+    if not configured():
+        return {"ok": False, "reason": "MYZONE_CLIENT_ID / MYZONE_CLIENT_SECRET are not set"}
+
+    payload = {"grant_type": "authorization_code", "code": "selftest-not-a-real-code",
+               "redirect_uri": REDIRECT_URI, "code_verifier": new_verifier()}
+    results = {}
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            for how in ("basic", "post"):
+                r = await _post_token(client, how, payload)
+                results[how] = {"status": r.status_code, **_verdict(r)}
+    except httpx.HTTPError as e:
+        return {"ok": False, "verdict": "unclear", "reason": f"could not reach MyZone: {e}"}
+
+    passed = [how for how, v in results.items() if v["verdict"] == "pass"]
+    refused = [how for how, v in results.items() if v["verdict"] == "refused"]
+
+    if passed:
+        verdict, reason = "pass", None
+    elif refused:
+        verdict = "refused"
+        reason = ("MyZone refused our client id and secret. The secret on this server "
+                  "does not match the one MyZone holds for this client - replace "
+                  "MYZONE_CLIENT_SECRET and try again.")
+    else:
+        verdict = "unclear"
+        reason = ("MyZone's token endpoint did not answer with OAuth at all. Something "
+                  "in front of it is blocking the request before MyZone sees it - often "
+                  "an allowlist of server addresses, which they would have to add ours "
+                  "to.")
+
+    return {
+        "ok": verdict == "pass",
+        "verdict": verdict,
+        "auth_method_accepted": passed[0] if passed else None,
+        "redirect_uri_sent": REDIRECT_URI,
+        "scopes_requested": SCOPE,
+        "reason": reason,
+        "detail": results,
+    }
+
+
 # --- PKCE --------------------------------------------------------------------
 
 def _b64url(raw: bytes) -> str:
@@ -128,22 +208,59 @@ def authorize_url(state: str) -> tuple[str, str]:
 
 # --- tokens ------------------------------------------------------------------
 
+def _basic_header() -> str:
+    """RFC 6749 section 2.3.1: client id and secret, form-encoded, base64 in a
+    Basic header."""
+    from urllib.parse import quote
+    raw = f"{quote(CLIENT_ID or '', safe='')}:{quote(CLIENT_SECRET or '', safe='')}"
+    return "Basic " + base64.b64encode(raw.encode()).decode()
+
+
+async def _post_token(client, how: str, payload: dict):
+    """One token request, authenticated the named way."""
+    if how == "basic":
+        return await client.post(TOKEN_URL, data={"client_id": CLIENT_ID, **payload},
+                                 headers={"Authorization": _basic_header()})
+    return await client.post(TOKEN_URL, data={
+        "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, **payload})
+
+
 async def _token_request(payload: dict) -> dict:
+    """Exchange with MyZone, authenticating the way the spec requires first.
+
+    HTTP Basic is what an authorization server MUST support; credentials in the
+    body are NOT RECOMMENDED and optional. We had it the wrong way round, and
+    MyZone answered every token call with invalid_client while happily
+    accepting the same client at the authorize endpoint.
+
+    The body form is kept as a fallback: a server that takes only that is
+    unusual rather than impossible, and one extra request on an already-failed
+    path is cheap.
+    """
     _require_config()
+    attempts: list[str] = []
     try:
         async with httpx.AsyncClient(timeout=20) as client:
-            # client_secret_post: MyZone supports it alongside basic, and it keeps
-            # the credentials in one place rather than split across a header.
-            r = await client.post(TOKEN_URL, data={
-                "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, **payload})
-    except Exception as e:
+            for how in ("basic", "post"):
+                r = await _post_token(client, how, payload)
+                if r.status_code < 400:
+                    if how != "basic":
+                        logger.info("myzone accepted client_secret_%s", how)
+                    return with_expiry(r.json())
+                attempts.append(f"{how}: HTTP {r.status_code} {r.text[:150]}")
+                # Only a rejected *client* is worth retrying another way. A bad
+                # code or an expired grant fails identically however we
+                # authenticate, and retrying would just spend it twice.
+                if '"invalid_client"' not in r.text and r.status_code != 401:
+                    break
+    except httpx.HTTPError as e:
         logger.error("could not reach MyZone: %s", e)
         raise HTTPException(503, "Could not reach MyZone, please try again")
-    if r.status_code >= 400:
-        logger.warning("myzone token request failed %s: %s", r.status_code, r.text[:200])
-        raise ProviderError(502, "MyZone refused the connection",
-                            f"token endpoint HTTP {r.status_code}: {r.text[:300]}")
-    return with_expiry(r.json())
+
+    detail = " | ".join(attempts)
+    logger.warning("myzone token request failed: %s", detail)
+    raise ProviderError(502, "MyZone refused the connection",
+                        f"token endpoint refused both auth methods -> {detail}"[:380])
 
 
 def with_expiry(tok: dict) -> dict:

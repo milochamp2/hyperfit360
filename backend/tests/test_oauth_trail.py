@@ -97,3 +97,57 @@ class TestItKeepsWhatTheProviderSaid:
         from fastapi import HTTPException
         e = HTTPException(503, "Could not reach MyZone, please try again")
         assert (getattr(e, "upstream", None) or str(e.detail)).startswith("Could not reach")
+
+
+class TestTheSelfTestJudgesHonestly:
+    """The first version called anything that was not a 401 a pass, so an
+    nginx "403 Forbidden" page counted as working credentials. A check that
+    lies cheerfully is worse than no check."""
+
+    def _resp(self, status, body):
+        class R:
+            status_code = status
+            text = body
+
+            def json(self):
+                import json
+                return json.loads(body)
+        return R()
+
+    def test_an_invalid_grant_is_a_pass(self):
+        """Our client was read and accepted; only the made-up code was refused."""
+        import myzone
+        v = myzone._verdict(self._resp(400, '{"error":"invalid_grant"}'))
+        assert v["verdict"] == "pass"
+
+    def test_invalid_client_is_a_refusal(self):
+        import myzone
+        for err in ("invalid_client", "unauthorized_client"):
+            v = myzone._verdict(self._resp(401, '{"error":"%s"}' % err))
+            assert v["verdict"] == "refused", err
+
+    def test_a_gateway_html_page_is_unclear_not_a_pass(self):
+        """The exact false positive the first version produced."""
+        import myzone
+        v = myzone._verdict(self._resp(403, "<html><title>403 Forbidden</title></html>"))
+        assert v["verdict"] == "unclear"
+
+    def test_empty_and_malformed_bodies_are_unclear(self):
+        import myzone
+        for body in ("", "not json", "<xml/>"):
+            assert myzone._verdict(self._resp(500, body))["verdict"] == "unclear"
+
+
+class TestOnlyAnOwnerCanSelfTest:
+    def test_a_member_cannot(self, api, member_auth):
+        r = requests.get(f"{api}/admin/myzone/selftest", headers=member_auth["headers"],
+                         timeout=TIMEOUT)
+        assert r.status_code == 403
+
+    def test_it_never_returns_a_secret(self, api, admin_auth):
+        import os
+        raw = requests.get(f"{api}/admin/myzone/selftest", headers=admin_auth["headers"],
+                           timeout=90).text
+        secret = (os.environ.get("MYZONE_CLIENT_SECRET") or "").strip()
+        if len(secret) >= 8:
+            assert secret not in raw

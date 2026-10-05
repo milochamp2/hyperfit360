@@ -3837,6 +3837,16 @@ async def _oauth_step(member_id: str | None, provider: str, step: str,
         logger.warning("oauth %s failed at %s for %s: %s", provider, step, member_id, detail)
 
 
+@api.get("/admin/myzone/selftest")
+async def myzone_selftest(u: dict = Depends(require_roles("admin"))):
+    """Do the MyZone credentials work, without anyone signing in?
+
+    Answers in one request what previously took a member tapping Connect,
+    signing in, hitting an error page and someone reading a trail.
+    """
+    return await myzone.check_client_auth()
+
+
 @api.get("/admin/oauth-attempts")
 async def admin_oauth_attempts(provider: str | None = None, limit: int = 50,
                                u: dict = Depends(require_roles("admin"))):
