@@ -151,3 +151,49 @@ class TestOnlyAnOwnerCanSelfTest:
         secret = (os.environ.get("MYZONE_CLIENT_SECRET") or "").strip()
         if len(secret) >= 8:
             assert secret not in raw
+
+
+class TestAPastedCredentialIsCleaned:
+    """The secret arrived by email, and an emailed secret wraps across lines or
+    carries a newline. Sent verbatim it is not the secret that was issued, and
+    the provider says invalid_client - which reads as "wrong secret" when the
+    right one is sitting there with a line break in it."""
+
+    def test_whitespace_and_quotes_are_stripped(self, monkeypatch):
+        import importlib
+        import myzone
+        for raw, want in [
+            ("abc123", "abc123"),
+            ("  abc123  ", "abc123"),
+            ("abc123\n", "abc123"),
+            ("abc\n123", "abc123"),          # wrapped mid-value by the mail client
+            ("abc 123", "abc123"),
+            ('"abc123"', "abc123"),
+            ("'abc123'", "abc123"),
+            ("\tabc123\r\n", "abc123"),
+        ]:
+            monkeypatch.setenv("MYZONE_CLIENT_SECRET", raw)
+            assert myzone._credential("MYZONE_CLIENT_SECRET") == want, repr(raw)
+
+    def test_an_unset_credential_stays_none(self, monkeypatch):
+        import myzone
+        monkeypatch.delenv("MYZONE_CLIENT_SECRET", raising=False)
+        assert myzone._credential("MYZONE_CLIENT_SECRET") is None
+        monkeypatch.setenv("MYZONE_CLIENT_SECRET", "   ")
+        assert myzone._credential("MYZONE_CLIENT_SECRET") is None
+
+    def test_the_shape_describes_without_disclosing(self, monkeypatch):
+        import myzone
+        secret = "aBc123-_~+/=xyz"
+        monkeypatch.setenv("MYZONE_CLIENT_SECRET", f'  "{secret}" \n')
+        sh = myzone._shape("MYZONE_CLIENT_SECRET")
+        assert sh["set"] and sh["length"] == len(secret)
+        assert sh["had_whitespace"] and sh["had_quotes"]
+        assert sh["unexpected_characters"] == []
+        # The value itself must not be anywhere in what we report.
+        assert secret not in str(sh)
+
+    def test_the_shape_flags_characters_a_secret_should_not_have(self, monkeypatch):
+        import myzone
+        monkeypatch.setenv("MYZONE_CLIENT_SECRET", "abc<>123")
+        assert set(myzone._shape("MYZONE_CLIENT_SECRET")["unexpected_characters"]) == {"<", ">"}

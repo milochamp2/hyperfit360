@@ -54,8 +54,26 @@ SCOPE = os.environ.get("MYZONE_SCOPE") or "openid profile read:accounts read:mov
 PUBLIC_BASE_URL = config.PUBLIC_BASE_URL
 APP_WEB_URL = config.APP_WEB_URL
 
-CLIENT_ID = os.environ.get("MYZONE_CLIENT_ID")
-CLIENT_SECRET = os.environ.get("MYZONE_CLIENT_SECRET")
+def _credential(name: str) -> str | None:
+    """A credential with the whitespace a paste leaves behind removed.
+
+    A secret mailed out and pasted into a hosting dashboard arrives wrapped
+    across lines or with a newline on the end. Sent verbatim it is not the
+    secret that was issued, and the provider answers invalid_client - which
+    reads as "wrong secret" when the right one is sitting there with a line
+    break in it. Surrounding quotes go too; dashboards invite them.
+    """
+    raw = os.environ.get(name)
+    if raw is None:
+        return None
+    # Internal whitespace as well: an emailed secret wraps mid-value, and
+    # base64url and hex credentials never legitimately contain a space.
+    cleaned = "".join(raw.split()).strip('"\'')
+    return cleaned or None
+
+
+CLIENT_ID = _credential("MYZONE_CLIENT_ID")
+CLIENT_SECRET = _credential("MYZONE_CLIENT_SECRET")
 REDIRECT_URI = os.environ.get("MYZONE_REDIRECT_URI") or f"{PUBLIC_BASE_URL}/api/member/myzone/callback"
 
 # How long a fetched list of moves is reused before going back to MyZone.
@@ -118,6 +136,26 @@ def _verdict(r) -> dict:
     return {"verdict": "pass", "error": err, "body": body}
 
 
+def _shape(name: str) -> dict:
+    """What is configured, described without disclosing it.
+
+    Enough to spot a paste that went wrong - a short value, a line break, a
+    stray quote - and not enough to reconstruct the secret.
+    """
+    raw = os.environ.get(name)
+    if raw is None:
+        return {"set": False}
+    cleaned = "".join(raw.split()).strip('"\'')
+    odd = sorted({c for c in cleaned if not (c.isalnum() or c in "-._~+/=")})
+    return {
+        "set": True,
+        "length": len(cleaned),
+        "had_whitespace": raw != raw.strip() or any(c.isspace() for c in raw),
+        "had_quotes": raw.strip() != raw.strip().strip('"\''),
+        "unexpected_characters": odd[:8],
+    }
+
+
 async def check_client_auth() -> dict:
     """Do our credentials authenticate, regardless of any member?
 
@@ -166,6 +204,10 @@ async def check_client_auth() -> dict:
         "redirect_uri_sent": REDIRECT_URI,
         "scopes_requested": SCOPE,
         "reason": reason,
+        # Shapes, not values: a secret that arrived by email and lost or gained
+        # a character on the way shows up here.
+        "client_id": _shape("MYZONE_CLIENT_ID"),
+        "client_secret": _shape("MYZONE_CLIENT_SECRET"),
         "detail": results,
     }
 
