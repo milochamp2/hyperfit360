@@ -1,3 +1,4 @@
+import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -17,6 +18,26 @@ ACCESS_DAYS = 14  # member sessions are long-lived; staff MFA adds a second fact
 
 ROLES = {"member", "youth_athlete", "coach", "admin", "external_partner", "guardian"}
 STAFF = {"coach", "admin"}
+
+class _NoBcryptVersionNoise(logging.Filter):
+    """Drop passlib's spurious "error reading bcrypt version" traceback.
+
+    passlib 1.7.4 reads `bcrypt.__about__.__version__`, which bcrypt removed in
+    4.1. passlib catches the AttributeError - its own message says "(trapped)" -
+    and carries on, so hashing is unaffected: we still get $2b$12$ hashes that
+    verify correctly. What it leaves behind is a full traceback at ERROR level
+    on every boot, which in a production log reads like a failure and buries the
+    ones that are.
+
+    Only that one record is dropped. Anything else passlib has to say still
+    comes through.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "error reading bcrypt version" not in record.getMessage()
+
+
+logging.getLogger("passlib.handlers.bcrypt").addFilter(_NoBcryptVersionNoise())
 
 pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
 DUMMY_HASH = pwd.hash("not-a-real-password-placeholder")
