@@ -126,7 +126,16 @@ export default function MyZone() {
               </AppText>
             </Card>
 
-            {status.configured === false ? (
+            {status.configured !== false && status.open === false ? (
+              <Card testID="myzone-closed">
+                <AppText variant="body" style={{ color: colors.onSurface }}>
+                  {status.closed_note || "Your coach is still setting this up with MyZone."}
+                </AppText>
+                <AppText variant="small" style={{ color: colors.subtle, marginTop: 6 }}>
+                  Nothing to do for now — it&apos;ll show up here when it&apos;s ready.
+                </AppText>
+              </Card>
+            ) : status.configured === false ? (
               <Card testID="myzone-unconfigured">
                 <AppText variant="small" style={{ color: colors.warning }}>
                   MyZone isn't set up on this server yet. Let the team know and we'll switch it on.

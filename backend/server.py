@@ -3700,10 +3700,33 @@ async def _strava_access(member_id: str) -> tuple[str, dict]:
     return fresh["access_token"], {**conn, **fresh}
 
 
+def _connect_open(provider: str) -> bool:
+    """Is this integration accepting new connections?
+
+    Separate from "configured" on purpose. Credentials can be perfectly set up
+    while the provider still refuses every member - Strava's one-athlete cap on
+    a new application, a client the provider has not activated. In that state
+    the honest thing is to stop offering the button, not to keep sending people
+    to someone else's error page.
+    """
+    raw = (os.environ.get(f"{provider.upper()}_CONNECT_OPEN") or "").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+# What a member is told while a connection is closed. Says the club is still
+# setting it up, which is true, and does not blame a company they use.
+CONNECT_CLOSED_NOTE = ("Your coach is still setting this up with {name}. "
+                       "It will appear here as soon as it's ready.")
+
+
 @api.get("/member/strava/status")
 async def strava_status(u: dict = Depends(current_user)):
     conn = await db.strava_accounts.find_one({"member_id": u["id"]}, NO_ID)
-    base = {**strava.status(), "connected": bool(conn)}
+    # Someone already connected keeps working: closing the door to new
+    # connections should not evict the people already inside.
+    is_open = _connect_open("strava") or bool(conn)
+    base = {**strava.status(), "connected": bool(conn), "open": is_open,
+            "closed_note": None if is_open else CONNECT_CLOSED_NOTE.format(name="Strava")}
     if conn:
         base.update({"athlete_name": conn.get("athlete_name"),
                      "connected_at": conn.get("connected_at")})
@@ -3712,6 +3735,8 @@ async def strava_status(u: dict = Depends(current_user)):
 
 @api.get("/member/strava/authorize")
 async def strava_authorize(u: dict = Depends(current_user)):
+    if not _connect_open("strava"):
+        raise HTTPException(503, CONNECT_CLOSED_NOTE.format(name="Strava"))
     # The callback is a bare browser redirect with no Authorization header, so
     # the member is carried across in a short-lived signed state token.
     state = make_token(u["id"], "strava_state", minutes=10)
@@ -3812,8 +3837,11 @@ async def strava_runs(days: int = 30, u: dict = Depends(current_user)):
 async def myzone_status(u: dict = Depends(current_user)):
     acct = await db.myzone_accounts.find_one({"member_id": u["id"]}, NO_ID)
     if not acct:
-        return {"configured": myzone.configured(), "connected": False}
-    return {"configured": myzone.configured(), "connected": True,
+        is_open = _connect_open("myzone")
+        return {"configured": myzone.configured(), "connected": False, "open": is_open,
+                "closed_note": None if is_open else CONNECT_CLOSED_NOTE.format(name="MyZone")}
+    return {"configured": myzone.configured(), "connected": True, "open": True,
+            "closed_note": None,
             "account_name": acct.get("account_name"),
             "connected_at": acct.get("connected_at"),
             "last_sync": acct.get("last_sync")}
@@ -3862,6 +3890,8 @@ async def admin_oauth_attempts(provider: str | None = None, limit: int = 50,
 
 @api.get("/member/myzone/authorize")
 async def myzone_authorize(u: dict = Depends(current_user)):
+    if not _connect_open("myzone"):
+        raise HTTPException(503, CONNECT_CLOSED_NOTE.format(name="MyZone"))
     # The callback is a bare browser redirect with no Authorization header, so the
     # member is carried across in a short-lived signed state token instead.
     state = make_token(u["id"], "myzone_state", minutes=10)

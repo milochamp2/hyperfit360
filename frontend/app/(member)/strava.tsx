@@ -78,7 +78,16 @@ export default function Strava() {
         contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}
         refreshControl={<RefreshControl refreshing={false} onRefresh={load} tintColor={colors.brand} />}
       >
-        {!data.configured ? (
+        {data.configured && data.open === false ? (
+          <Card testID="strava-closed">
+            <AppText variant="body" style={{ color: colors.onSurface }}>
+              {data.closed_note || "Your coach is still setting this up with Strava."}
+            </AppText>
+            <AppText variant="small" style={{ color: colors.subtle, marginTop: 6 }}>
+              Nothing to do for now — it&apos;ll show up here when it&apos;s ready.
+            </AppText>
+          </Card>
+        ) : !data.configured ? (
           <Card>
             <AppText variant="body" style={{ color: colors.subtle }}>
               Strava isn&apos;t switched on for the club yet. Your coach will let you know
