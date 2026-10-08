@@ -174,7 +174,7 @@ async def check_client_auth() -> dict:
     results = {}
     try:
         async with httpx.AsyncClient(timeout=20) as client:
-            for how in ("basic", "post"):
+            for how in AUTH_METHODS:
                 r = await _post_token(client, how, payload)
                 results[how] = {"status": r.status_code, **_verdict(r)}
     except httpx.HTTPError as e:
@@ -250,6 +250,12 @@ def authorize_url(state: str) -> tuple[str, str]:
 
 # --- tokens ------------------------------------------------------------------
 
+# The order to try client authentication in. MyZone takes the secret in the
+# body and refuses Basic, which is the reverse of what RFC 6749 requires, so
+# this is measured rather than assumed - see _token_request.
+AUTH_METHODS = ("post", "basic")
+
+
 def _basic_header() -> str:
     """RFC 6749 section 2.3.1: client id and secret, form-encoded, base64 in a
     Basic header."""
@@ -270,20 +276,26 @@ async def _post_token(client, how: str, payload: dict):
 async def _token_request(payload: dict) -> dict:
     """Exchange with MyZone, authenticating the way the spec requires first.
 
-    HTTP Basic is what an authorization server MUST support; credentials in the
-    body are NOT RECOMMENDED and optional. We had it the wrong way round, and
-    MyZone answered every token call with invalid_client while happily
-    accepting the same client at the authorize endpoint.
+    MyZone only accepts the credentials in the request body. Measured, not
+    assumed: with a valid secret the token endpoint answers client_secret_basic
+    with 401 invalid_client and client_secret_post with a normal
+    invalid_grant for a bad code. So post goes first here.
 
-    The body form is kept as a fallback: a server that takes only that is
-    unusual rather than impossible, and one extra request on an already-failed
-    path is cheap.
+    That is worth recording, because RFC 6749 2.3.1 says the opposite - an
+    authorization server MUST support Basic, and credentials in the body are
+    NOT RECOMMENDED. MyZone does not. Chasing an invalid_client that turned out
+    to be a wrong secret, I reordered these on the strength of the spec and was
+    wrong about which one this provider wanted; only the fallback saved it.
+    Trying Basic first cost a doomed round trip on every exchange and refresh.
+
+    Basic stays as the fallback in case they later implement it and retire the
+    body form.
     """
     _require_config()
     attempts: list[str] = []
     try:
         async with httpx.AsyncClient(timeout=20) as client:
-            for how in ("basic", "post"):
+            for how in AUTH_METHODS:
                 r = await _post_token(client, how, payload)
                 if r.status_code < 400:
                     if how != "basic":

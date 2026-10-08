@@ -33,20 +33,27 @@ class TestWhoCanRead:
 
 class TestItRecordsAFailure:
     def test_a_callback_with_no_code_is_recorded(self, api, admin_auth):
-        """MyZone sending the browser back empty is the commonest failure."""
-        before = len(_attempts(api, admin_auth, provider="myzone"))
+        """MyZone sending the browser back empty is the commonest failure.
+
+        Looks for its own row rather than counting them: this suite runs in
+        parallel against one collection, so a sibling test writing between the
+        count and the assertion made this fail for a reason that had nothing to
+        do with the behaviour under test.
+        """
+        import uuid
+        marker = f"access_denied_{uuid.uuid4().hex[:8]}"
         r = requests.get(f"{api}/member/myzone/callback",
-                         params={"error": "access_denied"}, timeout=TIMEOUT)
+                         params={"error": marker}, timeout=TIMEOUT)
         # The member is in a browser, so a failure is an HTML page they can read
         # rather than a JSON error - carrying a 400 because it did fail.
         assert r.status_code == 400
         assert "text/html" in r.headers.get("content-type", "")
         assert "Not connected" in r.text
-        rows = _attempts(api, admin_auth, provider="myzone")
-        assert len(rows) == before + 1
-        assert rows[0]["step"] == "redirect_back"
-        assert rows[0]["ok"] is False
-        assert "access_denied" in rows[0]["detail"]
+        mine = [a for a in _attempts(api, admin_auth, provider="myzone")
+                if marker in (a.get("detail") or "")]
+        assert len(mine) == 1, "the attempt was not recorded exactly once"
+        assert mine[0]["step"] == "redirect_back"
+        assert mine[0]["ok"] is False
 
     def test_an_expired_state_is_recorded(self, api, admin_auth):
         requests.get(f"{api}/member/myzone/callback",
@@ -197,3 +204,29 @@ class TestAPastedCredentialIsCleaned:
         import myzone
         monkeypatch.setenv("MYZONE_CLIENT_SECRET", "abc<>123")
         assert set(myzone._shape("MYZONE_CLIENT_SECRET")["unexpected_characters"]) == {"<", ">"}
+
+
+class TestTheAuthMethodOrder:
+    """MyZone takes the secret in the body and refuses HTTP Basic - the reverse
+    of what RFC 6749 requires. Measured against their live endpoint with a valid
+    secret: basic answers 401 invalid_client, post answers invalid_grant for a
+    bad code. Trying Basic first cost a doomed round trip on every exchange and
+    every refresh."""
+
+    def test_post_is_tried_first(self):
+        import myzone
+        assert myzone.AUTH_METHODS[0] == "post"
+
+    def test_basic_is_kept_as_a_fallback(self):
+        """So the day they implement it and retire the body form, nothing breaks."""
+        import myzone
+        assert "basic" in myzone.AUTH_METHODS
+        assert len(myzone.AUTH_METHODS) == 2
+
+    def test_the_self_test_probes_in_the_same_order(self):
+        """Otherwise its verdict describes a request we never actually make."""
+        import inspect
+
+        import myzone
+        src = inspect.getsource(myzone.check_client_auth)
+        assert "AUTH_METHODS" in src, "the self-test hardcodes its own order"
