@@ -407,10 +407,65 @@ def account_name(acct: dict) -> str:
     return name or acct.get("nickname") or "MyZone account"
 
 
-async def get_account(access_token: str) -> dict:
+def describe(body) -> str:
+    """What a response looks like, without saying what is in it.
+
+    Field names are enough to tell a renamed id from a different envelope from
+    an empty list. Values are somebody's name and gym, and belong nowhere near
+    a diagnostics table.
+    """
+    if isinstance(body, list):
+        first = body[0] if body and isinstance(body[0], dict) else None
+        return (f"a list of {len(body)}"
+                + (f", first item keys: {', '.join(sorted(first))}" if first else ""))
+    if not isinstance(body, dict):
+        return f"{type(body).__name__}"
+    out = [f"top-level keys: {', '.join(sorted(body)) or '(none)'}"]
+    for key in ("items", "data", "accounts", "results"):
+        seq = body.get(key)
+        if isinstance(seq, list):
+            out.append(f"{key}: {len(seq)} item(s)")
+            if seq and isinstance(seq[0], dict):
+                out.append(f"first {key} item keys: {', '.join(sorted(seq[0]))}")
+            break
+    return "; ".join(out)
+
+
+# The field names MyZone might use for an account's id. The documented one
+# first; the rest because a 200 with no accountId means it is called something
+# else, and guessing one name at a time costs a member another sign-in.
+ACCOUNT_ID_FIELDS = ("accountId", "account_id", "id", "userId", "user_id",
+                     "memberId", "member_id")
+
+
+def account_id_of(acct: dict) -> str | None:
+    for field in ACCOUNT_ID_FIELDS:
+        value = acct.get(field)
+        if value not in (None, ""):
+            return str(value)
+    return None
+
+
+async def get_account(access_token: str) -> tuple[dict, str]:
+    """The connected member's own account, and a description of the response.
+
+    Returns (account, shape). The shape is for the connection trail when the
+    account comes back empty or without a recognisable id.
+    """
     body = await _get(access_token, "/accounts", {"limit": 1})
-    items = body.get("items") or []
-    return items[0] if items else {}
+    shape = describe(body)
+    items = body.get("items") if isinstance(body, dict) else None
+    if not isinstance(items, list):
+        # Some APIs answer a single-item lookup with the object itself, or wrap
+        # it under another key. Take whichever actually holds dicts.
+        for key in ("data", "accounts", "results"):
+            maybe = body.get(key) if isinstance(body, dict) else None
+            if isinstance(maybe, list):
+                items = maybe
+                break
+        else:
+            items = [body] if isinstance(body, dict) and account_id_of(body) else []
+    return (items[0] if items else {}), shape
 
 
 async def list_moves(access_token: str, account_id: str, limit: int = 30) -> list[dict]:

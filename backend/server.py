@@ -3951,18 +3951,19 @@ async def myzone_callback(code: str | None = None, state: str | None = None,
     # Moves are addressed per account, so the id has to be resolved now - without
     # it the connection would succeed and then return nothing.
     access = tok.get("access_token")
+    shape = "(not reached)"
     try:
-        account = await myzone.get_account(access)
+        account, shape = await myzone.get_account(access)
     except HTTPException as e:
         await _oauth_step(member_id, "myzone", "account_lookup", False,
                           getattr(e, "upstream", None) or str(e.detail))
         account = {}
-    account_id = account.get("accountId")
+    account_id = myzone.account_id_of(account)
     if not account_id:
-        await _oauth_step(
-            member_id, "myzone", "account_id", False,
-            ("no accountId; keys returned: " + ", ".join(sorted(account)))
-            if account else "the account lookup returned nothing")
+        # The response itself, described by its field names. "Nothing came
+        # back" is a conclusion; this is the evidence behind it.
+        await _oauth_step(member_id, "myzone", "account_id", False,
+                          f"no usable account id. MyZone's /accounts response -> {shape}")
         return _oauth_page("Not connected",
                             "MyZone connected but wouldn't tell us which account to read. "
                             "Please try again, or let the team know.", ok=False)
