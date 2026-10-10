@@ -3875,6 +3875,16 @@ async def myzone_selftest(u: dict = Depends(require_roles("admin"))):
     return await myzone.check_client_auth()
 
 
+@api.get("/admin/myzone/accounts")
+async def myzone_account_probe(u: dict = Depends(require_roles("admin"))):
+    """Can our MyZone client see any accounts, with nobody signing in?
+
+    Exists because every previous answer cost a member a sign-in and an error
+    page. Read-only, and reports counts rather than people.
+    """
+    return await myzone.check_account_access()
+
+
 @api.get("/admin/oauth-attempts")
 async def admin_oauth_attempts(provider: str | None = None, limit: int = 50,
                                u: dict = Depends(require_roles("admin"))):

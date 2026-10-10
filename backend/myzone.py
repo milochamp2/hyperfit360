@@ -421,6 +421,14 @@ def describe(body) -> str:
     if not isinstance(body, dict):
         return f"{type(body).__name__}"
     out = [f"top-level keys: {', '.join(sorted(body)) or '(none)'}"]
+    # The paging counters, by value. They are integers, not anybody's details,
+    # and they decide the diagnosis: total=0 means the account is genuinely not
+    # visible to this token, while a total above zero with an empty page means
+    # we asked for the wrong slice - which would be ours to fix, not theirs.
+    counters = {k: body[k] for k in ("total", "count", "limit", "offset", "page")
+                if isinstance(body.get(k), int)}
+    if counters:
+        out.append(", ".join(f"{k}={v}" for k, v in counters.items()))
     for key in ("items", "data", "accounts", "results"):
         seq = body.get(key)
         if isinstance(seq, list):
@@ -444,6 +452,63 @@ def account_id_of(acct: dict) -> str | None:
         if value not in (None, ""):
             return str(value)
     return None
+
+
+async def check_account_access() -> dict:
+    """Can this client see any accounts at all, with no member involved?
+
+    Uses a client-credentials token, which needs nobody to sign in. The result
+    separates the two explanations for the empty list a member gets:
+
+      the client sees accounts  -> the client is attached to the facility, and
+                                   the empty result is about the member's own
+                                   token or its scopes
+      the client sees none      -> the client is not tied to a facility, which
+                                   is MyZone's to fix and the thing to show them
+
+    Some providers do not allow client_credentials at all; that is reported as
+    its own answer rather than dressed up as either conclusion.
+    """
+    if not configured():
+        return {"ok": False, "verdict": "unconfigured"}
+
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await _post_token(client, AUTH_METHODS[0], {"grant_type": "client_credentials",
+                                                            "scope": SCOPE})
+    except httpx.HTTPError as e:
+        return {"ok": False, "verdict": "unreachable", "detail": str(e)[:200]}
+
+    if r.status_code >= 400:
+        return {"ok": False, "verdict": "no_client_token",
+                "detail": f"HTTP {r.status_code}: {r.text[:200]}",
+                "note": "MyZone may not allow client_credentials for this client, "
+                        "which tells us nothing either way about the facility."}
+
+    token = (r.json() or {}).get("access_token")
+    if not token:
+        return {"ok": False, "verdict": "no_client_token",
+                "detail": "token response carried no access_token"}
+
+    try:
+        body = await _get(token, "/accounts", {"limit": 5})
+    except HTTPException as e:
+        return {"ok": False, "verdict": "accounts_refused",
+                "detail": getattr(e, "upstream", None) or str(e.detail)}
+
+    shape = describe(body)
+    items = body.get("items") if isinstance(body, dict) else None
+    seen = len(items) if isinstance(items, list) else 0
+    return {
+        "ok": seen > 0,
+        "verdict": "client_sees_accounts" if seen else "client_sees_none",
+        "accounts_visible": seen,
+        "shape": shape,
+        "note": ("The client can read accounts, so the empty list a member gets is "
+                 "about their own token or its scopes.") if seen else
+                ("The client itself sees no accounts. That points at the client not "
+                 "being attached to the facility - MyZone's to fix."),
+    }
 
 
 async def get_account(access_token: str) -> tuple[dict, str]:
