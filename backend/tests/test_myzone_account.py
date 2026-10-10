@@ -57,3 +57,55 @@ class TestDescribingTheResponse:
     def test_an_unexpected_body_does_not_explode(self):
         for body in (None, "", 0, [], {}, "a string"):
             assert isinstance(myzone.describe(body), str)
+
+
+class TestAPendingConnectionIsKept:
+    """An empty /accounts used to throw away a working access token and fail
+    the whole connection, so the member started again for something they could
+    not affect - and every question about why cost somebody another sign-in.
+
+    The token is the valuable part and it is valid: the member authorised us
+    and the exchange succeeded. Only one lookup came back empty, and it may not
+    stay empty.
+    """
+
+    def test_a_pending_connection_is_still_a_connection(self, api, member_auth):
+        """Whatever the state, status must not claim it failed."""
+        import requests
+        r = requests.get(f"{api}/member/myzone/status",
+                         headers=member_auth["headers"], timeout=30)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        if body.get("connected"):
+            # Connected with no account id yet is "pending", not an error.
+            assert "pending" in body
+            if body["pending"]:
+                assert body["pending_note"]
+                assert "nothing for you to do" in body["pending_note"].lower()
+
+    def test_sessions_explains_a_pending_connection(self, api, member_auth):
+        """409 rather than a generic failure, and worded for a member who can
+        do nothing about it."""
+        import requests
+        r = requests.get(f"{api}/member/myzone/sessions",
+                         headers=member_auth["headers"], timeout=60)
+        assert r.status_code in (200, 404, 409), r.text
+        if r.status_code == 409:
+            detail = r.json()["detail"].lower()
+            assert "reconnect" not in detail, "do not send them round the loop again"
+            assert "nothing for you to do" in detail
+
+    def test_the_probe_reports_pending_connections(self, api, admin_auth):
+        """The point of keeping the token: the lookup can be retried without a
+        person signing in."""
+        import requests
+        r = requests.get(f"{api}/admin/myzone/accounts",
+                         headers=admin_auth["headers"], timeout=90)
+        assert r.status_code == 200, r.text
+        assert "pending_connections" in r.json()
+
+    def test_only_an_owner_can_probe(self, api, member_auth):
+        import requests
+        r = requests.get(f"{api}/admin/myzone/accounts",
+                         headers=member_auth["headers"], timeout=60)
+        assert r.status_code == 403

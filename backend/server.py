@@ -3842,6 +3842,11 @@ async def myzone_status(u: dict = Depends(current_user)):
                 "closed_note": None if is_open else CONNECT_CLOSED_NOTE.format(name="MyZone")}
     return {"configured": myzone.configured(), "connected": True, "open": True,
             "closed_note": None,
+            # Connected, but MyZone has not told us which account to read yet.
+            "pending": not acct.get("account_id"),
+            "pending_note": None if acct.get("account_id") else
+                            "MyZone hasn't released your belt data to us yet. We're still "
+                            "checking - it'll appear here on its own.",
             "account_name": acct.get("account_name"),
             "connected_at": acct.get("connected_at"),
             "last_sync": acct.get("last_sync")}
@@ -3882,7 +3887,21 @@ async def myzone_account_probe(u: dict = Depends(require_roles("admin"))):
     Exists because every previous answer cost a member a sign-in and an error
     page. Read-only, and reports counts rather than people.
     """
-    return await myzone.check_account_access()
+    probe = await myzone.check_account_access()
+
+    # A stored member token answers the question a client token cannot. This is
+    # why the connection is kept when the account id is still pending: the
+    # lookup can be retried as often as we like without anyone signing in.
+    pending = await db.myzone_accounts.find({"account_id": None}, NO_ID).to_list(20)
+    probe["pending_connections"] = len(pending)
+    if pending:
+        acct = await _resolve_account_id(pending[0])
+        probe["member_token_lookup"] = {
+            "resolved": bool(acct.get("account_id")),
+            "response": acct.get("account_lookup"),
+            "checked_at": acct.get("account_checked_at"),
+        }
+    return probe
 
 
 @api.get("/admin/oauth-attempts")
@@ -3969,16 +3988,13 @@ async def myzone_callback(code: str | None = None, state: str | None = None,
                           getattr(e, "upstream", None) or str(e.detail))
         account = {}
     account_id = myzone.account_id_of(account)
-    if not account_id:
-        # The response itself, described by its field names. "Nothing came
-        # back" is a conclusion; this is the evidence behind it.
-        await _oauth_step(member_id, "myzone", "account_id", False,
-                          f"no usable account id. MyZone's /accounts response -> {shape}")
-        return _oauth_page("Not connected",
-                            "MyZone connected but wouldn't tell us which account to read. "
-                            "Please try again, or let the team know.", ok=False)
-    name = myzone.account_name(account)
+    name = myzone.account_name(account) if account_id else None
 
+    # The token is the valuable part and it is valid - the member authorised
+    # us and the exchange succeeded. An empty /accounts is one lookup, and it
+    # may not stay empty. Throwing the token away would make the member start
+    # again for something they cannot affect, so it is kept and the account id
+    # resolved later.
     await db.myzone_accounts.replace_one({"member_id": member_id}, {
         "member_id": member_id,
         "account_name": name,
@@ -3990,7 +4006,21 @@ async def myzone_callback(code: str | None = None, state: str | None = None,
         "last_sync": None,
         "cached_at": None,
         "cached_sessions": None,
+        # What MyZone said when we asked which account to read, so a pending
+        # connection can be explained without anyone signing in again.
+        "account_lookup": shape,
+        "account_checked_at": now_iso(),
     }, upsert=True)
+
+    if not account_id:
+        await _oauth_step(member_id, "myzone", "account_id", False,
+                          f"no usable account id. MyZone's /accounts response -> {shape}")
+        await audit(member_id, member.get("role", "member"), "myzone_connected_pending", member_id, {})
+        return _oauth_page("MyZone connected",
+                            "Your account is linked. MyZone hasn't released your belt data to "
+                            "us yet - we'll keep checking, and it will appear in the app on "
+                            "its own once it does. Nothing more for you to do.")
+
     await _oauth_step(member_id, "myzone", "connected", True, f"account {name}")
     await audit(member_id, member.get("role", "member"), "myzone_connected", member_id, {})
     logger.info("MyZone connected for member %s", member_id)
@@ -4009,14 +4039,42 @@ def _cache_is_fresh(cached_at: str | None) -> bool:
     return age.total_seconds() < myzone.CACHE_MINUTES * 60
 
 
+async def _resolve_account_id(acct: dict) -> dict:
+    """Try again to find out which account to read, using the stored token.
+
+    A connection can be made before MyZone will name the account. Rather than
+    making the member reconnect, the lookup is retried here - and once it
+    succeeds the connection simply starts working.
+    """
+    if acct.get("account_id"):
+        return acct
+    try:
+        account, shape = await myzone.get_account(await _myzone_access_token(acct))
+    except HTTPException as e:
+        shape = getattr(e, "upstream", None) or str(e.detail)
+        account = {}
+    account_id = myzone.account_id_of(account)
+    update = {"account_lookup": shape, "account_checked_at": now_iso()}
+    if account_id:
+        update["account_id"] = account_id
+        update["account_name"] = myzone.account_name(account)
+        await _oauth_step(acct["member_id"], "myzone", "account_id_resolved", True, shape)
+    await db.myzone_accounts.update_one({"member_id": acct["member_id"]}, {"$set": update})
+    return {**acct, **update}
+
+
 @api.get("/member/myzone/sessions")
 async def myzone_sessions(limit: int = 30, refresh: bool = False,
                           u: dict = Depends(current_user)):
     acct = await db.myzone_accounts.find_one({"member_id": u["id"]}, NO_ID)
     if not acct:
         raise HTTPException(404, "MyZone isn't connected yet")
+    # The account id may not have been available at connect time. Try again
+    # with the token we kept, rather than sending the member round the loop.
+    acct = await _resolve_account_id(acct)
     if not acct.get("account_id"):
-        raise HTTPException(409, "Please reconnect MyZone to finish setting it up")
+        raise HTTPException(409, "MyZone hasn't released your belt data to us yet. "
+                                 "We're still checking - nothing for you to do.")
 
     # MyZone's starter tier is 100 requests a minute and 50,000 a month for the
     # whole gym, and this screen reloads on every focus. Serve the cache unless
