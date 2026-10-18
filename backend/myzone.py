@@ -16,7 +16,10 @@ Two things about their API shape drive the code here:
 * PKCE is required, so `authorize_url` returns a verifier the caller must keep
   until the callback and hand back to `exchange_code`.
 * Moves are addressed by account, not by "me" - `GET /v1/moves/{accountId}` -
-  so connecting has to resolve an accountId first and store it.
+  so connecting has to resolve an accountId first and store it. The id is the
+  access token's `sub` claim. `GET /v1/accounts` is reserved for the facility
+  owner role and returns an empty list to a member's token (MyZone support,
+  October 2026 - their docs did not say so at the time).
 
 MyZone has no sandbox, and the starter tier allows 100 requests a minute and
 50,000 a month across the whole gym. Both are the reason `list_moves` is
@@ -32,6 +35,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import httpx
+import jwt
 from dotenv import load_dotenv
 from fastapi import HTTPException
 
@@ -387,20 +391,6 @@ async def _get(access_token: str, path: str, params: dict | None = None) -> dict
     return r.json()
 
 
-async def get_account_id(access_token: str) -> str | None:
-    """Resolve the connected member's own accountId.
-
-    Moves are addressed per account, so this has to happen once at connect time
-    and be stored. A user token scopes the list to that user, so the first item
-    is theirs.
-    """
-    body = await _get(access_token, "/accounts", {"limit": 1})
-    items = body.get("items") or []
-    if not items:
-        return None
-    return items[0].get("accountId")
-
-
 def account_name(acct: dict) -> str:
     parts = [acct.get("firstname"), acct.get("surname")]
     name = " ".join(p for p in parts if p).strip()
@@ -511,26 +501,40 @@ async def check_account_access() -> dict:
     }
 
 
-async def get_account(access_token: str) -> tuple[dict, str]:
-    """The connected member's own account, and a description of the response.
+def token_claims(access_token: str | None) -> dict:
+    """The claims inside a MyZone access token, read without verifying it.
 
-    Returns (account, shape). The shape is for the connection trail when the
-    account comes back empty or without a recognisable id.
+    Only used to learn whose token it is. It came straight from MyZone's token
+    endpoint over TLS, and MyZone checks its signature on every call we make
+    with it, so a forged one gets nothing - verifying here would add nothing.
     """
-    body = await _get(access_token, "/accounts", {"limit": 1})
-    shape = describe(body)
-    items = body.get("items") if isinstance(body, dict) else None
-    if not isinstance(items, list):
-        # Some APIs answer a single-item lookup with the object itself, or wrap
-        # it under another key. Take whichever actually holds dicts.
-        for key in ("data", "accounts", "results"):
-            maybe = body.get(key) if isinstance(body, dict) else None
-            if isinstance(maybe, list):
-                items = maybe
-                break
-        else:
-            items = [body] if isinstance(body, dict) and account_id_of(body) else []
-    return (items[0] if items else {}), shape
+    try:
+        claims = jwt.decode(access_token or "", options={"verify_signature": False})
+    except jwt.PyJWTError:
+        return {}
+    return claims if isinstance(claims, dict) else {}
+
+
+def account_from_token(access_token: str | None) -> tuple[dict, str]:
+    """The connected member's account, taken from their access token.
+
+    Returns (account, shape) like an /accounts lookup would, so callers keep
+    one path. The shape names the claims present, never their values.
+    """
+    claims = token_claims(access_token)
+    if not claims:
+        return {}, "access token is not a readable JWT"
+    shape = f"access token claims: {', '.join(sorted(claims))}"
+    sub = claims.get("sub")
+    if sub in (None, ""):
+        return {}, shape
+    account = {"accountId": str(sub)}
+    # The openid/profile scopes may add a name; the app shows it, nothing more.
+    for field, claim in (("firstname", "given_name"), ("surname", "family_name"),
+                         ("nickname", "name")):
+        if claims.get(claim):
+            account[field] = claims[claim]
+    return account, shape
 
 
 async def list_moves(access_token: str, account_id: str, limit: int = 30) -> list[dict]:

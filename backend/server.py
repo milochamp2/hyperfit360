@@ -3978,23 +3978,18 @@ async def myzone_callback(code: str | None = None, state: str | None = None,
                       "scopes: " + str(tok.get("scope") or "(not returned)"))
 
     # Moves are addressed per account, so the id has to be resolved now - without
-    # it the connection would succeed and then return nothing.
+    # it the connection would succeed and then return nothing. It is the token's
+    # own `sub` claim; /accounts is for facility owners only.
     access = tok.get("access_token")
-    shape = "(not reached)"
-    try:
-        account, shape = await myzone.get_account(access)
-    except HTTPException as e:
-        await _oauth_step(member_id, "myzone", "account_lookup", False,
-                          getattr(e, "upstream", None) or str(e.detail))
-        account = {}
+    account, shape = myzone.account_from_token(access)
     account_id = myzone.account_id_of(account)
     name = myzone.account_name(account) if account_id else None
 
     # The token is the valuable part and it is valid - the member authorised
-    # us and the exchange succeeded. An empty /accounts is one lookup, and it
-    # may not stay empty. Throwing the token away would make the member start
-    # again for something they cannot affect, so it is kept and the account id
-    # resolved later.
+    # us and the exchange succeeded. If it does not name the account, a
+    # refreshed one may. Throwing it away would make the member start again for
+    # something they cannot affect, so it is kept and the account id resolved
+    # later.
     await db.myzone_accounts.replace_one({"member_id": member_id}, {
         "member_id": member_id,
         "account_name": name,
@@ -4014,7 +4009,7 @@ async def myzone_callback(code: str | None = None, state: str | None = None,
 
     if not account_id:
         await _oauth_step(member_id, "myzone", "account_id", False,
-                          f"no usable account id. MyZone's /accounts response -> {shape}")
+                          f"no usable account id. {shape}")
         await audit(member_id, member.get("role", "member"), "myzone_connected_pending", member_id, {})
         return _oauth_page("MyZone connected",
                             "Your account is linked. MyZone hasn't released your belt data to "
@@ -4049,8 +4044,9 @@ async def _resolve_account_id(acct: dict) -> dict:
     if acct.get("account_id"):
         return acct
     try:
-        account, shape = await myzone.get_account(await _myzone_access_token(acct))
+        account, shape = myzone.account_from_token(await _myzone_access_token(acct))
     except HTTPException as e:
+        # Refreshing an expired token is the only network call left here.
         shape = getattr(e, "upstream", None) or str(e.detail)
         account = {}
     account_id = myzone.account_id_of(account)

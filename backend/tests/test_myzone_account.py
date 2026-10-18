@@ -59,6 +59,56 @@ class TestDescribingTheResponse:
             assert isinstance(myzone.describe(body), str)
 
 
+class TestTheIdComesFromTheToken:
+    """MyZone support: /accounts is for the facility owner role, so a member's
+    token gets an empty list. The member's accountId is the access token's
+    `sub` claim, and /moves/{sub} works with it."""
+
+    @staticmethod
+    def token(**claims):
+        import jwt
+        return jwt.encode(claims, "a-test-key-that-is-not-myzones-own-signing-key", algorithm="HS256")
+
+    def test_the_sub_claim_is_the_account_id(self):
+        account, _ = myzone.account_from_token(self.token(sub="a1b2-c3"))
+        assert myzone.account_id_of(account) == "a1b2-c3"
+
+    def test_a_numeric_sub_becomes_a_string(self):
+        """It goes into the /moves path."""
+        account, _ = myzone.account_from_token(self.token(sub=8812))
+        assert myzone.account_id_of(account) == "8812"
+
+    def test_profile_claims_give_the_name(self):
+        account, _ = myzone.account_from_token(
+            self.token(sub="x", given_name="Sam", family_name="Lee"))
+        assert myzone.account_name(account) == "Sam Lee"
+
+    def test_no_name_claims_still_connects(self):
+        account, _ = myzone.account_from_token(self.token(sub="x"))
+        assert myzone.account_name(account) == "MyZone account"
+
+    def test_an_expired_token_still_says_whose_it_is(self):
+        """Reading it is not trusting it: MyZone checks the token on every call."""
+        account, _ = myzone.account_from_token(self.token(sub="x", exp=1))
+        assert myzone.account_id_of(account) == "x"
+
+    def test_no_sub_is_no_account(self):
+        account, shape = myzone.account_from_token(self.token(scope="read:moves"))
+        assert account == {}
+        assert "scope" in shape
+
+    def test_the_shape_names_claims_not_values(self):
+        _, shape = myzone.account_from_token(self.token(sub="a1b2", given_name="Elissa"))
+        assert "sub" in shape and "given_name" in shape
+        for value in ("a1b2", "Elissa"):
+            assert value not in shape, f"{value} leaked into the description"
+
+    def test_something_that_is_not_a_jwt(self):
+        for raw in (None, "", "opaque-token", "a.b.c"):
+            account, shape = myzone.account_from_token(raw)
+            assert account == {} and "not a readable JWT" in shape, raw
+
+
 class TestAPendingConnectionIsKept:
     """An empty /accounts used to throw away a working access token and fail
     the whole connection, so the member started again for something they could
