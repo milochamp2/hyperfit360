@@ -2213,13 +2213,21 @@ async def whatsapp_webhook(request: Request):
             await db.coach_messages.update_one({"wamid": st["id"]}, {"$set": {"status": new}})
 
     for msg in parsed["messages"]:
+        sender = whatsapp.sender_of(msg)
+        trail = {"sender": whatsapp.masked(sender), "type": msg["type"],
+                 "has_context": bool(msg["context_id"]),
+                 "sender_field": "from" if sender and sender == msg["from"] else
+                                 "wa_id" if sender else "none"}
         # Only the coach line is relayed. Anyone else who finds the business
         # number gets nothing forwarded into a member's chat.
-        if not coach or not msg["id"] or msg["from"] != coach:
-            logger.info("whatsapp inbound from a number that is not the coach line")
+        if not coach or not msg["id"] or sender != coach:
+            logger.info("whatsapp inbound from a number that is not the coach line (%s)",
+                        whatsapp.masked(sender))
+            await _whatsapp_trail(trail, "not_coach_line")
             continue
         # Meta retries webhooks, so the same reply can arrive twice.
         if await db.coach_messages.find_one({"wamid": msg["id"]}):
+            await _whatsapp_trail(trail, "duplicate")
             continue
 
         now = now_iso()
@@ -2233,12 +2241,14 @@ async def whatsapp_webhook(request: Request):
         if not original:
             # Guessing who an unaddressed reply is for could send one member's
             # conversation to another. Ask the coach to reply to the message.
+            await _whatsapp_trail(trail, "reply_not_linked_to_a_message")
             try:
                 await whatsapp.send_text(coach, whatsapp.HOW_TO_REPLY)
             except whatsapp.SendError:
                 pass
             continue
         if msg["type"] != "text" or not msg["text"].strip():
+            await _whatsapp_trail(trail, "not_text")
             try:
                 await whatsapp.send_text(coach, whatsapp.TEXT_ONLY)
             except whatsapp.SendError:
@@ -2249,7 +2259,55 @@ async def whatsapp_webhook(request: Request):
             "id": "cc_" + uuid.uuid4().hex[:12], "member_id": original["member_id"],
             "from": "coach", "text": msg["text"][:4096], "status": "received",
             "created_at": now, "wamid": msg["id"]})
+        await _whatsapp_trail(trail, "relayed_to_member")
     return {"ok": True}
+
+
+WHATSAPP_TRAIL_KEEP = 50
+
+
+async def _whatsapp_trail(trail: dict, outcome: str) -> None:
+    """What happened to one inbound WhatsApp message, for /admin/whatsapp/inbound.
+
+    Never the text or a full number: enough to see why a coach reply did not
+    reach the app without anyone searching server logs.
+    """
+    await db.whatsapp_inbound.insert_one({**trail, "outcome": outcome, "at": now_iso()})
+    old = await db.whatsapp_inbound.find({}, {"_id": 1}).sort("at", -1) \
+        .skip(WHATSAPP_TRAIL_KEEP).to_list(500)
+    if old:
+        await db.whatsapp_inbound.delete_many({"_id": {"$in": [d["_id"] for d in old]}})
+
+
+def _waba_id(waba: str) -> str:
+    if not re.fullmatch(r"\d{5,20}", waba or ""):
+        raise HTTPException(400, "waba must be the WhatsApp Business Account ID (digits)")
+    return waba
+
+
+@api.get("/admin/whatsapp/inbound")
+async def admin_whatsapp_inbound(waba: str | None = None,
+                                 u: dict = Depends(require_roles("admin"))):
+    """Recent inbound WhatsApp messages and what became of each.
+
+    With ?waba=<WhatsApp Business Account ID>, also asks Meta which apps that
+    account sends its messages to - the dashboard's webhook test passes even
+    when this app is not one of them, and then no coach reply ever arrives.
+    """
+    out = {"coach_line": whatsapp.masked(_coach_line()),
+           "events": await db.whatsapp_inbound.find({}, NO_ID).sort("at", -1).to_list(30)}
+    if waba:
+        status, body = await whatsapp.subscribed_apps(_waba_id(waba))
+        out["subscribed_apps"] = {"http_status": status, "response": body}
+    return out
+
+
+@api.post("/admin/whatsapp/subscribe")
+async def admin_whatsapp_subscribe(waba: str, u: dict = Depends(require_roles("admin"))):
+    """Subscribe this app to a WhatsApp Business Account's messages."""
+    status, body = await whatsapp.subscribe_app(_waba_id(waba))
+    await audit(u["id"], u["role"], "whatsapp_subscribe_app", waba, {"http_status": status})
+    return {"http_status": status, "response": body}
 
 
 # ============================ A member's own programs ============================

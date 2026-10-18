@@ -255,9 +255,13 @@ def parse_webhook(payload: dict) -> dict:
     for entry in (payload or {}).get("entry", []) or []:
         for change in entry.get("changes", []) or []:
             value = change.get("value", {}) or {}
-            for m in value.get("messages", []) or []:
+            wa_ids = [c.get("wa_id") for c in value.get("contacts", []) or [] if isinstance(c, dict)]
+            for i, m in enumerate(value.get("messages", []) or []):
                 messages.append({
                     "from": m.get("from"),
+                    # The sender's number as a contact. Kept because with WhatsApp
+                    # usernames `from` can carry a user id instead of the number.
+                    "wa_id": wa_ids[i] if i < len(wa_ids) else (wa_ids[0] if wa_ids else None),
                     "id": m.get("id"),
                     "type": m.get("type"),
                     "text": (m.get("text") or {}).get("body", ""),
@@ -270,3 +274,49 @@ def parse_webhook(payload: dict) -> dict:
                     "status": s.get("status"),      # sent / delivered / read / failed
                 })
     return {"messages": messages, "statuses": statuses}
+
+
+def sender_of(msg: dict) -> str | None:
+    """The phone number an inbound message came from, digits only.
+
+    `from` is normally the number. A user id (BSUID, e.g. "US.1349...") is not
+    one, and reading digits out of it would invent a number, so only values
+    that are plainly a phone number count.
+    """
+    for value in (msg.get("from"), msg.get("wa_id")):
+        if isinstance(value, str) and re.fullmatch(r"\+?\d{6,15}", value.strip()):
+            return value.strip().lstrip("+")
+    return None
+
+
+def masked(number: str | None) -> str:
+    """Enough of a number to tell two apart in a diagnostic, not enough to dial."""
+    return f"...{number[-3:]}" if number else "(none)"
+
+
+async def _graph(method: str, path: str) -> tuple[int, dict]:
+    """One admin Graph call, answered as (HTTP status, body). Never logs the token."""
+    if not access_token():
+        return 0, {"error": "WHATSAPP_ACCESS_TOKEN is not set"}
+    base = (os.environ.get("WHATSAPP_GRAPH_BASE") or GRAPH_BASE).rstrip("/")
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await client.request(method, f"{base}/{path}",
+                                     headers={"Authorization": f"Bearer {access_token()}"})
+    except httpx.HTTPError as e:
+        return 0, {"error": f"WhatsApp could not be reached: {e}"}
+    try:
+        return r.status_code, r.json()
+    except ValueError:
+        return r.status_code, {"raw": r.text[:300]}
+
+
+# Meta only sends a WhatsApp account's inbound messages to apps subscribed to
+# that account. The dashboard's webhook test bypasses this, so a passing test
+# proves the URL and secret, not that coach replies will arrive.
+async def subscribed_apps(waba_id: str) -> tuple[int, dict]:
+    return await _graph("GET", f"{waba_id}/subscribed_apps")
+
+
+async def subscribe_app(waba_id: str) -> tuple[int, dict]:
+    return await _graph("POST", f"{waba_id}/subscribed_apps")

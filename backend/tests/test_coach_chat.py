@@ -101,6 +101,31 @@ class TestWebhookParsing:
         payload = {"entry": [{"changes": [{"value": {"statuses": [{"id": "wamid.out", "status": "read"}]}}]}]}
         assert whatsapp.parse_webhook(payload)["statuses"] == [{"id": "wamid.out", "status": "read"}]
 
+    def test_the_contact_number_is_kept(self):
+        payload = {"entry": [{"changes": [{"value": {
+            "contacts": [{"wa_id": COACH}],
+            "messages": [{"from": COACH, "id": "wamid.in", "type": "text", "text": {"body": "Yes"}}]}}]}]}
+        assert whatsapp.parse_webhook(payload)["messages"][0]["wa_id"] == COACH
+
+    def test_a_username_sender_is_still_the_coach(self):
+        """With WhatsApp usernames `from` can be a user id; the number is then
+        only in the contact's wa_id."""
+        payload = {"entry": [{"changes": [{"value": {
+            "contacts": [{"wa_id": COACH, "user_id": "US.134912"}],
+            "messages": [{"from": "US.134912", "id": "wamid.in", "type": "text",
+                          "text": {"body": "Yes"}}]}}]}]}
+        assert whatsapp.sender_of(whatsapp.parse_webhook(payload)["messages"][0]) == COACH
+
+    def test_a_user_id_is_never_read_as_a_number(self):
+        assert whatsapp.sender_of({"from": "US.13491208655302741918", "wa_id": None}) is None
+
+    def test_the_number_from_is_preferred(self):
+        assert whatsapp.sender_of({"from": COACH, "wa_id": "61400000000"}) == COACH
+
+    def test_a_masked_number_shows_only_its_end(self):
+        assert whatsapp.masked("61409732117") == "...117"
+        assert whatsapp.masked(None) == "(none)"
+
     def test_empty_or_odd_payloads_do_not_raise(self):
         for payload in ({}, {"entry": None}, {"entry": [{"changes": [{"value": None}]}]}):
             assert whatsapp.parse_webhook(payload) == {"messages": [], "statuses": []}
@@ -160,6 +185,13 @@ class TestGuards:
 
     def test_unsigned_webhook_is_refused(self, base_url):
         r = requests.post(f"{base_url}/webhook/whatsapp", json={"entry": []}, timeout=TIMEOUT)
+        assert r.status_code == 403
+
+    def test_only_an_admin_reads_the_inbound_trail(self, api, member_auth):
+        r = requests.get(f"{api}/admin/whatsapp/inbound", headers=member_auth["headers"], timeout=TIMEOUT)
+        assert r.status_code == 403
+        r = requests.post(f"{api}/admin/whatsapp/subscribe?waba=12345678",
+                          headers=member_auth["headers"], timeout=TIMEOUT)
         assert r.status_code == 403
 
     def test_forged_signature_is_refused(self, base_url):
@@ -337,6 +369,23 @@ class TestRoundTrip:
         # and nobody else's
         other = _thread(api, member_auth)["messages"]
         assert not any(m["text"] == reply for m in other)
+
+    def test_a_reply_from_a_username_account_still_lands(self, api, chatter, fake_graph, base_url):
+        """A coach with a WhatsApp username: `from` is a user id, the number is in contacts."""
+        _send(api, chatter, f"username check {uuid.uuid4().hex[:6]}")
+        wamid = fake_graph.sent[-1]["_wamid"]
+        reply = f"from a username {uuid.uuid4().hex[:6]}"
+        payload, _ = _inbound("US.13491208655302741918", reply, context=wamid)
+        payload["entry"][0]["changes"][0]["value"]["contacts"] = [{"wa_id": COACH}]
+        assert _hook(base_url, payload).status_code == 200
+        assert any(m["from"] == "coach" and m["text"] == reply for m in _thread(api, chatter)["messages"])
+
+    def test_the_admin_trail_says_what_happened_without_the_text(self, api, admin_auth):
+        r = requests.get(f"{api}/admin/whatsapp/inbound", headers=admin_auth["headers"], timeout=TIMEOUT)
+        assert r.status_code == 200, r.text
+        events = r.json()["events"]
+        assert any(e["outcome"] == "relayed_to_member" for e in events)
+        assert all("text" not in e and COACH not in json.dumps(e) for e in events)
 
     def test_meta_retrying_a_webhook_does_not_duplicate_the_reply(self, api, chatter, fake_graph, base_url):
         _send(api, chatter, f"dup check {uuid.uuid4().hex[:6]}")
