@@ -30,7 +30,7 @@ import hashlib
 import logging
 import os
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -537,11 +537,47 @@ def account_from_token(access_token: str | None) -> tuple[dict, str]:
     return account, shape
 
 
+# How far back the session list reaches. /moves refuses a request with no
+# `start` ("No provided start"), so a window is always sent.
+MOVES_WINDOW_DAYS = int(os.environ.get("MYZONE_MOVES_DAYS") or 90)
+
+# The date formats MyZone might want for start/end. Their docs did not say, and
+# with no sandbox each wrong guess costs a member a failed screen - so they are
+# tried in order and the first one MyZone accepts is remembered.
+DATE_FORMATS = ("date", "datetime", "epoch")
+_accepted_date_format: str | None = None
+
+
+def moves_window(fmt: str, now: datetime | None = None) -> dict:
+    """start/end for the last MOVES_WINDOW_DAYS, in one of DATE_FORMATS."""
+    end = (now or datetime.now(timezone.utc)) + timedelta(days=1)
+    start = end - timedelta(days=MOVES_WINDOW_DAYS + 1)
+    if fmt == "date":
+        return {"start": start.strftime("%Y-%m-%d"), "end": end.strftime("%Y-%m-%d")}
+    if fmt == "datetime":
+        return {"start": start.strftime("%Y-%m-%dT00:00:00Z"),
+                "end": end.strftime("%Y-%m-%dT00:00:00Z")}
+    return {"start": int(start.timestamp()), "end": int(end.timestamp())}
+
+
 async def list_moves(access_token: str, account_id: str, limit: int = 30) -> list[dict]:
     """Recent belt sessions, newest first."""
-    body = await _get(access_token, f"/moves/{account_id}",
-                      {"limit": max(1, min(limit, 100)), "offset": 0})
-    return body.get("items") or []
+    global _accepted_date_format
+    order = ([_accepted_date_format] if _accepted_date_format else []) + \
+            [f for f in DATE_FORMATS if f != _accepted_date_format]
+    for i, fmt in enumerate(order):
+        params = {"limit": max(1, min(limit, 100)), "offset": 0, **moves_window(fmt)}
+        try:
+            body = await _get(access_token, f"/moves/{account_id}", params)
+        except ProviderError as e:
+            # Only a 400 means "not that format"; anything else is a real failure.
+            if "HTTP 400" in (e.upstream or "") and i + 1 < len(order):
+                continue
+            raise
+        _accepted_date_format = fmt
+        moves = body.get("items") or []
+        return sorted(moves, key=lambda m: str(m.get("start") or ""), reverse=True)
+    return []
 
 
 def public_session(s: dict) -> dict:

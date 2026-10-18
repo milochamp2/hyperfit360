@@ -159,3 +159,75 @@ class TestAPendingConnectionIsKept:
         r = requests.get(f"{api}/admin/myzone/accounts",
                          headers=member_auth["headers"], timeout=60)
         assert r.status_code == 403
+
+
+class TestMovesNeedAStartDate:
+    """/moves/{id} answers 400 {"error":"No provided start"} without a window,
+    and MyZone's docs do not say which date format it wants."""
+
+    @staticmethod
+    def fake_myzone(monkeypatch, accepts):
+        """A /moves that only takes start dates of one format; records each call."""
+        import asyncio
+        calls = []
+
+        async def fake_get(token, path, params=None):
+            calls.append(dict(params or {}))
+            start = (params or {}).get("start")
+            if start is None:
+                raise myzone.ProviderError(502, "MyZone could not return your data",
+                                           f"GET {path} HTTP 400: No provided start")
+            kind = ("epoch" if isinstance(start, int) else
+                    "datetime" if "T" in str(start) else "date")
+            if kind != accepts:
+                raise myzone.ProviderError(502, "MyZone could not return your data",
+                                           f"GET {path} HTTP 400: bad start")
+            return {"items": [{"moveId": "old", "start": "2026-10-01T07:00:00Z"},
+                              {"moveId": "new", "start": "2026-10-17T07:00:00Z"}]}
+
+        monkeypatch.setattr(myzone, "_get", fake_get)
+        monkeypatch.setattr(myzone, "_accepted_date_format", None)
+        return calls, lambda: asyncio.run(myzone.list_moves("tok", "acct-1"))
+
+    def test_a_start_and_end_are_always_sent(self, monkeypatch):
+        calls, run = self.fake_myzone(monkeypatch, accepts="date")
+        run()
+        assert "start" in calls[0] and "end" in calls[0]
+
+    def test_the_window_is_the_last_ninety_days(self):
+        from datetime import datetime, timezone
+        w = myzone.moves_window("date", now=datetime(2026, 10, 18, tzinfo=timezone.utc))
+        assert w == {"start": "2026-07-20", "end": "2026-10-19"}
+
+    def test_each_format_is_tried_until_one_is_accepted(self, monkeypatch):
+        for fmt in myzone.DATE_FORMATS:
+            calls, run = self.fake_myzone(monkeypatch, accepts=fmt)
+            assert run(), fmt
+            assert len(calls) == myzone.DATE_FORMATS.index(fmt) + 1
+
+    def test_the_accepted_format_is_remembered(self, monkeypatch):
+        calls, run = self.fake_myzone(monkeypatch, accepts="epoch")
+        run()
+        calls.clear()
+        run()
+        assert len(calls) == 1, "the second request should go straight to the known format"
+
+    def test_newest_session_first(self, monkeypatch):
+        _, run = self.fake_myzone(monkeypatch, accepts="date")
+        assert [m["moveId"] for m in run()] == ["new", "old"]
+
+    def test_a_real_failure_is_not_retried(self, monkeypatch):
+        import asyncio
+        import pytest
+        calls = []
+
+        async def refuses(token, path, params=None):
+            calls.append(params)
+            raise myzone.ProviderError(502, "MyZone could not return your data",
+                                       f"GET {path} HTTP 403: forbidden")
+
+        monkeypatch.setattr(myzone, "_get", refuses)
+        monkeypatch.setattr(myzone, "_accepted_date_format", None)
+        with pytest.raises(myzone.ProviderError):
+            asyncio.run(myzone.list_moves("tok", "acct-1"))
+        assert len(calls) == 1
