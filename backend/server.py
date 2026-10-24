@@ -2191,6 +2191,10 @@ async def whatsapp_webhook(request: Request):
     import uuid
     raw = await request.body()
     if not whatsapp.verify_signature(raw, request.headers.get("X-Hub-Signature-256")):
+        # Recorded because a wrong WHATSAPP_APP_SECRET drops every coach reply
+        # here, before anything else could notice them.
+        await _whatsapp_trail({"signature_header": bool(request.headers.get("X-Hub-Signature-256")),
+                               "bytes": len(raw)}, "rejected_bad_signature")
         raise HTTPException(403, "Bad signature")
     try:
         payload = await request.json()
@@ -2198,6 +2202,13 @@ async def whatsapp_webhook(request: Request):
         raise HTTPException(400, "Not JSON")
     parsed = whatsapp.parse_webhook(payload)
     coach = _coach_line()
+    if parsed["statuses"] and not parsed["messages"]:
+        await _whatsapp_trail({"statuses": sorted({s["status"] or "?" for s in parsed["statuses"]})},
+                              "delivery_receipts")
+    elif not parsed["statuses"] and not parsed["messages"]:
+        fields = sorted({c.get("field") or "?" for e in (payload or {}).get("entry", []) or []
+                         for c in e.get("changes", []) or []})
+        await _whatsapp_trail({"fields": fields}, "no_messages_in_payload")
 
     for st in parsed["statuses"]:
         if not st["id"]:
@@ -3962,6 +3973,63 @@ async def myzone_account_probe(u: dict = Depends(require_roles("admin"))):
     return probe
 
 
+def _failure(e: Exception) -> dict:
+    """What a provider said when a call failed, for the integrations probe."""
+    return {"ok": False, "status": getattr(e, "status_code", None),
+            "detail": getattr(e, "detail", str(e)),
+            "upstream": getattr(e, "upstream", None)}
+
+
+@api.get("/admin/integrations/probe")
+async def integrations_probe(u: dict = Depends(require_roles("admin"))):
+    """Fetch real data for the most recently connected MyZone and Strava member.
+
+    Members kept seeing "no data" while every connection looked healthy, and
+    the reason only ever showed in a log line someone had to go and find. This
+    makes the same calls their screens make, bypassing the caches, and reports
+    the providers' answers as counts and field names - never names, places or
+    the data itself.
+    """
+    out = {}
+
+    accts = await db.myzone_accounts.find({}, NO_ID).sort("connected_at", -1).to_list(50)
+    mz = {"connected": len(accts), "with_account_id": sum(1 for a in accts if a.get("account_id"))}
+    if accts:
+        acct = await _resolve_account_id(accts[0])
+        mz["probed_member"] = acct["member_id"]
+        if not acct.get("account_id"):
+            mz["moves"] = {"ok": False, "detail": "no account id", "lookup": acct.get("account_lookup")}
+        else:
+            try:
+                moves = await myzone.list_moves(await _myzone_access_token(acct), acct["account_id"])
+                mz["moves"] = {"ok": True, "count": len(moves),
+                               "date_format_accepted": myzone._accepted_date_format,
+                               "first_item_keys": sorted(moves[0]) if moves else []}
+            except HTTPException as e:
+                mz["moves"] = _failure(e)
+    out["myzone"] = mz
+
+    conns = await db.strava_accounts.find({}, NO_ID).sort("connected_at", -1).to_list(50)
+    sv = {"connected": len(conns), "max_athletes_setting": os.environ.get("STRAVA_MAX_ATHLETES"),
+          "connect_open": _connect_open("strava")}
+    if conns:
+        sv["probed_member"] = conns[0]["member_id"]
+        try:
+            access, _ = await _strava_access(conns[0]["member_id"])
+            from datetime import timedelta as _td
+            acts = await strava.list_activities(
+                access, after=datetime.now(timezone.utc) - _td(days=90), per_page=100)
+            types: dict = {}
+            for a in acts:
+                types[a.get("type") or "?"] = types.get(a.get("type") or "?", 0) + 1
+            sv["activities_last_90_days"] = {"ok": True, "count": len(acts), "by_type": types,
+                                             "runs": sum(1 for a in acts if strava.is_run(a))}
+        except HTTPException as e:
+            sv["activities_last_90_days"] = _failure(e)
+    out["strava"] = sv
+    return out
+
+
 @api.get("/admin/oauth-attempts")
 async def admin_oauth_attempts(provider: str | None = None, limit: int = 50,
                                u: dict = Depends(require_roles("admin"))):
@@ -4138,8 +4206,13 @@ async def myzone_sessions(limit: int = 30, refresh: bool = False,
         return {"account_name": acct.get("account_name"), "last_sync": acct.get("last_sync"),
                 "cached": True, "sessions": acct["cached_sessions"]}
 
-    raw = await myzone.list_moves(await _myzone_access_token(acct), acct["account_id"],
-                                  limit=max(1, min(limit, 100)))
+    try:
+        raw = await myzone.list_moves(await _myzone_access_token(acct), acct["account_id"],
+                                      limit=max(1, min(limit, 100)))
+    except HTTPException as e:
+        await _oauth_step(u["id"], "myzone", "moves", False,
+                          getattr(e, "upstream", None) or str(e.detail))
+        raise
     sessions = [myzone.public_session(x) for x in raw]
     synced = now_iso()
     await db.myzone_accounts.update_one({"member_id": u["id"]}, {"$set": {

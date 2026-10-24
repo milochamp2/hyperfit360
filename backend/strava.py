@@ -183,7 +183,9 @@ async def list_activities(access_token: str, after: datetime | None = None, per_
         raise HTTPException(429, "Strava is rate limiting us. Try again shortly.")
     if r.status_code >= 400:
         logger.error("Strava activities rejected: %s %s", r.status_code, r.text[:300])
-        raise HTTPException(502, "Strava refused the request")
+        err = HTTPException(502, "Strava refused the request")
+        err.upstream = f"GET /athlete/activities HTTP {r.status_code}: {r.text[:300]}"
+        raise err
 
     out = []
     for a in r.json() or []:
