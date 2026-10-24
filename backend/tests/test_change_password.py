@@ -76,13 +76,15 @@ class TestChangingIt:
         assert _login(api, m["email"], m["password"]).status_code == 200
 
     def test_signing_out_is_not_required_first(self, api):
-        """The token in hand keeps working; nobody is thrown out mid-session."""
+        """Nobody is thrown out mid-session: the change hands back a fresh token,
+        which the app keeps. Every earlier token - a stolen one included - ends."""
         m = _new_member(api)
-        requests.post(f"{api}/auth/change-password",
-                      json={"current_password": m["password"], "new_password": "SecondPass2!"},
-                      headers=m["headers"], timeout=TIMEOUT)
-        r = requests.get(f"{api}/member/gym", headers=m["headers"], timeout=TIMEOUT)
-        assert r.status_code == 200
+        r = requests.post(f"{api}/auth/change-password",
+                          json={"current_password": m["password"], "new_password": "SecondPass2!"},
+                          headers=m["headers"], timeout=TIMEOUT)
+        fresh = {"Authorization": f"Bearer {r.json()['access_token']}"}
+        assert requests.get(f"{api}/member/gym", headers=fresh, timeout=TIMEOUT).status_code == 200
+        assert requests.get(f"{api}/member/gym", headers=m["headers"], timeout=TIMEOUT).status_code == 401
 
 
 class TestWhoMayCallIt:

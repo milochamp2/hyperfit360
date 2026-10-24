@@ -61,6 +61,9 @@ def make_token(sub: str, token_type: str = "access", minutes: int | None = None,
     claims = {
         "sub": sub, "type": token_type, "iss": JWT_ISS, "aud": JWT_AUD,
         "iat": now, "exp": exp, "jti": secrets.token_urlsafe(12),
+        # `iat` is whole seconds; a token issued in the same second as a
+        # password change has to be told apart from one issued just after it.
+        "iat_ms": int(now.timestamp() * 1000),
     }
     claims.update(extra or {})
     return jwt.encode(claims, JWT_SECRET, algorithm=JWT_ALG)
@@ -87,7 +90,19 @@ async def current_user(token: str | None = Depends(oauth2)) -> dict:
     u = await db.users.find_one({"id": p["sub"], "disabled": {"$ne": True}}, NO_ID)
     if not u:
         raise HTTPException(status_code=401, detail="User not found or disabled")
+    # A password change or reset ends every session that existed before it.
+    # Without this a stolen 14-day token outlives the password it was got with.
+    issued_ms = p.get("iat_ms", p.get("iat", 0) * 1000)
+    if issued_ms < u.get("tokens_valid_after_ms", 0):
+        raise HTTPException(status_code=401, detail="Session ended. Please sign in again.",
+                            headers={"WWW-Authenticate": "Bearer"})
     return u
+
+
+async def end_sessions(user_id: str) -> None:
+    """Invalidate every token issued for this user before now."""
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    await db.users.update_one({"id": user_id}, {"$set": {"tokens_valid_after_ms": now_ms}})
 
 
 def require_roles(*allowed):

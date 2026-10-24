@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { TextInput, View } from "react-native";
 import { useAuth } from "@/src/auth";
-import { api } from "@/src/api";
+import { api, TOKEN_KEY } from "@/src/api";
+import { storage } from "@/src/utils/storage";
 import { AppText, Button } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
@@ -39,10 +40,13 @@ export function ChangePasswordForm() {
   const submit = async () => {
     setSaving(true); setError(null); setDone(false);
     try {
-      await api.post("/auth/change-password", {
+      const res = await api.post("/auth/change-password", {
         current_password: hasPassword ? current : undefined,
         new_password: next,
       });
+      // Changing the password ends every earlier session, this one included,
+      // so keep the fresh token the server hands back.
+      if (res?.access_token) await storage.secureSet(TOKEN_KEY, res.access_token);
       setCurrent(""); setNext(""); setAgain("");
       setDone(true);
     } catch (e: any) {

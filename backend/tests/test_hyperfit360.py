@@ -116,24 +116,30 @@ class TestResetPassword:
         assert r.status_code == 400
         assert "expired" in r.json().get("detail", "").lower()
 
-    def test_reset_password_happy_path_then_restore(self, s, api, member_auth):
-        """Seed a known bcrypt code_hash, reset password, then restore original password.
+    def test_reset_password_happy_path(self, s, api):
+        """Seed a known bcrypt code_hash, reset the password, and sign in with it.
 
-        The restore uses the password member_auth actually logged in with. It used
-        to hard-code the preview server's password, so on a local database every
-        run left member@ with a password nobody signing in by hand knew.
+        Uses a throwaway account. A reset now ends every session the account had
+        - which is its purpose - so resetting the shared member@ login signed
+        out every later test that relied on it.
         """
-        original_pw = member_auth["password"]
+        import uuid
         from db import db  # type: ignore
         from security import hash_password  # type: ignore
         from datetime import datetime, timezone, timedelta
+
+        email = f"reset_{uuid.uuid4().hex[:8]}@example.com"
+        reg = s.post(f"{api}/auth/register", timeout=30,
+                     json={"email": email, "password": "BeforeReset#1", "name": "Reset Test"})
+        assert reg.status_code == 200, reg.text
+        old_token = reg.json()["access_token"]
 
         known_code = "246810"
         expires = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
         asyncio.get_event_loop().run_until_complete(
             db.password_resets.replace_one(
-                {"email": "member@hyperfit.com.au"},
-                {"email": "member@hyperfit.com.au", "code_hash": hash_password(known_code),
+                {"email": email},
+                {"email": email, "code_hash": hash_password(known_code),
                  "expires_at": expires, "attempts": 0, "created_at": expires},
                 upsert=True,
             )
@@ -141,33 +147,20 @@ class TestResetPassword:
 
         new_pw = "TempReset#Pw1"
         r = s.post(f"{api}/auth/reset-password",
-                   json={"email": "member@hyperfit.com.au", "code": known_code, "new_password": new_pw}, timeout=30)
+                   json={"email": email, "code": known_code, "new_password": new_pw}, timeout=30)
         assert r.status_code == 200, r.text
         assert r.json().get("ok") is True
 
-        # Verify login works with new password
-        r2 = s.post(f"{api}/auth/login",
-                    json={"email": "member@hyperfit.com.au", "password": new_pw}, timeout=30)
+        r2 = s.post(f"{api}/auth/login", json={"email": email, "password": new_pw}, timeout=30)
         assert r2.status_code == 200, r2.text
 
-        # RESTORE original password via the same flow so downstream tests keep working
-        asyncio.get_event_loop().run_until_complete(
-            db.password_resets.replace_one(
-                {"email": "member@hyperfit.com.au"},
-                {"email": "member@hyperfit.com.au", "code_hash": hash_password(known_code),
-                 "expires_at": expires, "attempts": 0, "created_at": expires},
-                upsert=True,
-            )
-        )
-        r3 = s.post(f"{api}/auth/reset-password",
-                    json={"email": "member@hyperfit.com.au", "code": known_code,
-                          "new_password": original_pw}, timeout=30)
-        assert r3.status_code == 200, r3.text
+        # Whoever held the account before the reset is signed out.
+        me = s.get(f"{api}/auth/me", headers={"Authorization": f"Bearer {old_token}"}, timeout=30)
+        assert me.status_code == 401
 
-        # Confirm original password login is restored
-        r4 = s.post(f"{api}/auth/login",
-                    json={"email": "member@hyperfit.com.au", "password": original_pw}, timeout=30)
-        assert r4.status_code == 200, "Failed to restore original member password"
+        s.delete(f"{api}/member/account", timeout=30,
+                 headers={"Authorization": f"Bearer {r2.json()['access_token']}"},
+                 json={"confirm": "DELETE", "password": new_pw})
 
 
 # ----- Recovery --------------------------------------------------------

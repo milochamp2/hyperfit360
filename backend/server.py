@@ -14,7 +14,7 @@ from pymongo import ReturnDocument
 from db import db, NO_ID, now_iso, audit, compute_checkin_flags
 from security import (
     STAFF, hash_password, verify_password, make_token, decode_token, current_user,
-    require_roles, public_user,
+    require_roles, public_user, end_sessions,
 )
 import clock
 import config
@@ -44,8 +44,67 @@ from content import (
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("hyperfit")
 
-app = FastAPI(title="HyperFit Mitcham API")
+# The interactive docs list every endpoint, admin ones included - a map for
+# anyone probing the API. Off unless a developer asks for them.
+_DOCS = os.environ.get("ENABLE_API_DOCS") == "1"
+app = FastAPI(title="HyperFit Mitcham API", docs_url="/docs" if _DOCS else None,
+              redoc_url="/redoc" if _DOCS else None, openapi_url="/openapi.json" if _DOCS else None)
 api = APIRouter(prefix="/api")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Headers every response carries.
+
+    API responses hold members' health and contact details, so nothing is
+    cached. The few HTML pages (share links, legal, OAuth landings) use inline
+    styles only, never scripts, and must not be framed or indexed.
+    """
+    response = await call_next(request)
+    h = response.headers
+    h.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "DENY")
+    h.setdefault("Referrer-Policy", "no-referrer")
+    h.setdefault("Content-Security-Policy",
+                 "default-src 'none'; img-src 'self' https: data:; "
+                 "style-src 'unsafe-inline' https://fonts.googleapis.com; "
+                 "font-src https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+    if request.url.path.startswith("/api/"):
+        h.setdefault("Cache-Control", "no-store")
+    if request.url.path.startswith("/api/share/"):
+        h.setdefault("X-Robots-Tag", "noindex, nofollow")
+    return response
+
+
+def client_ip(request: Request) -> str:
+    """The caller's address. Render sits behind Cloudflare, which sets the
+    first header; the second is Render's own proxy."""
+    return (request.headers.get("CF-Connecting-IP")
+            or (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+            or (request.client.host if request.client else "unknown"))
+
+
+async def attempts_in_window(key: str, window_minutes: int) -> int:
+    from datetime import timedelta
+    since = datetime.now(timezone.utc) - timedelta(minutes=window_minutes)
+    return await db.rate_limits.count_documents({"key": key, "at": {"$gte": since}})
+
+
+async def record_attempt(key: str) -> None:
+    await db.rate_limits.insert_one({"key": key, "at": datetime.now(timezone.utc)})
+
+
+async def rate_limited(key: str, limit: int, window_minutes: int) -> bool:
+    """Record one attempt under `key`; True once more than `limit` fall inside the window.
+
+    Keyed on an address, loopback is exempt: on Render the caller is never
+    127.0.0.1 (Cloudflare names them), and a local test run registers dozens.
+    """
+    if key.endswith(":127.0.0.1") or key.endswith(":::1"):
+        return False
+    await record_attempt(key)
+    return await attempts_in_window(key, window_minutes) > limit
 
 DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
@@ -199,8 +258,11 @@ async def root():
 
 
 @api.post("/auth/register")
-async def register(body: RegisterIn):
+async def register(body: RegisterIn, request: Request):
     email = body.email.lower()
+    # A gym's sign-ups come a few at a time; a burst from one address is a script.
+    if await rate_limited(f"register-ip:{client_ip(request)}", 20, 60):
+        raise HTTPException(429, "Too many sign-ups from this connection. Try again later.")
     if await db.users.find_one({"email": email}):
         raise HTTPException(409, "Email already registered")
     import uuid
@@ -267,6 +329,12 @@ async def _login_locked(email: str) -> int:
     return mins
 
 
+# Passwords that appear in this repository (seed.py, test fixtures, scripts).
+PUBLISHED_PASSWORDS = frozenset({
+    "Hyperfit9#", "Hyperfit#1", "Hyperfit#Admin1", "Hyperfit#Coach1", "Hyperfit#Member1",
+})
+
+
 @api.post("/auth/login")
 async def login(body: LoginIn):
     email = body.email.lower()
@@ -288,6 +356,13 @@ async def login(body: LoginIn):
         raise HTTPException(401, "Incorrect email or password")
 
     await db.login_attempts.delete_one({"email": email})   # clean slate on success
+    # Staff accounts can read every member's health record, and these
+    # passwords are written in the repository's seed and test files. On the
+    # live server they are refused outright; the owner resets by email.
+    if config.IS_HOSTED and u["role"] in STAFF and body.password in PUBLISHED_PASSWORDS:
+        await audit(u["id"], u["role"], "login_refused_published_password", u["id"])
+        raise HTTPException(403, "This account still uses a setup password that isn't safe. "
+                                 "Tap \"Forgot password\" to set a new one by email.")
     if u.get("mfa_enabled") and u["role"] in STAFF:
         return {"mfa_required": True, "mfa_token": make_token(u["id"], "mfa_pending", minutes=5)}
     await audit(u["id"], u["role"], "login", u["id"])
@@ -416,15 +491,21 @@ class ResetPasswordIn(BaseModel):
 
 
 @api.post("/auth/forgot-password")
-async def forgot_password(body: ForgotPasswordIn):
-    import random
+async def forgot_password(body: ForgotPasswordIn, request: Request):
+    import secrets
     from datetime import timedelta
     from email_service import send_email, reset_code_email
     email = body.email.lower()
+    generic = {"ok": True, "message": "If that email is registered, a reset code has been sent."}
+    # Each new code also resets the five guesses a code allows, so unlimited
+    # requests would make the 6-digit code guessable - and flood the inbox.
+    if await rate_limited(f"reset-email:{email}", 3, 60) or \
+            await rate_limited(f"reset-ip:{client_ip(request)}", 20, 60):
+        return generic
     u = await db.users.find_one({"email": email})
     # Always return generic success — never leak whether an email is registered.
     if u and not u.get("disabled"):
-        code = f"{random.randint(0, 999999):06d}"
+        code = f"{secrets.randbelow(1_000_000):06d}"
         expires = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
         await db.password_resets.replace_one({"email": email}, {
             "email": email, "code_hash": hash_password(code), "expires_at": expires,
@@ -437,7 +518,7 @@ async def forgot_password(body: ForgotPasswordIn):
         except HTTPException:
             logger.error("Password reset email failed to send")
         await audit(u["id"], u["role"], "password_reset_requested", u["id"])
-    return {"ok": True, "message": "If that email is registered, a reset code has been sent."}
+    return generic
 
 
 @api.post("/auth/reset-password")
@@ -464,6 +545,9 @@ async def reset_password(body: ResetPasswordIn):
         raise HTTPException(400, "Account not found.")
     await db.users.update_one({"id": u["id"]}, {"$set": {"hashed_password": hash_password(body.new_password)}})
     await db.password_resets.delete_one({"email": email})
+    # Whoever had the account before the reset - the point of a reset - is out.
+    await end_sessions(u["id"])
+    await db.login_attempts.delete_one({"email": email})
     await audit(u["id"], u["role"], "password_reset_complete", u["id"])
     return {"ok": True, "message": "Password updated. You can now log in."}
 
@@ -500,7 +584,9 @@ async def change_password(body: ChangePasswordIn, u: dict = Depends(current_user
     await audit(u["id"], u["role"], "password_changed", u["id"])
     # Any reset code outstanding for this account is now someone else's problem.
     await db.password_resets.delete_one({"email": me["email"]})
-    return {"ok": True, "message": "Password changed."}
+    # Every other session ends; this one carries on with the fresh token.
+    await end_sessions(u["id"])
+    return {"ok": True, "message": "Password changed.", "access_token": make_token(u["id"])}
 
 
 class ProfileUpdateIn(BaseModel):
@@ -1280,7 +1366,7 @@ async def coach_send_report(member_id: str, body: SendReportIn, u: dict = Depend
     # Ensure a public share token exists so recipient can open the full report.
     existing = await db.shared_reports.find_one({"member_id": member_id}, NO_ID)
     import uuid
-    token = existing["token"] if existing else uuid.uuid4().hex[:16]
+    token = existing["token"] if _share_reusable(existing) else new_share_token()
     await db.shared_reports.replace_one({"member_id": member_id}, {
         "token": token, "member_id": member_id, "snapshot": _public_snapshot(report),
         "created_at": existing["created_at"] if existing else now_iso(), "updated_at": now_iso(),
@@ -1321,7 +1407,7 @@ async def share_report(body: ShareIn, u: dict = Depends(current_user)):
     target = await _resolve_report_target(u, body.member_id)
     report = await _report_data(target)
     existing = await db.shared_reports.find_one({"member_id": target}, NO_ID)
-    token = existing["token"] if existing else uuid.uuid4().hex[:16]
+    token = existing["token"] if _share_reusable(existing) else new_share_token()
     await db.shared_reports.replace_one({"member_id": target}, {
         "token": token, "member_id": target, "snapshot": _public_snapshot(report),
         "created_at": existing["created_at"] if existing else now_iso(), "updated_at": now_iso(),
@@ -1410,11 +1496,40 @@ def _share_html(s: dict) -> str:
 </div></body></html>"""
 
 
+SHARE_LINK_DAYS = 90
+
+
+def new_share_token() -> str:
+    """128 random bits. A share link is the only thing guarding someone's results."""
+    import secrets
+    return secrets.token_urlsafe(16)
+
+
+def share_link_expired(doc: dict) -> bool:
+    """Share links carry health results, so they stop working after a while.
+    Sharing again (or the coach re-sending) starts the clock afresh."""
+    from datetime import timedelta
+    try:
+        stamp = datetime.fromisoformat(doc.get("updated_at") or doc.get("created_at"))
+    except (TypeError, ValueError):
+        return True
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - stamp > timedelta(days=SHARE_LINK_DAYS)
+
+
+def _share_reusable(existing: dict | None) -> bool:
+    """Keep a member's current link when re-sharing, unless it is one of the
+    short early tokens or has already expired - then issue a strong one."""
+    return bool(existing) and len(existing.get("token") or "") >= 20 \
+        and not share_link_expired(existing)
+
+
 @api.get("/share/report/{token}")
 async def public_report(token: str):
     from fastapi.responses import HTMLResponse
     doc = await db.shared_reports.find_one({"token": token}, NO_ID)
-    if not doc:
+    if not doc or share_link_expired(doc):
         return HTMLResponse(
             "<html><body style='background:#080B0D;color:#9AA5B1;font-family:sans-serif;"
             "display:flex;align-items:center;justify-content:center;height:100vh'>"
@@ -1423,7 +1538,8 @@ async def public_report(token: str):
 
 
 @api.get("/download/checklist")
-async def download_checklist():
+async def download_checklist(u: dict = Depends(require_roles("admin"))):
+    """The internal build checklist - how the app is put together, so staff only."""
     from fastapi.responses import FileResponse
     import os
     path = os.path.join(os.path.dirname(__file__), "HYPERFIT360_Checklist.pdf")
@@ -1720,11 +1836,21 @@ async def deactivate_access_code(code_id: str, u: dict = Depends(require_roles("
     return {"ok": True}
 
 
+REDEEM_MAX_WRONG = 10
+
+
 @api.post("/access/redeem")
 async def redeem_code(body: RedeemIn, u: dict = Depends(current_user)):
     code = (body.code or "").strip().upper()
+    # Codes are short enough to guess given unlimited tries; ten wrong ones an
+    # hour is plenty for a typo and useless for guessing. Checked before the
+    # lookup, so a locked-out guesser cannot tell a right code from a wrong one.
+    if await attempts_in_window(f"redeem:{u['id']}", 60) >= REDEEM_MAX_WRONG:
+        raise HTTPException(429, "Too many incorrect codes. Try again in an hour, "
+                                 "or ask the front desk for your code.")
     c = await db.access_codes.find_one({"code": code, "active": True}, NO_ID)
     if not c:
+        await record_attempt(f"redeem:{u['id']}")
         raise HTTPException(404, "Invalid or inactive code")
     if c.get("member_id") and c["member_id"] != u["id"]:
         raise HTTPException(403, "This code is assigned to another member")
@@ -3185,7 +3311,7 @@ def _assessment_html(doc: dict) -> str:
 async def public_assessment(token: str):
     from fastapi.responses import HTMLResponse
     doc = await db.assessment_reports.find_one({"token": token}, NO_ID)
-    if not doc:
+    if not doc or share_link_expired(doc):
         return HTMLResponse(
             "<html><body style='background:#080B0D;color:#9AA5B1;font-family:sans-serif;"
             "display:flex;align-items:center;justify-content:center;height:100vh'>"
@@ -3199,7 +3325,7 @@ async def save_assessment(body: SaveAssessmentIn, u: dict = Depends(current_user
     text = (body.text or "").strip()
     if not text:
         raise HTTPException(400, "Nothing to save")
-    token = uuid.uuid4().hex[:12]
+    token = new_share_token()
     doc = {"id": "ar_" + uuid.uuid4().hex[:10], "token": token, "member_id": u["id"],
            "member_name": u.get("name") or "Athlete", "title": (body.title or "Progress Assessment")[:120],
            "body": text[:6000], "created_at": now_iso()}
@@ -4481,6 +4607,8 @@ async def _startup():
     await db.coach_messages.create_index("wamid", sparse=True)
     # Connection diagnostics are useful for days, not forever.
     await db.oauth_attempts.create_index("at", expireAfterSeconds=30 * 24 * 3600)
+    await db.rate_limits.create_index("at", expireAfterSeconds=24 * 3600)
+    await db.rate_limits.create_index([("key", 1), ("at", -1)])
     await db.coach_messages.create_index([("member_id", 1), ("created_at", -1)])
     # A send interrupted by a restart would otherwise sit at "Sending..." forever.
     await db.coach_messages.update_many({"status": "sending"}, {"$set": {"status": "queued"}})
