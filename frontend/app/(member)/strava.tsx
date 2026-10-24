@@ -23,6 +23,9 @@ const when = (iso?: string) => {
   return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 };
 
+/** Strava's sport types run together ("WeightTraining"); split them for reading. */
+const sportName = (type?: string) => (type || "").replace(/([a-z])([A-Z])/g, "$1 $2");
+
 /**
  * Connect a member's own Strava account.
  *
@@ -41,8 +44,16 @@ export default function Strava() {
       const d = await api.get("/member/strava/status");
       setData(d);
       if (d.connected) {
-        try { setRuns((await api.get("/member/strava/runs")).runs || []); }
-        catch { setRuns([]); }
+        // Every activity, not just runs: most members' Strava is walks and gym
+        // sessions, and a runs-only list looked like nothing had synced.
+        try {
+          const r = await api.get("/member/strava/runs");
+          setRuns(r.activities || r.runs || []);
+          setError(null);
+        } catch (e: any) {
+          setRuns([]);
+          setError(e?.message || "Couldn't load your Strava activities. Pull down to try again.");
+        }
       } else {
         setRuns(null);
       }
@@ -137,11 +148,12 @@ export default function Strava() {
                 onPress={disconnect} testID="strava-disconnect" style={{ marginTop: space.md }} />
             </Card>
 
-            <AppText variant="label">Recent runs</AppText>
+            <AppText variant="label">Recent activities</AppText>
             {runs === null ? <Loading testID="strava-runs-loading" /> : null}
-            {runs && !runs.length ? (
-              <EmptyState icon="activity" title="No runs yet"
-                subtitle="Record a run on Strava and it will show up here." testID="strava-empty" />
+            {runs && !runs.length && !error ? (
+              <EmptyState icon="activity" title="No activities in the last 30 days"
+                subtitle="Record an activity on Strava and it will show up here. Runs also fill in the timed runs in your program."
+                testID="strava-empty" />
             ) : null}
             {(runs || []).map((r) => (
               <Card key={r.id} testID={`strava-run-${r.id}`}>
@@ -149,7 +161,7 @@ export default function Strava() {
                   <View style={{ flex: 1 }}>
                     <AppText variant="body" style={{ color: colors.onSurface }} numberOfLines={1}>{r.name}</AppText>
                     <AppText variant="small" style={{ color: colors.faint, marginTop: 2 }}>
-                      {when(r.start)}{r.type ? ` · ${r.type}` : ""}
+                      {when(r.start)}{r.type ? ` · ${sportName(r.type)}` : ""}
                     </AppText>
                   </View>
                   <View style={{ alignItems: "flex-end" }}>

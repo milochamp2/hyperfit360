@@ -3852,7 +3852,7 @@ async def strava_callback(code: str | None = None, state: str | None = None,
         "expires_at": tok.get("expires_at"),
         "connected_at": now_iso(),
         "cached_at": None,
-        "cached_activities": None,
+        "cached_all": None,
     }, upsert=True)
     await audit(member_id, member.get("role", "member"), "strava_connected", member_id, {})
     logger.info("Strava connected for member %s", member_id)
@@ -3878,7 +3878,11 @@ async def strava_disconnect(u: dict = Depends(current_user)):
 
 @api.get("/member/strava/runs")
 async def strava_runs(days: int = 30, u: dict = Depends(current_user)):
-    """The member's recent runs, newest first, for filling in a timed pod.
+    """The member's recent Strava activities, newest first.
+
+    `runs` fills in a timed pod, which only a run can. `activities` is
+    everything, for the Strava screen - most members' Strava is walks and gym
+    sessions, and a screen showing runs alone looked like nothing had synced.
 
     Cached briefly: Strava's rate limit is per application rather than per
     member, so one person refreshing hard would slow the whole gym down.
@@ -3886,20 +3890,23 @@ async def strava_runs(days: int = 30, u: dict = Depends(current_user)):
     from datetime import timedelta as _td
     access, conn = await _strava_access(u["id"])
 
+    def answer(activities: list, cached: bool) -> dict:
+        return {"runs": [a for a in activities if strava.is_run(a)], "activities": activities,
+                "cached": cached, "brand": strava.BRAND}
+
     cached_at = conn.get("cached_at")
-    if cached_at and conn.get("cached_activities") is not None:
+    if cached_at and conn.get("cached_all") is not None:
         age = datetime.now(timezone.utc) - datetime.fromisoformat(cached_at)
         if age < _td(minutes=strava.CACHE_MINUTES):
-            return {"runs": conn["cached_activities"], "cached": True, "brand": strava.BRAND}
+            return answer(conn["cached_all"], True)
 
     days = max(1, min(180, days))
     after = datetime.now(timezone.utc) - _td(days=days)
-    activities = await strava.list_activities(access, after=after)
-    runs = [a for a in activities if strava.is_run(a)]
+    activities = await strava.list_activities(access, after=after, per_page=60)
 
     await db.strava_accounts.update_one({"member_id": u["id"]}, {"$set": {
-        "cached_at": now_iso(), "cached_activities": runs, "last_sync": now_iso()}})
-    return {"runs": runs, "cached": False, "brand": strava.BRAND}
+        "cached_at": now_iso(), "cached_all": activities, "last_sync": now_iso()}})
+    return answer(activities, False)
 
 
 @api.get("/member/myzone/status")
@@ -3973,6 +3980,20 @@ async def myzone_account_probe(u: dict = Depends(require_roles("admin"))):
     return probe
 
 
+def _duration_units(move: dict) -> str:
+    """Whether a move's `duration` is in seconds or minutes, judged against its
+    own start and end - so the probe can say without showing anyone's numbers."""
+    try:
+        span = (datetime.fromisoformat(str(move["end"]).replace("Z", "+00:00")) -
+                datetime.fromisoformat(str(move["start"]).replace("Z", "+00:00"))).total_seconds()
+        d = float(move["duration"])
+    except (KeyError, TypeError, ValueError):
+        return "unknown"
+    if span <= 0 or d <= 0:
+        return "unknown"
+    return "seconds" if abs(d - span) < abs(d * 60 - span) else "minutes"
+
+
 def _failure(e: Exception) -> dict:
     """What a provider said when a call failed, for the integrations probe."""
     return {"ok": False, "status": getattr(e, "status_code", None),
@@ -4004,7 +4025,8 @@ async def integrations_probe(u: dict = Depends(require_roles("admin"))):
                 moves = await myzone.list_moves(await _myzone_access_token(acct), acct["account_id"])
                 mz["moves"] = {"ok": True, "count": len(moves),
                                "date_format_accepted": myzone._accepted_date_format,
-                               "first_item_keys": sorted(moves[0]) if moves else []}
+                               "first_item_keys": sorted(moves[0]) if moves else [],
+                               "duration_units": _duration_units(moves[0]) if moves else None}
             except HTTPException as e:
                 mz["moves"] = _failure(e)
     out["myzone"] = mz
