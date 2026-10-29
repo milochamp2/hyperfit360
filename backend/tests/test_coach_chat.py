@@ -87,6 +87,15 @@ class TestMessageShapes:
         body = whatsapp.relay_text("Sam Carter", "Can I move Thursday?")
         assert "Sam Carter" in body and "Can I move Thursday?" in body and "reply to Sam" in body
 
+    def test_the_name_comes_first(self):
+        """One business number for every member: the name is how the coach tells them apart."""
+        body = whatsapp.relay_text("Sam Carter", "Can I move Thursday?")
+        assert body.splitlines()[0].startswith("👤 *Sam Carter*")
+
+    def test_a_missing_name_still_reads_sensibly(self):
+        body = whatsapp.relay_text("", "Hello?")
+        assert body.splitlines()[0].startswith("👤 *A member*") and "reply to A" in body
+
 
 class TestWebhookParsing:
     def test_reply_context_is_kept(self):

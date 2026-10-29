@@ -143,9 +143,16 @@ def in_service_window(last_inbound_at: str | None, now: datetime | None = None) 
 
 # --------------------------------------------------------------- messages ----
 def relay_text(member_name: str, text: str) -> str:
-    """The free-form version the coach sees inside the service window."""
-    first = (member_name or "the member").split(" ")[0]
-    return f"*{member_name}* · HYPERFIT360 app\n\n{text}\n\n_Swipe right to reply to {first}._"
+    """The free-form version the coach sees inside the service window.
+
+    Every member's message arrives from the same business number, so the
+    member's name is the first thing on the screen - and in the notification
+    preview - or the coach cannot tell two members apart.
+    """
+    name = (member_name or "").strip() or "A member"
+    first = name.split(" ")[0]
+    return (f"👤 *{name}* · HYPERFIT360 app\n\n{text}\n\n"
+            f"_Swipe right on this message to reply to {first}._")
 
 
 def template_param(text: str, limit: int = 900) -> str:
