@@ -157,7 +157,7 @@ WHAT THE CLUB ALREADY RUNS
 {_club_sessions()}
 
   The live strength block is "{block}", currently week {week} of {weeks}.
-  Hybrid Core and Hybrid Power run in line with it, on the same week.
+  The Hybrid classes on the card run in line with it, on the same week.
   Strength blocks we have written: {', '.join(STRENGTH_BLOCKS)}.
   Recovery Hub: {recovery}.
   HYROX stations we train: {hyrox}. The race is 7 stations and 8 runs.

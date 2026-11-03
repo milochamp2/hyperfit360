@@ -36,7 +36,8 @@ from content import (
     CALORIE_LEVELS, CALORIE_MIN, CALORIE_MAX, CALORIE_STEP, normalise_calories, calories_in_range,
     NUTRITION_GOALS, macro_targets, find_nutrition_plan, NUTRITION_PLAN_DISCLAIMER,
     class_types, CLASS_SESSION_DEFS, GYM_INFO, HOME_WELCOME, welcome_copy,
-    STRENGTH_BLOCKS, active_strength_week, club_week_sessions,
+    STRENGTH_BLOCKS, active_strength_week, active_strength_weeks, club_week_sessions,
+    strength_schedule, strength_program_name,
     FEEL_OPTIONS, FEEL_PROMPT, EFFORT_PROMPT,
     youth_week as youth_week_plan, YOUTH_PROGRAM_ID,
 )
@@ -655,6 +656,11 @@ async def _program_state(u: dict):
     program = await db.programs.find_one({"id": u.get("program_id", "prog_8wk")}, NO_ID)
     if not program:
         program = await db.programs.find_one({"id": "prog_8wk"}, NO_ID)
+    if program and program.get("id") == "prog_8wk":
+        # The club's strength program is whatever block is on the wall today,
+        # not the sheets the database document was first written with.
+        program = {**program, "schedule": strength_schedule(), "weeks": active_strength_weeks(),
+                   "name": strength_program_name()}
     all_logs = await db.workout_logs.find({"member_id": u["id"]}, NO_ID).to_list(1000)
     # Only the program's own sessions move it forward. Classes like Hybrid log into
     # the same collection, and counting them would advance a member's Strength

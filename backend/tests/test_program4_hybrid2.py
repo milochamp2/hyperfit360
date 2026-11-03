@@ -146,3 +146,29 @@ class TestTheMondayTheyGoUp:
         for r in content.CLUB_ROTATION:
             assert set(content.STRENGTH_BLOCKS[r["strength"]]) <= sheets
             assert set(content.HYBRID_BLOCKS[r["hybrid"]]) <= sheets
+
+
+class TestEveryScreenFollowsTheWall:
+    """The Programs tab switched to #4 while Strength Lab, Train and Home kept
+    showing #3: they read their week from the program document, which still
+    listed #3's sheets. They now take the week from the rotation too."""
+
+    def test_the_strength_week_is_the_block_on_the_wall(self):
+        assert content.strength_schedule(DAY_BEFORE) == [
+            {"day": "tuesday", "session_id": "sess_lower"}, {"day": "thursday", "session_id": "sess_upper"}]
+        assert content.strength_schedule(SWITCH) == [
+            {"day": "tuesday", "session_id": "sess_lower_p4"}, {"day": "thursday", "session_id": "sess_upper_p4"}]
+
+    def test_the_program_is_named_after_its_block(self):
+        assert content.strength_program_name(DAY_BEFORE) == "Strength Lab · Program #3"
+        assert content.strength_program_name(SWITCH) == "Strength Lab · Program #4"
+
+    def test_strength_lab_and_home_show_todays_block(self, api, member_auth):
+        import requests
+        h = member_auth["headers"]
+        on_wall = set(content.STRENGTH_BLOCKS[content.ACTIVE_STRENGTH_BLOCK])
+        week = requests.get(f"{api}/member/week", headers=h, timeout=30).json()
+        assert {s["session_id"] for s in week["sessions"]} == on_wall
+        assert week["program_name"] == content.strength_program_name()
+        home = requests.get(f"{api}/member/home", headers=h, timeout=30).json()
+        assert home["today"]["session_id"] in on_wall

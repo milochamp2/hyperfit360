@@ -456,6 +456,25 @@ def active_hybrid_sessions(today=None) -> list:
     return list(HYBRID_BLOCKS[_rotation(today)["hybrid"]])
 
 
+def strength_schedule(today=None) -> list:
+    """The strength program's week as it stands: Lower on Tuesday, Upper on Thursday.
+
+    The program document in the database was written with Program #3's sheets,
+    and the Strength Lab, Train and Home screens read their week from it - so
+    after the switch they kept showing #3 while the Programs tab showed #4.
+    """
+    ids = STRENGTH_BLOCKS[active_strength_block(today)]
+    return [{"day": "tuesday", "session_id": next(i for i in ids if "lower" in i)},
+            {"day": "thursday", "session_id": next(i for i in ids if "upper" in i)}]
+
+
+def strength_program_name(today=None) -> str:
+    """What the screens call the program on the wall, e.g. "Strength Lab · Program #4"."""
+    ids = STRENGTH_BLOCKS[active_strength_block(today)]
+    label = next((s["block"]["label"] for s in _ALL_STRENGTH_SESSIONS if s["id"] in ids), None)
+    return f"Strength Lab · {label}" if label else "Strength Lab"
+
+
 def __getattr__(name):
     """`content.ACTIVE_STRENGTH_BLOCK` and friends, worked out on the day.
 
