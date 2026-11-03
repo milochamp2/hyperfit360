@@ -2375,15 +2375,26 @@ async def whatsapp_webhook(request: Request):
         original = None
         if msg["context_id"]:
             original = await db.coach_messages.find_one({"wamid": msg["context_id"]}, NO_ID)
+        routed_to_only_waiting = False
         if not original:
-            # Guessing who an unaddressed reply is for could send one member's
-            # conversation to another. Ask the coach to reply to the message.
-            await _whatsapp_trail(trail, "reply_not_linked_to_a_message")
-            try:
-                await whatsapp.send_text(coach, whatsapp.HOW_TO_REPLY)
-            except whatsapp.SendError:
-                pass
-            continue
+            # A plain reply - easy to send on a phone by not quite swiping, or by
+            # answering the tip itself. When exactly one member is waiting for
+            # an answer there is nobody else it could be for. With two or more,
+            # guessing could hand one member's conversation to another, so the
+            # coach is asked instead, with the names of who is waiting.
+            waiting = await _members_awaiting_reply()
+            if len(waiting) == 1:
+                original = waiting[0]
+                routed_to_only_waiting = True
+            else:
+                await _whatsapp_trail(trail, "reply_not_linked_several_waiting" if waiting
+                                      else "reply_not_linked_to_a_message")
+                names = [await _member_first_name(m["member_id"]) for m in waiting]
+                try:
+                    await whatsapp.send_text(coach, whatsapp.which_member(names))
+                except whatsapp.SendError:
+                    pass
+                continue
         if msg["type"] != "text" or not msg["text"].strip():
             await _whatsapp_trail(trail, "not_text")
             try:
@@ -2396,8 +2407,63 @@ async def whatsapp_webhook(request: Request):
             "id": "cc_" + uuid.uuid4().hex[:12], "member_id": original["member_id"],
             "from": "coach", "text": msg["text"][:4096], "status": "received",
             "created_at": now, "wamid": msg["id"]})
-        await _whatsapp_trail(trail, "relayed_to_member")
+        if routed_to_only_waiting:
+            await _whatsapp_trail(trail, "relayed_to_only_waiting_member")
+            # Tell the coach where it went, so a wrong assumption is seen at once.
+            try:
+                await whatsapp.send_text(coach, whatsapp.sent_to(
+                    await _member_first_name(original["member_id"])))
+            except whatsapp.SendError:
+                pass
+        else:
+            await _whatsapp_trail(trail, "relayed_to_member")
     return {"ok": True}
+
+
+# A member is waiting when their most recent chat message is theirs, reached the
+# coach's phone, and is recent enough that a reply now is plausibly about it.
+AWAITING_REPLY_HOURS = 24
+_REACHED_COACH = ("sent", "delivered", "read")
+
+
+def members_awaiting_reply(messages: list[dict], now: datetime | None = None) -> list[dict]:
+    """From chat messages (any order), each waiting member's latest message, newest first.
+
+    Pure so the rule can be tested without a database: a member whose last
+    message the coach already answered, or which never reached the coach, or
+    which is older than AWAITING_REPLY_HOURS, is not waiting.
+    """
+    from datetime import timedelta
+    now = now or datetime.now(timezone.utc)
+    since = now - timedelta(hours=AWAITING_REPLY_HOURS)
+    latest: dict[str, dict] = {}
+    for m in messages:
+        mid = m.get("member_id")
+        if mid and (mid not in latest or (m.get("created_at") or "") > (latest[mid].get("created_at") or "")):
+            latest[mid] = m
+    waiting = []
+    for m in latest.values():
+        try:
+            when = datetime.fromisoformat(m["created_at"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        if m.get("from") == "member" and m.get("status") in _REACHED_COACH and when >= since:
+            waiting.append(m)
+    return sorted(waiting, key=lambda m: m["created_at"], reverse=True)
+
+
+async def _members_awaiting_reply() -> list[dict]:
+    from datetime import timedelta
+    since = (datetime.now(timezone.utc) - timedelta(hours=AWAITING_REPLY_HOURS)).isoformat()
+    recent = await db.coach_messages.find({"created_at": {"$gte": since}}, NO_ID).to_list(2000)
+    return members_awaiting_reply(recent)
+
+
+async def _member_first_name(member_id: str) -> str:
+    u = await db.users.find_one({"id": member_id}, {"_id": 0, "name": 1}) or {}
+    return ((u.get("name") or "").strip().split(" ") or ["A member"])[0] or "A member"
 
 
 WHATSAPP_TRAIL_KEEP = 50

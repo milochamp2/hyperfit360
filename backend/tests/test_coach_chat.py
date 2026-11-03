@@ -140,6 +140,42 @@ class TestWebhookParsing:
             assert whatsapp.parse_webhook(payload) == {"messages": [], "statuses": []}
 
 
+class TestWhoIsWaiting:
+    """Who a plain coach reply could be for. Pure, so no server is needed."""
+
+    @staticmethod
+    def msg(member, frm, status="read", hours_ago=1):
+        from datetime import datetime, timedelta, timezone
+        at = (datetime.now(timezone.utc) - timedelta(hours=hours_ago)).isoformat()
+        return {"member_id": member, "from": frm, "status": status, "created_at": at}
+
+    def waiting(self, *msgs):
+        import server
+        return [m["member_id"] for m in server.members_awaiting_reply(list(msgs))]
+
+    def test_a_member_whose_last_message_is_unanswered_is_waiting(self):
+        assert self.waiting(self.msg("sam", "member")) == ["sam"]
+
+    def test_an_answered_member_is_not(self):
+        assert self.waiting(self.msg("sam", "member", hours_ago=2), self.msg("sam", "coach", "received")) == []
+
+    def test_a_message_that_never_reached_the_coach_does_not_count(self):
+        for status in ("queued", "failed", "sending"):
+            assert self.waiting(self.msg("sam", "member", status)) == [], status
+
+    def test_an_old_message_does_not_count(self):
+        assert self.waiting(self.msg("sam", "member", hours_ago=30)) == []
+
+    def test_several_are_listed_newest_first(self):
+        assert self.waiting(self.msg("sam", "member", hours_ago=3),
+                            self.msg("priya", "member", hours_ago=1)) == ["priya", "sam"]
+
+    def test_the_tip_names_who_is_waiting(self):
+        assert whatsapp.which_member(["Sam", "Priya"]).startswith("Sam and Priya are waiting")
+        assert whatsapp.which_member([]) == whatsapp.HOW_TO_REPLY
+        assert whatsapp.sent_to("Sam") == "✓ Sent to Sam in the HYPERFIT360 app."
+
+
 class TestSignature:
     def test_a_correct_signature_passes(self, monkeypatch):
         monkeypatch.setenv("WHATSAPP_APP_SECRET", "s3cret")
@@ -405,15 +441,43 @@ class TestRoundTrip:
         _hook(base_url, payload)
         assert sum(m["text"] == reply for m in _thread(api, chatter)["messages"]) == 1
 
-    def test_an_unaddressed_reply_is_not_guessed(self, api, chatter, fake_graph, base_url):
-        """Routing it to the most recent member could hand one member's conversation to another."""
-        reply = f"no context {uuid.uuid4().hex[:6]}"
+    def test_a_plain_reply_goes_to_the_only_member_waiting(self, api, chatter, fake_graph, base_url):
+        """Not quite swiping is easy on a phone. With one member waiting there is
+        nobody else the reply could be for - and the coach is told where it went."""
+        _send(api, chatter, f"only one waiting {uuid.uuid4().hex[:6]}")
+        reply = f"plain reply {uuid.uuid4().hex[:6]}"
         before = len(fake_graph.sent)
         payload, _ = _inbound(COACH, reply)
         assert _hook(base_url, payload).status_code == 200
-        assert not any(m["text"] == reply for m in _thread(api, chatter)["messages"])
         told = fake_graph.sent[before:]
-        assert told and told[-1]["to"] == COACH and "swipe right" in told[-1]["text"]["body"].lower()
+        assert told and told[-1]["to"] == COACH
+        body = told[-1]["text"]["body"]
+        if not body.startswith("✓ Sent to"):
+            pytest.skip("other members are waiting on this server, so the reply is rightly not routed")
+        assert "Chat" in body, "the confirmation names who it went to"
+        assert any(m["from"] == "coach" and m["text"] == reply for m in _thread(api, chatter)["messages"])
+
+    def test_with_several_waiting_a_plain_reply_is_not_guessed(self, api, chatter, fake_graph, base_url):
+        """Routing it to the most recent member could hand one member's conversation
+        to another. The coach is told who is waiting instead."""
+        other_email, other_pw = f"chat_{uuid.uuid4().hex[:8]}@example.com", "ChatTest123#"
+        r = requests.post(f"{api}/auth/register", timeout=TIMEOUT,
+                          json={"email": other_email, "password": other_pw, "name": "Robin Other"})
+        other = {"headers": {"Authorization": f"Bearer {r.json()['access_token']}"}}
+        try:
+            _send(api, chatter, f"me first {uuid.uuid4().hex[:6]}")
+            _send(api, other, f"me too {uuid.uuid4().hex[:6]}")
+            reply = f"which one {uuid.uuid4().hex[:6]}"
+            before = len(fake_graph.sent)
+            payload, _ = _inbound(COACH, reply)
+            assert _hook(base_url, payload).status_code == 200
+            for who in (chatter, other):
+                assert not any(m["text"] == reply for m in _thread(api, who)["messages"])
+            body = fake_graph.sent[before:][-1]["text"]["body"]
+            assert "Robin" in body and "Chat" in body and "swipe right" in body.lower()
+        finally:
+            requests.delete(f"{api}/member/account", headers=other["headers"], timeout=TIMEOUT,
+                            json={"confirm": "DELETE", "password": other_pw})
 
     def test_a_stranger_cannot_write_into_a_members_chat(self, api, chatter, fake_graph, base_url):
         _send(api, chatter, f"stranger check {uuid.uuid4().hex[:6]}")

@@ -58,6 +58,25 @@ HOW_TO_REPLY = ("To answer a member, swipe right on their message and reply to i
 TEXT_ONLY = "Only text replies reach the app for now. Please type your reply."
 
 
+def which_member(waiting_first_names: list[str]) -> str:
+    """The tip for a reply that is not linked to a member's message.
+
+    With nobody waiting it is the plain how-to; with several, it names who is
+    waiting so the coach knows which message to swipe on.
+    """
+    names = [n for n in waiting_first_names if n][:5]
+    if not names:
+        return HOW_TO_REPLY
+    who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return (f"{who} {'is' if len(names) == 1 else 'are'} waiting for a reply. "
+            "Swipe right on the message you're answering so it reaches the right person.")
+
+
+def sent_to(first_name: str) -> str:
+    """Confirmation after a plain reply went to the only member waiting."""
+    return f"✓ Sent to {first_name or 'the member'} in the HYPERFIT360 app."
+
+
 def _env(name: str, default: str | None = None) -> str | None:
     return (os.environ.get(name) or default or None)
 
