@@ -64,10 +64,12 @@ services:
         value: https://api.hyperfit.com.au
       - key: APP_WEB_URL         # where OAuth bounces members back to
         sync: false
-      # Native apps send no Origin, so "*" is fine to launch on. Once the web
-      # build has a fixed home, set this to a comma-separated list of origins.
+      # Websites allowed to call the API from a browser: the member web app only.
+      # Native apps send no Origin and are unaffected. Leaving this unset means
+      # "*" (any site), so it is set rather than removed. Comma-separate to add
+      # another origin, e.g. a custom domain for the web app.
       - key: CORS_ORIGINS
-        value: "*"
+        value: "https://hyperfit360-app.onrender.com"
 
       # --- Cloudinary: community photos and profile avatars ---
       - key: CLOUDINARY_CLOUD_NAME
