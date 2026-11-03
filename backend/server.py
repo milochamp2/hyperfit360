@@ -35,8 +35,8 @@ from content import (
     RECOVERY_ACTIVITIES, READINESS_KEYS, compute_readiness, readiness_band, MEAL_SLOTS,
     CALORIE_LEVELS, CALORIE_MIN, CALORIE_MAX, CALORIE_STEP, normalise_calories, calories_in_range,
     NUTRITION_GOALS, macro_targets, find_nutrition_plan, NUTRITION_PLAN_DISCLAIMER,
-    CLASS_TYPES, CLASS_SESSION_DEFS, GYM_INFO, HOME_WELCOME, welcome_copy,
-    STRENGTH_BLOCKS, ACTIVE_STRENGTH_BLOCK, active_strength_week, club_week_sessions,
+    class_types, CLASS_SESSION_DEFS, GYM_INFO, HOME_WELCOME, welcome_copy,
+    STRENGTH_BLOCKS, active_strength_week, club_week_sessions,
     FEEL_OPTIONS, FEEL_PROMPT, EFFORT_PROMPT,
     youth_week as youth_week_plan, YOUTH_PROGRAM_ID,
 )
@@ -2720,7 +2720,7 @@ async def program_templates(u: dict = Depends(current_user)):
     across as something it is not.
     """
     out = []
-    for cls in CLASS_TYPES:
+    for cls in class_types():
         for sid in (cls.get("sessions") or []):
             sess = await db.sessions.find_one({"id": sid}, NO_ID)
             if not sess:
@@ -3463,7 +3463,7 @@ async def member_classes(u: dict = Depends(current_user)):
     """Everything the Programs accordion needs in one call — the list is short, so
     sessions are embedded rather than making each expand fetch its own detail."""
     out = []
-    for c in CLASS_TYPES:
+    for c in class_types():
         sessions = await _class_sessions(u["id"], c)
         out.append({"key": c["key"], "title": c["title"], "tag": c["tag"], "logo": c["logo"],
                     "accent": c["accent"], "icon": c["icon"], "blurb": c["blurb"],
@@ -3490,7 +3490,7 @@ async def member_classes(u: dict = Depends(current_user)):
 
 @api.get("/member/classes/{key}")
 async def member_class_detail(key: str, u: dict = Depends(current_user)):
-    cls = next((c for c in CLASS_TYPES if c["key"] == key), None)
+    cls = next((c for c in class_types() if c["key"] == key), None)
     if not cls:
         raise HTTPException(404, "Class not found")
     return {"key": cls["key"], "title": cls["title"], "tag": cls["tag"], "accent": cls["accent"],

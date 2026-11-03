@@ -105,12 +105,15 @@ class TestHybrid:
         assert [(r["work_sec"], r["changeover_sec"]) for r in x["round_timing"]] == [(60, 30), (30, 20)]
         assert x["rest_between_rounds_sec"] == 90
 
-    def test_the_card_holds_core_and_power_only(self):
+    def test_the_card_holds_the_two_classes_on_the_wall(self):
         """Hybrid X's circuit changes week to week, so it is not offered as a
         fixed sheet. Its session stays defined for when the club wants it back."""
-        hybrid = next(c for c in content.CLASS_TYPES if c["key"] == "hybrid")
-        assert hybrid["sessions"] == ["sess_hybrid_core", "sess_hybrid_power"]
-        assert "X" not in hybrid["tag"]
+        from datetime import date
+        for day, sessions in ((date(2026, 11, 8), ["sess_hybrid_core", "sess_hybrid_power"]),
+                              (date(2026, 11, 9), ["sess_hybrid_conditioning", "sess_hybrid_power_p2"])):
+            hybrid = next(c for c in content.class_types(today=day) if c["key"] == "hybrid")
+            assert hybrid["sessions"] == sessions, day
+            assert "X" not in hybrid["tag"]
         assert content.HYBRID_X_SESSION["id"] == "sess_hybrid_x", "the sheet is kept"
 
 
@@ -183,14 +186,13 @@ def _log_rounds(api, qa, week, rounds):
 
 
 class TestProgramsTab:
-    def test_hybrid_card_lists_core_and_power(self, api, member_auth):
+    def test_hybrid_card_lists_the_classes_on_the_wall(self, api, member_auth):
         classes = requests.get(f"{api}/member/classes", headers=member_auth["headers"], timeout=TIMEOUT).json()["classes"]
         hybrid = next((c for c in classes if c["key"] == "hybrid"), None)
         assert hybrid, "the Hybrid card must be on the Programs tab"
         rows = {s["session_id"]: s for s in hybrid["sessions"]}
-        assert set(rows) == {"sess_hybrid_core", "sess_hybrid_power"}
-        assert rows["sess_hybrid_core"]["pods"] == 4
-        assert rows["sess_hybrid_power"]["pods"] == 4
+        assert set(rows) == set(content.active_hybrid_sessions())
+        assert all(r["pods"] == 4 for r in rows.values())
 
     def test_only_the_block_on_the_wall_is_offered(self, api, member_auth):
         """One sheet at a time. Listing every block the app knows about is not
@@ -206,7 +208,9 @@ class TestProgramsTab:
         classes = requests.get(f"{api}/member/classes", headers=member_auth["headers"], timeout=TIMEOUT).json()["classes"]
         strength = next(c for c in classes if c["key"] == "strength")
         labels = [(s["block_label"], s["title"], s["pods"]) for s in strength["sessions"]]
-        assert labels == [("Program #3", "Upper Body", 6), ("Program #3", "Lower Body", 6)]
+        label = next(x["block"]["label"] for x in content._ALL_STRENGTH_SESSIONS
+                     if x["id"] in content.STRENGTH_BLOCKS[content.ACTIVE_STRENGTH_BLOCK])
+        assert labels == [(label, "Upper Body", 6), (label, "Lower Body", 6)]
 
     def test_the_progress_bar_follows_the_block_on_the_wall(self):
         """Each block is its own length - #1 five weeks, #2 six, #3 eight - so
@@ -220,10 +224,11 @@ class TestProgramsTab:
         assert content.LOWER_BODY_SESSION["block"]["weeks"] == 8   # Program #3
         assert content.LOWER_P1_SESSION["block"]["weeks"] == 5
         assert content.LOWER_P2_SESSION["block"]["weeks"] == 6
+        assert content.LOWER_P4_SESSION["block"]["weeks"] == 8
 
     def test_the_blocks_off_the_wall_keep_their_sheets(self):
         """Swapping the wall must be one line, with the other sheets intact."""
-        assert set(content.STRENGTH_BLOCKS) == {"p1", "p2", "p3"}
+        assert set(content.STRENGTH_BLOCKS) == {"p1", "p2", "p3", "p4"}
         assert content.STRENGTH_BLOCKS["p1"] == ["sess_upper_p1", "sess_lower_p1"]
         assert content.STRENGTH_BLOCKS["p2"] == ["sess_upper_p2", "sess_lower_p2"]
 

@@ -344,20 +344,17 @@ HOME_WELCOME = {
 
 
 # ---- Which strength block is on the wall --------------------------------
-# Members see one Upper/Lower sheet at a time. To put the next program up,
-# change ACTIVE_STRENGTH_BLOCK - nothing else moves, and the sheets below stay
-# where they are for when a block comes back round.
-def club_week_sessions() -> set:
+# Members see one Upper/Lower sheet at a time. To put the next program up, add
+# it to CLUB_ROTATION with its Monday - nothing else moves, and the sheets
+# below stay where they are for when a block comes back round.
+def club_week_sessions(today=None) -> set:
     """Sessions that run to the club's calendar rather than a member's tally.
 
     The strength block on the wall and the Hybrid classes are all in the same
     week together. HYROX is not here: it is a twelve-week simulation a member
     starts when they start it, not something the club puts up on a Monday.
     """
-    return set(STRENGTH_BLOCKS[ACTIVE_STRENGTH_BLOCK]) | {
-        s["id"] for s in HYBRID_SESSIONS if s["id"] in
-        {sid for c in CLASS_TYPES if c["key"] == "hybrid" for sid in c["sessions"]}
-    }
+    return set(STRENGTH_BLOCKS[active_strength_block(today)]) | set(active_hybrid_sessions(today))
 
 
 def active_strength_week(today=None) -> int:
@@ -371,7 +368,7 @@ def active_strength_week(today=None) -> int:
 
     today = today or clock.today()
     try:
-        started = date.fromisoformat(ACTIVE_STRENGTH_STARTED)
+        started = date.fromisoformat(active_strength_started(today))
     except ValueError:
         return 1
     # From the Monday of each week, so a block started on a Monday and read on
@@ -379,7 +376,7 @@ def active_strength_week(today=None) -> int:
     start_monday = started - timedelta(days=started.weekday())
     this_monday = today - timedelta(days=today.weekday())
     week = ((this_monday - start_monday).days // 7) + 1
-    return max(1, min(active_strength_weeks(), week))
+    return max(1, min(active_strength_weeks(today=today), week))
 
 
 def welcome_copy() -> dict:
@@ -398,15 +395,16 @@ def welcome_copy() -> dict:
     return {**HOME_WELCOME, "programs": programs}
 
 
-def active_strength_weeks(default: int = 8) -> int:
+def active_strength_weeks(default: int = 8, today=None) -> int:
     """How many weeks the block currently on the wall runs for.
 
-    Each block is its own length - #1 five weeks, #2 six, #3 eight - and the
-    progress bar has to follow whichever one is up rather than a number typed
-    in somewhere else.
+    Each block is its own length - #1 five weeks, #2 six, #3 and #4 eight - and
+    the progress bar has to follow whichever one is up rather than a number
+    typed in somewhere else.
     """
+    active = STRENGTH_BLOCKS[active_strength_block(today)]
     for session in _ALL_STRENGTH_SESSIONS:
-        if session["id"] in STRENGTH_BLOCKS[ACTIVE_STRENGTH_BLOCK]:
+        if session["id"] in active:
             return (session.get("block") or {}).get("weeks") or default
     return default
 
@@ -415,32 +413,82 @@ STRENGTH_BLOCKS = {
     "p1": ["sess_upper_p1", "sess_lower_p1"],
     "p2": ["sess_upper_p2", "sess_lower_p2"],
     "p3": ["sess_upper", "sess_lower"],
+    "p4": ["sess_upper_p4", "sess_lower_p4"],
 }
-ACTIVE_STRENGTH_BLOCK = "p3"
-# The Monday the current block went up. Week 1 is the week containing this date,
-# so everyone training off the wall is on the same week as the wall. Set this
-# when you change ACTIVE_STRENGTH_BLOCK.
-ACTIVE_STRENGTH_STARTED = "2026-09-14"
+HYBRID_BLOCKS = {
+    # Hybrid X stays defined but off the card - see the comment on _CLASS_TYPES.
+    "h1": ["sess_hybrid_core", "sess_hybrid_power"],
+    "h2": ["sess_hybrid_conditioning", "sess_hybrid_power_p2"],
+}
+
+# What is on the wall, by the Monday it went up. The club changes Strength and
+# Hybrid together, and the app follows this list on its own: add the next block
+# with its start date ahead of time and members see it that Monday, with no
+# deploy on the day. Week 1 is the week containing `from`.
+CLUB_ROTATION = [
+    {"from": "2026-09-14", "strength": "p3", "hybrid": "h1"},
+    {"from": "2026-11-09", "strength": "p4", "hybrid": "h2"},
+]
+
+
+def _rotation(today=None) -> dict:
+    """The rotation entry in force on `today` (club time)."""
+    import clock
+    from datetime import date
+    today = today or clock.today()
+    current = CLUB_ROTATION[0]
+    for entry in CLUB_ROTATION:
+        if date.fromisoformat(entry["from"]) <= today:
+            current = entry
+    return current
+
+
+def active_strength_block(today=None) -> str:
+    return _rotation(today)["strength"]
+
+
+def active_strength_started(today=None) -> str:
+    return _rotation(today)["from"]
+
+
+def active_hybrid_sessions(today=None) -> list:
+    return list(HYBRID_BLOCKS[_rotation(today)["hybrid"]])
+
+
+def __getattr__(name):
+    """`content.ACTIVE_STRENGTH_BLOCK` and friends, worked out on the day.
+
+    They used to be constants, read once when the server started, so moving to
+    the next block meant a deploy that Monday. Callers that need today's answer
+    inside a long-running server use the functions above.
+    """
+    if name == "ACTIVE_STRENGTH_BLOCK":
+        return active_strength_block()
+    if name == "ACTIVE_STRENGTH_STARTED":
+        return active_strength_started()
+    if name == "CLASS_TYPES":
+        return class_types()
+    raise AttributeError(f"module 'content' has no attribute {name!r}")
 
 
 # ---- Class types (pod/station tracked classes) --------------------------
 # Each class is tracked like Strength: pods with 3 working sets x 10 reps by default.
 # A pod can have 2 machines -> the member logs a separate set-group per machine.
-CLASS_TYPES = [
+# The cards. Strength and Hybrid have no fixed session list here: class_types()
+# fills in whatever CLUB_ROTATION has on the wall that day.
+_CLASS_TYPES = [
     {"key": "strength", "title": "Strength", "tag": "Upper & Lower", "logo": "strength", "accent": "#60A5FA",
      "icon": "barbell-outline", "blurb": "Upper & lower strength progression.",
-     "sessions": STRENGTH_BLOCKS[ACTIVE_STRENGTH_BLOCK]},
+     "sessions": None},
     {"key": "hyrox", "title": "HYROX", "tag": "12-Week Simulation", "logo": "hyrox", "accent": "#A3E635",
      "icon": "stopwatch-outline", "blurb": "7 stations, 8 runs. The full race simulation.",
      "route": "/hyrox", "sessions": []},
-    {"key": "hybrid", "title": "Hybrid", "tag": "Core · Power", "logo": "hybrid", "accent": "#22E4E4",
-     "icon": "flash-outline", "blurb": "41-minute AMRAP classes.",
-     "about": "Hybrid Core and Hybrid Power are 41-minute AMRAP classes: four pods of 8 minutes, "
-              "with active recovery on the treadmill, ski, row and bike.",
-     # Hybrid X is not listed: its circuit changes week to week, so a fixed
-     # sheet on a member's phone was wrong more often than it was right. The
-     # session below stays defined for whenever the club wants it back.
-     "sessions": ["sess_hybrid_core", "sess_hybrid_power"]},
+    # Hybrid X is not listed: its circuit changes week to week, so a fixed
+    # sheet on a member's phone was wrong more often than it was right. The
+    # session stays defined for whenever the club wants it back.
+    {"key": "hybrid", "title": "Hybrid", "tag": None, "logo": "hybrid", "accent": "#22E4E4",
+     "icon": "flash-outline", "blurb": "41-minute AMRAP classes.", "about": None,
+     "sessions": None},
     {"key": "boxing", "title": "Boxing", "tag": "The Hyper Chamber", "logo": "boxing", "accent": "#F472B6",
      "icon": "hand-left-outline", "blurb": "Coach-led and automated rounds in The Hyper Chamber.",
      "about": "Boxing in The Hyper Chamber, coach-led or automated on the screens. There is no sheet "
@@ -448,6 +496,32 @@ CLASS_TYPES = [
               "coach to know.",
      "route": "/(member)/boxing", "sessions": []},
 ]
+
+# The Hybrid card names the classes, so its wording moves with the block.
+HYBRID_CARD = {
+    "h1": {"tag": "Core · Power",
+           "about": "Hybrid Core and Hybrid Power are 41-minute AMRAP classes: four pods of 8 minutes, "
+                    "with active recovery on the treadmill, ski, row and bike."},
+    "h2": {"tag": "Conditioning · Power",
+           "about": "Hybrid Conditioning and Hybrid Power are 41-minute AMRAP classes: four pods of "
+                    "8 minutes worked in pairs, with active recovery on the treadmill, ski, row and bike."},
+}
+
+
+def class_types(today=None) -> list:
+    """The class cards as they stand on `today`, with the blocks on the wall."""
+    rotation = _rotation(today)
+    out = []
+    for c in _CLASS_TYPES:
+        c = dict(c)
+        if c["key"] == "strength":
+            c["sessions"] = list(STRENGTH_BLOCKS[rotation["strength"]])
+        elif c["key"] == "hybrid":
+            c["sessions"] = list(HYBRID_BLOCKS[rotation["hybrid"]])
+            c.update(HYBRID_CARD[rotation["hybrid"]])
+        out.append(c)
+    return out
+
 
 # session_id -> (title, focus, category, pods[]) for simple class sessions.
 # Empty now: Hybrid moved to full session definitions (HYBRID_SESSIONS).
@@ -558,7 +632,7 @@ UPPER_BODY_SESSION = {
 # Core and Power are 41-minute AMRAP classes (4 pods x 8 min, 6 people per pod);
 # members log rounds per pod on their phone while the leaderboard stays on the
 # gym whiteboard. Hybrid X, the timed 10-station circuit, is kept below but is
-# not on the card - see the comment on CLASS_TYPES.
+# not on the card - see the comment on _CLASS_TYPES.
 _AMRAP_TIMING = ["3-min warm-up", "3-min demonstration", "8 min per pod", "1-min changeover"]
 _AMRAP_INSTRUCTIONS = [
     "Complete as many rounds as possible.",
@@ -846,11 +920,231 @@ UPPER_P2_SESSION = {
 
 STRENGTH_P2_SESSIONS = (LOWER_P2_SESSION, UPPER_P2_SESSION)
 
+
+# ---------------------------------------------------------------------------
+# Strength Lab Program #4: the coach guides for 24 members across 6 pods.
+# 4 per pod, 6 minutes per pod, 3 x 10; supersets are 10 of EACH exercise and
+# unilateral moves 10 on EACH side. 47-minute class: warm-up, demo, a minute to
+# find your pod and partner, six 6-minute rounds and a 4-minute core finish of
+# eight 30-second intervals.
+# ---------------------------------------------------------------------------
+_P4_TIMING = ["3-min warm-up", "3-min demonstration", "1 min to find your pod + partner",
+              "6 min per pod", "6 working pods", "Core finisher · 4 min"]
+_P4_FOCUS = ["3 sets × 10 reps", "Supersets: 10 of each exercise",
+             "Leave about two controlled reps in the tank"]
+_P4_BLOCK = {"label": "Program #4", "weeks": 8, "station_minutes": 6, "sets": 3}
+_P4_INSTRUCTIONS = ["Track your sets at each pod.",
+                    "Partners alternate within the pod - rest is taken while your partner works.",
+                    "Stop any movement that causes pain and ask your coach for an alternative."]
+_P4_CORE_PROTOCOL = "8 × 30 sec, continuous"
+_P4_CORE_ITEMS = [
+    {"name": "Bicycle Abs", "detail": "30 sec", "cue": "Rotate through the trunk; avoid pulling the neck."},
+    {"name": "V-Ups", "detail": "30 sec", "cue": "Control the lift and lowering; bent-knee tuck is the easier option."},
+    {"name": "Side Taps", "detail": "30 sec", "cue": "Reach side to side with control; keep the neck relaxed."},
+    {"name": "Crunches", "detail": "30 sec", "cue": "Lift the shoulder blades gently; exhale, avoid neck pulling."},
+    {"name": "Side Plank - Left", "detail": "30 sec",
+     "cue": "Support through the forearm; stack shoulder over elbow. Knees down to scale."},
+    {"name": "Side Plank - Right", "detail": "30 sec", "cue": "Keep the hips lifted with steady breathing."},
+    {"name": "Deadman's", "detail": "30 sec", "cue": "Your coach demonstrates the variation; brace and breathe."},
+    {"name": "Plank Dips", "detail": "30 sec",
+     "cue": "Small controlled hip movement; shoulders steady. Knees down to scale."},
+]
+
+
+def _p4_core(exercise_id: str) -> dict:
+    return {"pod": 7, "exercise_id": exercise_id, "exercise_name": "Core Finisher", "label": "Finisher",
+            "track": "done", "finisher": True, "protocol": _P4_CORE_PROTOCOL, "items": _P4_CORE_ITEMS}
+
+
+LOWER_P4_SESSION = {
+    "id": "sess_lower_p4", "program_id": "prog_8wk", "day": "tuesday", "title": "Lower Body",
+    "focus": "Program #4 · Lower-Body Strength",
+    "block": _P4_BLOCK, "timing": _P4_TIMING, "focus_points": _P4_FOCUS,
+    "instructions": _P4_INSTRUCTIONS,
+    "pods": [
+        {"pod": 1, "exercise_id": "ex_p4_hip_thrust", "exercise_name": "Barbell Hip Thrust",
+         "track": "sets", "sets": 3, "reps": "10",
+         "notes": "Upper back supported; feet set for a strong, stable top position.\n"
+                  "Keep ribs down and chin gently tucked; drive through your whole feet.\n"
+                  "Pause and squeeze your glutes at the top without arching your lower back.\n"
+                  "Scale: reduce the load, or do a floor glute bridge."},
+        {"pod": 2, "exercise_id": "ex_p4_legpress_legext", "exercise_name": "Leg Press + Leg Extension (Superset)",
+         "track": "sets", "sets": 3, "reps": "10 each", "machines": ["Leg Press", "Leg Extension"],
+         "notes": "Leg press: back and pelvis stay on the pad; knees track in line with toes.\n"
+                  "Use a controlled depth; no bouncing or forcefully locking your knees.\n"
+                  "Extension: align your knee with the machine pivot and lower slowly.\n"
+                  "Scale: reduce the load or range."},
+        {"pod": 3, "exercise_id": "ex_p4_cable_kickback", "exercise_name": "Cable Glute Kickbacks (Ankle Straps)",
+         "track": "sets", "sets": 3, "reps": "10 each leg",
+         "notes": "Secure the ankle cuff; face the machine and hold the frame for balance.\n"
+                  "Keep your pelvis square and standing knee soft; move the leg back from the hip.\n"
+                  "Stop before your lower back arches; return slowly without swinging.\n"
+                  "Scale: a light load and smaller range."},
+        {"pod": 4, "exercise_id": "ex_p4_sumo_calf", "exercise_name": "DB Sumo Squat + Seated DB Calf Raise (Superset)",
+         "track": "sets", "sets": 3, "reps": "10 each", "machines": ["DB Sumo Squat", "Seated DB Calf Raise"],
+         "notes": "Squat: a comfortable wide stance; knees follow toes, heels stay down.\n"
+                  "Keep the weight close and chest controlled; stand without snapping your knees.\n"
+                  "Calves: sit with knees bent, weight padded above the knees; lift heels, pause, lower.\n"
+                  "Scale: reduce the load or squat depth."},
+        {"pod": 5, "exercise_id": "ex_p4_deadlift", "exercise_name": "Barbell Deadlift",
+         "track": "sets", "sets": 3, "reps": "10",
+         "notes": "Set the bar over midfoot; brace before lifting and keep it close.\n"
+                  "Push through the floor; hips and shoulders rise together.\n"
+                  "Stand tall without leaning back, lower under control and reset each rep.\n"
+                  "Scale: reduce the load, or lift from stable rated blocks."},
+        {"pod": 6, "exercise_id": "ex_p4_leg_raises", "exercise_name": "Side-Lying Outer-Leg + Inner-Leg Raises (Superset)",
+         "track": "sets", "sets": 3, "reps": "10 each side, each move",
+         "machines": ["Outer-Leg Raise", "Inner-Leg Raise"],
+         "notes": "Outer leg: stack your hips, straighten the top leg and lift without rolling back.\n"
+                  "Inner leg: bend the top leg across in front, foot supported; lift the straight bottom leg.\n"
+                  "Keep lifts small and controlled; pause briefly, then lower slowly.\n"
+                  "Scale: shorten the range or use the bent-knee version your coach shows."},
+        _p4_core("ex_p4_core_lower"),
+    ],
+}
+
+UPPER_P4_SESSION = {
+    "id": "sess_upper_p4", "program_id": "prog_8wk", "day": "thursday", "title": "Upper Body",
+    "focus": "Program #4 · Upper-Body Strength",
+    "block": _P4_BLOCK, "timing": _P4_TIMING, "focus_points": _P4_FOCUS,
+    "instructions": _P4_INSTRUCTIONS,
+    "pods": [
+        {"pod": 1, "exercise_id": "ex_p4_bench", "exercise_name": "Barbell Bench Press",
+         "track": "sets", "sets": 3, "reps": "10",
+         "notes": "Feet planted; shoulder blades set against the bench.\n"
+                  "Lower with control, wrists over elbows; press smoothly.\n"
+                  "Your partner spots: follow the bar and assist only when needed.\n"
+                  "Scale: a lighter bar or dumbbells."},
+        {"pod": 2, "exercise_id": "ex_p4_row_pulldown", "exercise_name": "Seated Row + Cable Straight-Arm Pulldown (Superset)",
+         "track": "sets", "sets": 3, "reps": "10 each", "machines": ["Seated Row", "Straight-Arm Pulldown"],
+         "notes": "Row: chest tall, shoulders relaxed; pull elbows back without rocking.\n"
+                  "Pulldown: soft elbows, ribs down; sweep your arms towards your thighs.\n"
+                  "Control both returns; don't turn the pulldown into a triceps press.\n"
+                  "Scale: reduce load and range if your posture changes."},
+        {"pod": 3, "exercise_id": "ex_p4_ohp", "exercise_name": "Standing Olympic Bar Shoulder Press",
+         "track": "sets", "sets": 3, "reps": "10",
+         "notes": "Brace your abdomen and glutes; keep ribs over pelvis.\n"
+                  "Press overhead without leg drive or leaning backwards.\n"
+                  "Bring the bar down under control; keep wrists stacked.\n"
+                  "Scale: lighter dumbbells if the empty bar is too heavy."},
+        {"pod": 4, "exercise_id": "ex_p4_reverse_fly", "exercise_name": "Dumbbell Reverse Fly",
+         "track": "sets", "sets": 3, "reps": "10",
+         "notes": "Hinge at the hips with a long, steady spine.\n"
+                  "Soft elbows; raise your arms out to the sides without shrugging.\n"
+                  "Control the lowering; avoid swinging the torso.\n"
+                  "Scale: lighter dumbbells or a smaller range."},
+        {"pod": 5, "exercise_id": "ex_p4_curl_triceps", "exercise_name": "Hammer Curl + Overhead DB Triceps Extension (Superset)",
+         "track": "sets", "sets": 3, "reps": "10 each", "machines": ["Hammer Curl", "Overhead Triceps Extension"],
+         "notes": "Curl: palms face in, elbows stay near your ribs; no body swing.\n"
+                  "Extension: hold one dumbbell securely with both hands.\n"
+                  "Keep ribs down, bend your elbows under control and extend smoothly.\n"
+                  "Scale: reduce the load; use a comfortable elbow and shoulder range."},
+        {"pod": 6, "exercise_id": "ex_p4_raises", "exercise_name": "DB Lateral Raise + DB Front Raise (Superset)",
+         "track": "sets", "sets": 3, "reps": "10 each", "machines": ["Lateral Raise", "Front Raise"],
+         "notes": "Keep a soft elbow bend and a steady torso.\n"
+                  "Raise to roughly shoulder height without shrugging.\n"
+                  "Lower slowly. Front raises use both arms together for ten reps.\n"
+                  "Scale: lighter or no weights; don't swing to finish reps."},
+        _p4_core("ex_p4_core_upper"),
+    ],
+}
+
+STRENGTH_P4_SESSIONS = (LOWER_P4_SESSION, UPPER_P4_SESSION)
+
 # Every Upper/Lower sheet the club has, whichever one is currently on the wall.
 _ALL_STRENGTH_SESSIONS = (LOWER_BODY_SESSION, UPPER_BODY_SESSION) + \
-    STRENGTH_P1_SESSIONS + STRENGTH_P2_SESSIONS
+    STRENGTH_P1_SESSIONS + STRENGTH_P2_SESSIONS + STRENGTH_P4_SESSIONS
 
-HYBRID_SESSIONS = (HYBRID_CORE_SESSION, HYBRID_POWER_SESSION, HYBRID_X_SESSION)
+
+# ---- Hybrid Program 02 --------------------------------------------------------
+# Same 41-minute AMRAP as Program 01 - four 8-minute pods, a one-minute
+# changeover - but six members per pod work in three pairs: partners swap after
+# the exercise sequence, and with one recovery machine per pod the resting
+# partners recover beside it.
+_HYBRID_P2_SETUP = "4 working pods · 6 people per pod · 3 pairs"
+_HYBRID_P2_INSTRUCTIONS = _AMRAP_INSTRUCTIONS + [
+    "Work in pairs: partners swap after the exercise sequence.",
+    "One recovery machine per pod - share it; the other partners recover beside the pod.",
+]
+
+HYBRID_CONDITIONING_SESSION = {
+    "id": "sess_hybrid_conditioning", "program_id": "prog_hybrid", "category": "hybrid", "day": "flex",
+    "title": "Hybrid Conditioning", "focus": "Program 02 · Conditioning AMRAP", "format": "amrap",
+    "timing": _AMRAP_TIMING, "total_minutes": 41, "setup": _HYBRID_P2_SETUP,
+    "instructions": _HYBRID_P2_INSTRUCTIONS,
+    "pods": [
+        {"pod": 1, "exercise_id": "ex_hcond_p1", "exercise_name": "Flutter Kicks + Leg Raises",
+         "track": "rounds", "active_recovery": "Treadmill", "equipment": "Mats",
+         "items": [
+             {"name": "Flutter Kicks", "detail": "× 10 each side",
+              "cue": "Ribs down, small kicks; raise your legs if your back arches."},
+             {"name": "Leg Raises", "detail": "× 10",
+              "cue": "Lower slowly and keep your back controlled; bend your knees to scale."}]},
+        {"pod": 2, "exercise_id": "ex_hcond_p2", "exercise_name": "Assisted Pistol Squats + Assisted Chin Pull-Ups",
+         "track": "rounds", "active_recovery": "Ski Erg", "equipment": "TRX Straps",
+         "items": [
+             {"name": "Assisted Pistol Squats", "detail": "× 10",
+              "cue": "Sit back with your knee following your toes; use the straps and a smaller depth."},
+             {"name": "Assisted Chin Pull-Ups", "detail": "× 10",
+              "cue": "Feet-supported on the TRX; pull your elbows down and lower slowly."}]},
+        {"pod": 3, "exercise_id": "ex_hcond_p3", "exercise_name": "KB Front Squat + Around the Worlds, Pass-Throughs",
+         "track": "rounds", "active_recovery": "Row Erg", "equipment": "Light kettlebells",
+         "items": [
+             {"name": "Front Squat + Around the Worlds", "detail": "× 10",
+              "cue": "Squat, stand, then pass the bell around your waist; alternate direction."},
+             {"name": "Pass-Throughs", "detail": "× 10",
+              "cue": "Small hinge, controlled figure-eight between your legs; no throwing."}]},
+        {"pod": 4, "exercise_id": "ex_hcond_p4", "exercise_name": "Single-Leg Drinking Birds + Side Bends",
+         "track": "rounds", "active_recovery": "Assault Bike", "equipment": "Light dumbbells",
+         "items": [
+             {"name": "Single-Leg Drinking Birds", "detail": "× 10",
+              "cue": "Hips back, back long, hips square; use a kickstand to scale."},
+             {"name": "Dumbbell Side Bends", "detail": "× 10",
+              "cue": "One weight at one side, small bend, no twisting; share reps between sides."}]},
+    ],
+}
+
+HYBRID_POWER_P2_SESSION = {
+    "id": "sess_hybrid_power_p2", "program_id": "prog_hybrid", "category": "hybrid", "day": "flex",
+    "title": "Hybrid Power", "focus": "Program 02 · Power AMRAP", "format": "amrap",
+    "timing": _AMRAP_TIMING, "total_minutes": 41, "setup": _HYBRID_P2_SETUP,
+    "instructions": _HYBRID_P2_INSTRUCTIONS,
+    "pods": [
+        {"pod": 1, "exercise_id": "ex_hpow2_p1", "exercise_name": "Box Jumps + Dumbbell Burpee Thrusters",
+         "track": "rounds", "active_recovery": "Treadmill", "equipment": "Boxes + dumbbells",
+         "items": [
+             {"name": "Box Jumps", "detail": "× 5",
+              "cue": "Soft, balanced landing; stand tall, step down. Scale to step-ups."},
+             {"name": "Dumbbell Burpee + Thruster", "detail": "× 5",
+              "cue": "Brace, feet in, weights to shoulders, squat then press; step to scale."}]},
+        {"pod": 2, "exercise_id": "ex_hpow2_p2", "exercise_name": "Barbell High Pulls + Barbell Rows",
+         "track": "rounds", "active_recovery": "Ski Erg", "equipment": "Light barbells with collars",
+         "items": [
+             {"name": "Barbell High Pull", "detail": "× 10",
+              "cue": "Start above the knees, drive your hips, keep the bar close; use a light load."},
+             {"name": "Barbell Rows", "detail": "× 10",
+              "cue": "Hold the hinge and pull to your lower ribs; keep your torso still, lower slowly."}]},
+        {"pod": 3, "exercise_id": "ex_hpow2_p3", "exercise_name": "KB Snatches + Glute Bridge Chest Press",
+         "track": "rounds", "active_recovery": "Row Erg", "equipment": "Kettlebells + mats",
+         "items": [
+             {"name": "Kettlebell Snatch", "detail": "× 10 (5 per side)",
+              "cue": "Hip drive, bell close, smooth overhead finish; your coach can teach a swing first."},
+             {"name": "Glute Bridge + Chest Press", "detail": "× 10",
+              "cue": "Secure two-hand grip; lift hips, press and return, lower hips; ribs down."}]},
+        {"pod": 4, "exercise_id": "ex_hpow2_p4", "exercise_name": "Band Good Mornings, Pull-Aparts + Shoulder Rotations",
+         "track": "rounds", "active_recovery": "Bike", "equipment": "Elastic bands",
+         "items": [
+             {"name": "Good Mornings", "detail": "× 10",
+              "cue": "Band across the shoulders, not the neck; soft knees, hinge your hips back."},
+             {"name": "Pull-Aparts", "detail": "× 10", "cue": "No rib flare."},
+             {"name": "Shoulder Rotations", "detail": "× 10",
+              "cue": "Elbows tucked at 90 degrees; turn your forearms out gently."}]},
+    ],
+}
+
+HYBRID_P2_SESSIONS = (HYBRID_CONDITIONING_SESSION, HYBRID_POWER_P2_SESSION)
+
+HYBRID_SESSIONS = (HYBRID_CORE_SESSION, HYBRID_POWER_SESSION, HYBRID_X_SESSION) + HYBRID_P2_SESSIONS
 
 
 # ============================ Youth Program ============================

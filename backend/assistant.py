@@ -34,9 +34,9 @@ import re
 
 import ai
 from content import (
-    GYM_INFO, CLASS_TYPES, CLASS_SESSION_DEFS,
+    GYM_INFO, class_types, CLASS_SESSION_DEFS,
     NUTRITION_SECTIONS, NUTRITION_GOALS, DAILY_HABITS, NUTRITION_DISCLAIMER,
-    STRENGTH_BLOCKS, ACTIVE_STRENGTH_BLOCK, active_strength_week, active_strength_weeks,
+    STRENGTH_BLOCKS, active_strength_block, active_strength_week, active_strength_weeks,
     youth_week, RECOVERY_MODALITIES, HYROX_STATIONS,
 )
 from machines import MACHINES, MACHINE_EXERCISES
@@ -88,7 +88,7 @@ def _machine_library(pending: set[str] | None = None) -> str:
 def _club_sessions() -> str:
     """The boards as they stand, so a draft fits what the club already runs."""
     out = []
-    for cls in CLASS_TYPES:
+    for cls in class_types():
         sessions = cls.get("sessions") or []
         head = f"  {cls['title']}"
         if cls.get("blurb"):
@@ -134,7 +134,7 @@ def system_prompt(pending: set[str] | None = None) -> str:
     than one that has to look it up.
     """
     hours = "\n".join(f"  {h['label']}: {h['value']}" for h in GYM_INFO["hours"])
-    block = ACTIVE_STRENGTH_BLOCK
+    block = active_strength_block()
     week, weeks = active_strength_week(), active_strength_weeks()
     recovery = ", ".join(r["name"] for r in RECOVERY_MODALITIES)
     hyrox = ", ".join(s["name"] for s in HYROX_STATIONS)
