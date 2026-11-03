@@ -427,7 +427,8 @@ HYBRID_BLOCKS = {
 # deploy on the day. Week 1 is the week containing `from`.
 CLUB_ROTATION = [
     {"from": "2026-09-14", "strength": "p3", "hybrid": "h1"},
-    {"from": "2026-11-09", "strength": "p4", "hybrid": "h2"},
+    # Started in the gym the week of 2 November, a week before #3's eighth.
+    {"from": "2026-11-02", "strength": "p4", "hybrid": "h2"},
 ]
 
 

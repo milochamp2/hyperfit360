@@ -109,8 +109,8 @@ class TestHybrid:
         """Hybrid X's circuit changes week to week, so it is not offered as a
         fixed sheet. Its session stays defined for when the club wants it back."""
         from datetime import date
-        for day, sessions in ((date(2026, 11, 8), ["sess_hybrid_core", "sess_hybrid_power"]),
-                              (date(2026, 11, 9), ["sess_hybrid_conditioning", "sess_hybrid_power_p2"])):
+        for day, sessions in ((date(2026, 11, 1), ["sess_hybrid_core", "sess_hybrid_power"]),
+                              (date(2026, 11, 2), ["sess_hybrid_conditioning", "sess_hybrid_power_p2"])):
             hybrid = next(c for c in content.class_types(today=day) if c["key"] == "hybrid")
             assert hybrid["sessions"] == sessions, day
             assert "X" not in hybrid["tag"]

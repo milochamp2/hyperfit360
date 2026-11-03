@@ -14,7 +14,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import content  # noqa: E402
 
-SWITCH = date(2026, 11, 9)
+SWITCH = date(2026, 11, 2)
+DAY_BEFORE = date(2026, 11, 1)
 
 
 class TestTheStrengthGuides:
@@ -109,7 +110,7 @@ class TestTheHybridGuides:
 
 class TestTheMondayTheyGoUp:
     def test_program_3_and_hybrid_01_stay_up_until_the_sunday_before(self):
-        day = SWITCH.replace(day=8)
+        day = DAY_BEFORE
         assert content.active_strength_block(day) == "p3"
         assert content.active_hybrid_sessions(day) == ["sess_hybrid_core", "sess_hybrid_power"]
 
@@ -118,12 +119,12 @@ class TestTheMondayTheyGoUp:
         assert content.active_hybrid_sessions(SWITCH) == ["sess_hybrid_conditioning", "sess_hybrid_power_p2"]
 
     def test_the_week_counter_restarts_at_one(self):
-        assert content.active_strength_week(today=SWITCH.replace(day=8)) == 8, "Program #3's last week"
+        assert content.active_strength_week(today=DAY_BEFORE) == 7, "Program #3 ended in its seventh week"
         assert content.active_strength_week(today=SWITCH) == 1
-        assert content.active_strength_week(today=date(2026, 11, 16)) == 2
+        assert content.active_strength_week(today=date(2026, 11, 9)) == 2
 
     def test_the_card_says_which_classes_are_on(self):
-        before = next(c for c in content.class_types(today=SWITCH.replace(day=8)) if c["key"] == "hybrid")
+        before = next(c for c in content.class_types(today=DAY_BEFORE) if c["key"] == "hybrid")
         after = next(c for c in content.class_types(today=SWITCH) if c["key"] == "hybrid")
         assert before["tag"] == "Core · Power" and "Hybrid Core" in before["about"]
         assert after["tag"] == "Conditioning · Power" and "Hybrid Conditioning" in after["about"]

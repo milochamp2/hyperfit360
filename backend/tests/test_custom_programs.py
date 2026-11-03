@@ -5,11 +5,21 @@ ordinary sessions with an owner, so the training screen works on them
 unchanged - which is the whole point, and also the risk: a session id is now
 sometimes private, and the endpoint that serves sessions has to know that.
 """
+import sys
 import uuid
+from pathlib import Path
 
 import requests
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import content  # noqa: E402
+
 TIMEOUT = 30
+
+
+def _wall_upper() -> str:
+    """The Upper Body sheet on the wall today - templates follow the rotation."""
+    return next(s for s in content.STRENGTH_BLOCKS[content.ACTIVE_STRENGTH_BLOCK] if "upper" in s)
 
 
 def _new_member(api, name="Builder"):
@@ -157,15 +167,15 @@ class TestStartingFromAClubProgram:
     def test_a_template_carries_the_sheet_s_own_numbers(self, api, member_auth):
         d = requests.get(f"{api}/member/programs/templates", headers=member_auth["headers"],
                          timeout=TIMEOUT).json()["templates"]
-        upper = next(t for t in d if t["id"] == "sess_upper")
-        assert upper["pods"][0]["sets"] == 3, "Program #3 runs three working sets"
+        upper = next(t for t in d if t["id"] == _wall_upper())
+        assert upper["pods"][0]["sets"] == 3, "the strength sheets run three working sets"
         assert all(p["exercise_id"] and p["exercise_name"] for p in upper["pods"])
 
     def test_the_core_finisher_is_left_out(self, api, member_auth):
         """It is counted in seconds, which the builder cannot represent."""
         d = requests.get(f"{api}/member/programs/templates", headers=member_auth["headers"],
                          timeout=TIMEOUT).json()["templates"]
-        upper = next(t for t in d if t["id"] == "sess_upper")
+        upper = next(t for t in d if t["id"] == _wall_upper())
         assert not any("core" in p["exercise_name"].lower() for p in upper["pods"])
 
     def test_hybrid_is_not_offered_as_a_template(self, api, member_auth):
@@ -178,11 +188,11 @@ class TestStartingFromAClubProgram:
         """Editing what was copied must not touch the club's own sheet."""
         m = _new_member(api)
         t = next(x for x in requests.get(f"{api}/member/programs/templates", headers=m["headers"],
-                                         timeout=TIMEOUT).json()["templates"] if x["id"] == "sess_upper")
+                                         timeout=TIMEOUT).json()["templates"] if x["id"] == _wall_upper())
         pods = [dict(p, sets=9) for p in t["pods"]]
         assert _save(api, m, "My Upper", pods).status_code == 200
 
-        club = requests.get(f"{api}/member/session/sess_upper?week=1", headers=m["headers"],
+        club = requests.get(f"{api}/member/session/{_wall_upper()}?week=1", headers=m["headers"],
                             timeout=TIMEOUT).json()["session"]
         working = [p for p in club["pods"] if not p.get("finisher")]
         assert all(p["sets"] == 3 for p in working), "the club's sheet was edited"
@@ -222,7 +232,7 @@ class TestItIsPrivate:
 
     def test_the_club_s_own_sessions_are_still_open_to_everyone(self, api, member_auth):
         """Only owned sessions are private; a board is a board."""
-        r = requests.get(f"{api}/member/session/sess_upper?week=1",
+        r = requests.get(f"{api}/member/session/{_wall_upper()}?week=1",
                          headers=member_auth["headers"], timeout=TIMEOUT)
         assert r.status_code == 200
 

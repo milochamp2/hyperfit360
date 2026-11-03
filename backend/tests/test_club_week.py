@@ -58,8 +58,10 @@ class TestCountingTheWeek:
         assert content.active_strength_week(today=much_later) == content.active_strength_weeks()
 
     def test_it_never_reads_as_week_zero(self):
-        started = date.fromisoformat(content.ACTIVE_STRENGTH_STARTED)
-        before = started - __import__("datetime").timedelta(weeks=3)
+        """Before the earliest block on the rotation - before the current one,
+        a date sits inside the previous block and counts its weeks instead."""
+        first = date.fromisoformat(content.CLUB_ROTATION[0]["from"])
+        before = first - __import__("datetime").timedelta(weeks=3)
         assert content.active_strength_week(today=before) == 1
 
 
