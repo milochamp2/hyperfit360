@@ -239,6 +239,19 @@ export default function Profile() {
                 ))}
               </View>
             ) : null}
+
+            {/* Every saved session, set by set - it lived only under Health,
+                so members could not find their own workouts from here. */}
+            <Button title="My saved workouts" icon="list" variant="secondary" small
+              onPress={() => router.push("/(member)/history")} testID="profile-history-open"
+              style={{ marginTop: space.md }} />
+          </Card>
+        ) : progress ? (
+          <Card testID="profile-progress-empty">
+            <AppText variant="label">My saved workouts</AppText>
+            <AppText variant="small" style={{ marginTop: 4 }}>
+              Every session you save from a program shows up here, set by set, so you can look back at it any time.
+            </AppText>
           </Card>
         ) : null}
 

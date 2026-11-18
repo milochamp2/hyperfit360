@@ -787,16 +787,38 @@ async def get_session(session_id: str, week: int = 0, u: dict = Depends(current_
     for l in prior_logs:
         for e in l["entries"]:
             if e["exercise_id"] not in prev_by_ex:
-                top = max(e["sets"], key=lambda s: s["load"], default=None)
-                prev_by_ex[e["exercise_id"]] = {"week": l["week"], "top_set": top, "sets": e["sets"],
+                prev_by_ex[e["exercise_id"]] = {"week": l["week"], **previous_from_sets(e["sets"]),
                                                 "rounds": e.get("rounds"), "minutes": e.get("minutes"),
                                                 "distance_km": e.get("distance_km")}
     existing = next((l for l in logs if l["week"] == week), None)
     pods = []
     for p in session["pods"]:
-        pods.append({**p, "previous": prev_by_ex.get(p["exercise_id"])})
+        prev = prev_by_ex.get(p["exercise_id"])
+        if prev and len(p.get("machines") or []) > 1:
+            # A superset is two exercises in one pod. One "top set" across both
+            # is the heavier exercise's weight, and the app pre-filled it into
+            # both - so it is not sent for them; by_machine carries each one.
+            prev = {**prev, "top_set": None}
+        pods.append({**p, "previous": prev})
     return {"session": {**session, "pods": pods}, "week": week, "existing_log": existing,
             "feel_options": FEEL_OPTIONS, "feel_prompt": FEEL_PROMPT, "effort_prompt": EFFORT_PROMPT}
+
+
+def previous_from_sets(sets: list[dict]) -> dict:
+    """Last time's numbers for a pod: the heaviest set, and the same per machine.
+
+    A superset logs each exercise's sets under its own machine name. Keeping
+    them apart is what lets each exercise pre-fill with its own weight.
+    """
+    def top(group):
+        return max(group, key=lambda s: s.get("load") or 0, default=None)
+    by_machine: dict[str, dict] = {}
+    for s in sets:
+        if s.get("machine"):
+            by_machine.setdefault(s["machine"], {"sets": []})["sets"].append(s)
+    for m in by_machine.values():
+        m["top_set"] = top(m["sets"])
+    return {"top_set": top(sets), "sets": sets, "by_machine": by_machine}
 
 
 @api.post("/member/workout-log")

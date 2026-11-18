@@ -6,6 +6,7 @@ import { Feather, Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { Platform } from "react-native";
 import { api } from "@/src/api";
+import { storage } from "@/src/utils/storage";
 import { AppText, Header, Button, Loading, Card } from "@/src/ui";
 import { colors, space, radius, font } from "@/src/theme";
 
@@ -173,6 +174,9 @@ function SessionInfo({ session }: any) {
   );
 }
 
+/** Where an unsaved session waits on the phone: one per session and week. */
+const draftKey = (sessionId: string, week: number) => `session_draft_${sessionId}_${week}`;
+
 export default function SessionLog() {
   const { id, week } = useLocalSearchParams<{ id: string; week: string }>();
   const router = useRouter();
@@ -188,6 +192,8 @@ export default function SessionLog() {
   const [effort, setEffort] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [restored, setRestored] = useState(false);
 
   const load = useCallback(async () => {
     const d = await api.get(`/member/session/${id}?week=${week || 0}`);
@@ -210,7 +216,6 @@ export default function SessionLog() {
       } else if (track !== "sets") {
         init[pod.exercise_id] = { ...BLANK };
       } else {
-        const prevLoad = pod.previous?.top_set?.load;
         const count = pod.sets || 3;
         const machines: (string | null)[] = pod.machines && pod.machines.length ? pod.machines : [null];
         // No rep target on the sheet means the member enters what they did, rather
@@ -218,8 +223,13 @@ export default function SessionLog() {
         const reps = pod.reps ? String(parseInt(pod.reps) || "") : "";
         const sets: SetV[] = [];
         for (const m of machines) {
+          // Each exercise in a superset starts from its own last weights. One
+          // top set across both put the heavier exercise's load on both.
+          const own = m ? pod.previous?.by_machine?.[m] : null;
+          const fallback = m ? own?.top_set?.load : pod.previous?.top_set?.load;
           for (let i = 0; i < count; i++) {
-            sets.push({ load: prevLoad ? String(prevLoad) : "", reps, rpe: "", machine: m });
+            const load = own?.sets?.[i]?.load ?? fallback;
+            sets.push({ load: load ? String(load) : "", reps, rpe: "", machine: m });
           }
         }
         init[pod.exercise_id] = { ...BLANK, sets };
@@ -231,6 +241,19 @@ export default function SessionLog() {
     setSessionNotes(d.existing_log?.session_notes || "");
     setFeel(d.existing_log?.feel ?? null);
     setEffort(d.existing_log?.effort != null ? Number(d.existing_log.effort) : null);
+
+    // A save that never reached the server is kept on the phone and put back
+    // here, so a dropped connection or an expired sign-in costs nothing typed.
+    const draft = await storage.getItem<string | null>(draftKey(d.session.id, d.week), null);
+    if (draft) {
+      try {
+        const v = JSON.parse(draft);
+        if (v.entries) setEntries({ ...init, ...v.entries });
+        setAvgBpm(v.avgBpm ?? ""); setMaxBpm(v.maxBpm ?? ""); setSessionNotes(v.sessionNotes ?? "");
+        setFeel(v.feel ?? null); setEffort(v.effort ?? null);
+        setRestored(true);
+      } catch { /* an unreadable draft is just ignored */ }
+    }
   }, [id, week]);
 
   useEffect(() => { load().catch(() => {}); }, [load]);
@@ -326,10 +349,19 @@ export default function SessionLog() {
         }),
       };
       await api.post("/member/workout-log", payload);
+      await storage.removeItem(draftKey(data.session.id, data.week));
+      setRestored(false);
       if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setSaved(true);
       setTimeout(() => router.back(), 700);
-    } catch {
+    } catch (e: any) {
+      // This used to fail in silence: the button stopped spinning and the
+      // member walked away believing the session was saved.
+      await storage.setItem(draftKey(data.session.id, data.week),
+        JSON.stringify({ entries, avgBpm, maxBpm, sessionNotes, feel, effort }));
+      setSaveError(e?.status === 401
+        ? "You've been signed out, so this didn't save. Your sets are kept on this phone - sign in again and reopen this session to save them."
+        : `${e?.message || "Couldn't save."} Your sets are kept on this phone - tap Save Session to try again.`);
       setSaving(false);
     }
   };
@@ -519,7 +551,7 @@ export default function SessionLog() {
 
               {!checkIn && track === "sets" ? (
                 <>
-                  {pod.previous?.top_set ? (
+                  {machines.length > 1 ? null : pod.previous?.top_set ? (
                     <View style={styles.prevBadge}>
                       <Feather name="rotate-ccw" size={11} color={colors.subtle} />
                       <AppText variant="small">{`Last (Wk ${pod.previous.week}): ${pod.previous.top_set.load}kg × ${pod.previous.top_set.reps}`}</AppText>
@@ -528,12 +560,23 @@ export default function SessionLog() {
                     <View style={styles.prevBadge}><AppText variant="small">No previous data — set your baseline.</AppText></View>
                   )}
 
-                  {machines.map((m, mi) => (
+                  {machines.map((m, mi) => {
+                    // A superset shows each exercise's own last result under its name.
+                    const own = m && machines.length > 1 ? pod.previous?.by_machine?.[m]?.top_set : null;
+                    return (
                     <View key={mi}>
                       {m ? (
                         <View style={styles.machineHeader}>
                           <Feather name="cpu" size={13} color={colors.brand} />
                           <AppText style={{ fontFamily: font.displaySemi, fontSize: 12, color: colors.brand }}>{m}</AppText>
+                        </View>
+                      ) : null}
+                      {m && machines.length > 1 ? (
+                        <View style={styles.prevBadge}>
+                          {own ? <Feather name="rotate-ccw" size={11} color={colors.subtle} /> : null}
+                          <AppText variant="small">
+                            {own ? `Last (Wk ${pod.previous.week}): ${own.load}kg × ${own.reps}` : "No previous data — set your baseline."}
+                          </AppText>
                         </View>
                       ) : null}
                       <View style={styles.setHeader}>
@@ -550,7 +593,8 @@ export default function SessionLog() {
                         });
                       })()}
                     </View>
-                  ))}
+                    );
+                  })}
                 </>
               ) : null}
 
@@ -595,11 +639,20 @@ export default function SessionLog() {
 
       <KeyboardStickyView>
         <View style={styles.footer}>
+          {saveError ? (
+            <AppText variant="small" testID="session-save-error" style={{ color: colors.error, marginBottom: space.sm }}>
+              {saveError}
+            </AppText>
+          ) : restored ? (
+            <AppText variant="small" testID="session-restored" style={{ color: colors.brand, marginBottom: space.sm }}>
+              Your unsaved sets from last time are back. Tap Save Session to keep them.
+            </AppText>
+          ) : null}
           <Button
             title={saved ? "Saved ✓" : "Save Session"}
             icon={saved ? "check" : "save"}
             loading={saving}
-            onPress={save}
+            onPress={() => { setSaveError(null); save(); }}
             testID="session-save"
             variant={saved ? "secondary" : "primary"}
           />

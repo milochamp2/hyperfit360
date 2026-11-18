@@ -18,7 +18,18 @@ export class ApiError extends Error {
   }
 }
 
+// Set by the auth provider. A sign-in that has expired (14 days) or been ended
+// by a password change used to leave every screen failing in silence - and
+// a workout looking saved when it was not - with the app still open.
+let onSignedOut: (() => void) | null = null;
+export function setSignedOutHandler(fn: (() => void) | null) {
+  onSignedOut = fn;
+}
+
 async function handle(res: Response) {
+  if (res.status === 401 && onSignedOut && (await storage.secureGet(TOKEN_KEY, ""))) {
+    onSignedOut();
+  }
   const text = await res.text();
   let data: any = {};
   if (text) {

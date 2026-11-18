@@ -172,3 +172,48 @@ class TestEveryScreenFollowsTheWall:
         assert week["program_name"] == content.strength_program_name()
         home = requests.get(f"{api}/member/home", headers=h, timeout=30).json()
         assert home["today"]["session_id"] in on_wall
+
+
+class TestSupersetsRememberEachExercise:
+    """Members reported the heavier exercise's weight landing on both halves of
+    a superset: the app pre-filled every set from one top set across the pod."""
+
+    SETS = [{"load": 30, "reps": 10, "machine": "Seated Row"}, {"load": 32.5, "reps": 10, "machine": "Seated Row"},
+            {"load": 12, "reps": 10, "machine": "Straight-Arm Pulldown"},
+            {"load": 14, "reps": 8, "machine": "Straight-Arm Pulldown"}]
+
+    def test_each_exercise_keeps_its_own_top_set(self):
+        import server
+        prev = server.previous_from_sets(self.SETS)
+        assert prev["by_machine"]["Seated Row"]["top_set"]["load"] == 32.5
+        assert prev["by_machine"]["Straight-Arm Pulldown"]["top_set"]["load"] == 14
+        assert [s["load"] for s in prev["by_machine"]["Straight-Arm Pulldown"]["sets"]] == [12, 14]
+
+    def test_a_single_exercise_pod_is_unchanged(self):
+        import server
+        prev = server.previous_from_sets([{"load": 60, "reps": 10}, {"load": 65, "reps": 8}])
+        assert prev["top_set"]["load"] == 65 and prev["by_machine"] == {}
+
+    def test_the_session_screen_gets_each_half_and_no_shared_top_set(self, api):
+        """No shared top set, so the App Store build stops copying the heavier
+        weight onto both - before an app update reaches anyone."""
+        import uuid
+        import requests
+        email, pw = f"ss_{uuid.uuid4().hex[:8]}@example.com", "Superset123#"
+        tok = requests.post(f"{api}/auth/register", json={"email": email, "password": pw, "name": "SS Test"},
+                            timeout=30).json()["access_token"]
+        h = {"Authorization": f"Bearer {tok}"}
+        try:
+            requests.post(f"{api}/member/workout-log", headers=h, timeout=30, json={
+                "session_id": "sess_upper_p4", "session_title": "Upper Body", "week": 1, "day": "thursday",
+                "entries": [{"exercise_id": "ex_p4_row_pulldown", "exercise_name": "Seated Row + Pulldown",
+                             "sets": self.SETS}]}).raise_for_status()
+            pods = requests.get(f"{api}/member/session/sess_upper_p4?week=2", headers=h,
+                                timeout=30).json()["session"]["pods"]
+            prev = next(p for p in pods if p["exercise_id"] == "ex_p4_row_pulldown")["previous"]
+            assert prev["top_set"] is None
+            assert prev["by_machine"]["Seated Row"]["top_set"]["load"] == 32.5
+            assert prev["by_machine"]["Straight-Arm Pulldown"]["top_set"]["load"] == 14
+        finally:
+            requests.delete(f"{api}/member/account", headers=h, json={"confirm": "DELETE", "password": pw},
+                            timeout=30)

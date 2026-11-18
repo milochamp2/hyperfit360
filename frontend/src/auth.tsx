@@ -4,7 +4,7 @@ import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as WebBrowser from "expo-web-browser";
 import * as Google from "expo-auth-session/providers/google";
 import { storage } from "@/src/utils/storage";
-import { api, TOKEN_KEY } from "@/src/api";
+import { api, TOKEN_KEY, setSignedOutHandler } from "@/src/api";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -197,6 +197,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Forget the Google session too, or the next person to tap Google on this
     // phone is signed straight back in as the previous account.
     if (NATIVE_GOOGLE_READY) NativeGoogle!.GoogleSignin.signOut().catch(() => {});
+  }, []);
+
+  // When the server says this sign-in is over, go to the sign-in screen rather
+  // than leave the member on screens whose every save quietly fails.
+  useEffect(() => {
+    setSignedOutHandler(() => { storage.secureRemove(TOKEN_KEY); setUser(null); });
+    return () => setSignedOutHandler(null);
   }, []);
 
   return (
