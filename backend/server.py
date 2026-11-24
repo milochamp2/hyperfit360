@@ -1781,9 +1781,12 @@ async def admin_integrations(u: dict = Depends(require_roles("admin"))):
          "note": "Messages queue and deliver once this is on. Sending without "
                  "the webhook means replies never come back."},
         {"key": "strava", "name": "Strava",
-         "ready": not strava_vars, "missing": strava_vars,
-         "note": "Members connect their own Strava so their runs fill in the "
-                 "timed pods instead of being typed twice."},
+         "ready": False if STRAVA_RETIRED else not strava_vars,
+         "missing": [] if STRAVA_RETIRED else strava_vars,
+         "note": ("Removed from HYPERFIT360 (November 2026): no new connections, and the "
+                  "existing ones were ended at Strava." if STRAVA_RETIRED else
+                  "Members connect their own Strava so their runs fill in the "
+                  "timed pods instead of being typed twice.")},
         {"key": "photos", "name": "Photo uploads",
          "ready": not photos, "missing": photos,
          "note": "Profile pictures and event images are disabled without it."},
@@ -4011,6 +4014,10 @@ CONNECT_CLOSED_NOTE = ("Your coach is still setting this up with {name}. "
 @api.get("/member/strava/status")
 async def strava_status(u: dict = Depends(current_user)):
     conn = await db.strava_accounts.find_one({"member_id": u["id"]}, NO_ID)
+    if STRAVA_RETIRED:
+        # Older app builds still have a Strava screen; this is what it shows.
+        return {**strava.status(), "connected": False, "open": False,
+                "closed_note": STRAVA_RETIRED_NOTE}
     # Someone already connected keeps working: closing the door to new
     # connections should not evict the people already inside.
     is_open = _connect_open("strava") or bool(conn)
@@ -4024,6 +4031,8 @@ async def strava_status(u: dict = Depends(current_user)):
 
 @api.get("/member/strava/authorize")
 async def strava_authorize(u: dict = Depends(current_user)):
+    if STRAVA_RETIRED:
+        raise HTTPException(503, STRAVA_RETIRED_NOTE)
     if not _connect_open("strava"):
         raise HTTPException(503, CONNECT_CLOSED_NOTE.format(name="Strava"))
     # The callback is a bare browser redirect with no Authorization header, so
@@ -4036,6 +4045,9 @@ async def strava_authorize(u: dict = Depends(current_user)):
 async def strava_callback(code: str | None = None, state: str | None = None,
                           error: str | None = None, scope: str | None = None):
     """Public on purpose - Strava redirects the browser here with no app credentials."""
+    if STRAVA_RETIRED:
+        # A sign-in started before the switch-off must not create a connection.
+        return _oauth_page("Strava is no longer available", STRAVA_RETIRED_NOTE, ok=False)
     if error or not code or not state:
         return _oauth_page("Not connected",
                            "Strava didn't finish the connection. You can try again from "
@@ -4079,6 +4091,42 @@ async def strava_callback(code: str | None = None, state: str | None = None,
     return _oauth_page("Strava connected",
                        "Your runs will now fill themselves in. You can close this and go "
                        "back to the app.", ok=True)
+
+
+# Strava was removed from HYPERFIT360 in November 2026. No new connections,
+# whatever STRAVA_CONNECT_OPEN says, and the connections that existed are
+# ended at Strava and deleted here on the next start (see _startup).
+STRAVA_RETIRED = True
+STRAVA_RETIRED_NOTE = ("Strava is no longer part of HYPERFIT360. Log your runs by "
+                       "typing the time and distance into the session.")
+
+
+async def retire_strava_connections(collection=None) -> int:
+    """End every stored Strava connection: at Strava first, then here.
+
+    Tokens last six hours, so an old one is refreshed before it is used to
+    deauthorize - otherwise the app would stay listed in the member's Strava
+    settings. A connection Strava will not refresh is still deleted here; the
+    member can remove it at Strava themselves. Returns how many were ended.
+    """
+    coll = collection if collection is not None else db.strava_accounts
+    ended = 0
+    for conn in await coll.find({}, NO_ID).to_list(1000):
+        token = conn.get("access_token")
+        try:
+            if strava.expired(conn) and conn.get("refresh_token"):
+                token = (await strava.refresh(conn["refresh_token"])).get("access_token") or token
+        except Exception as e:  # a revoked or broken token must not stop the rest
+            logger.warning("strava refresh before retirement failed: %s", e)
+        try:
+            await strava.deauthorize(token)
+        except Exception as e:
+            logger.warning("strava deauthorize during retirement failed: %s", e)
+        await coll.delete_one({"member_id": conn["member_id"]})
+        if collection is None:
+            await audit(conn["member_id"], "member", "strava_disconnected_retired", conn["member_id"])
+        ended += 1
+    return ended
 
 
 @api.delete("/member/strava")
@@ -4706,6 +4754,14 @@ async def _startup():
     await db.coach_messages.create_index([("member_id", 1), ("created_at", -1)])
     # A send interrupted by a restart would otherwise sit at "Sending..." forever.
     await db.coach_messages.update_many({"status": "sending"}, {"$set": {"status": "queued"}})
+    if STRAVA_RETIRED:
+        # Idempotent: once the connections are gone this finds nothing.
+        try:
+            ended = await retire_strava_connections()
+            if ended:
+                logger.info("Strava retired: ended %d connection(s)", ended)
+        except Exception as e:
+            logger.error("Strava retirement did not finish: %s", e)
     await seed()
     await ensure_classes()
     # Print where this server thinks it lives, and complain loudly about the

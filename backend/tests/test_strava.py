@@ -90,9 +90,11 @@ class TestWhoMayCall:
                          timeout=TIMEOUT)
         # 400 with a page a person can read, rather than a stack trace or a
         # connection made on a forged state.
-        assert r.status_code == 400
+        # Since Strava was retired every callback is refused the same way.
+        assert r.status_code in (200, 400)
         assert "text/html" in r.headers.get("content-type", "")
-        assert "expired" in r.text.lower() or "not connected" in r.text.lower()
+        text = r.text.lower()
+        assert "expired" in text or "not connected" in text or "no longer available" in text
         assert "Traceback" not in r.text
 
 
@@ -140,3 +142,62 @@ class TestWithCredentials:
         assert d["url"].startswith("https://www.strava.com/oauth/authorize")
         assert "client_id=" in d["url"] and "state=" in d["url"]
         assert "activity%3Aread" in d["url"] or "activity:read" in d["url"]
+
+
+class TestStravaIsRetired:
+    """Strava was removed from the app in November 2026: no new connections,
+    and every existing one ended at Strava and deleted here."""
+
+    def test_nobody_can_connect(self, api, member_auth):
+        d = requests.get(f"{api}/member/strava/status", headers=member_auth["headers"], timeout=TIMEOUT).json()
+        assert d["open"] is False and d["connected"] is False
+        assert "no longer" in d["closed_note"]
+        r = requests.get(f"{api}/member/strava/authorize", headers=member_auth["headers"], timeout=TIMEOUT)
+        assert r.status_code == 503
+
+    def test_a_late_callback_creates_nothing(self, api):
+        r = requests.get(f"{api}/member/strava/callback", params={"code": "x", "state": "y"}, timeout=TIMEOUT)
+        assert "no longer available" in r.text
+
+    def test_every_connection_is_ended_at_strava_then_deleted(self, monkeypatch):
+        import asyncio
+        import importlib
+        import os
+        os.environ.setdefault("JWT_SECRET", "x")
+        server = importlib.import_module("server")
+
+        class Cursor:
+            def __init__(self, docs): self.docs = docs
+            async def to_list(self, n): return list(self.docs)
+
+        class Coll:
+            def __init__(self, docs): self.docs = docs
+            def find(self, q, proj): return Cursor(self.docs)
+            async def delete_one(self, q):
+                self.docs = [d for d in self.docs if d["member_id"] != q["member_id"]]
+
+        told, refreshed = [], []
+
+        async def deauthorize(token):
+            told.append(token)
+            return True
+
+        async def refresh(rt):
+            refreshed.append(rt)
+            if rt == "broken":
+                raise RuntimeError("revoked")
+            return {"access_token": f"fresh-{rt}"}
+
+        monkeypatch.setattr(server.strava, "deauthorize", deauthorize)
+        monkeypatch.setattr(server.strava, "refresh", refresh)
+        far, past = 9_999_999_999, 1
+        coll = Coll([
+            {"member_id": "a", "access_token": "live", "refresh_token": "ra", "expires_at": far},
+            {"member_id": "b", "access_token": "stale", "refresh_token": "rb", "expires_at": past},
+            {"member_id": "c", "access_token": "dead", "refresh_token": "broken", "expires_at": past},
+        ])
+        ended = asyncio.run(server.retire_strava_connections(coll))
+        assert ended == 3 and coll.docs == [], "every connection is deleted here"
+        assert told == ["live", "fresh-rb", "dead"], "an expired token is refreshed before Strava is told"
+        assert refreshed == ["rb", "broken"]
+        assert asyncio.run(server.retire_strava_connections(coll)) == 0, "running again finds nothing"
