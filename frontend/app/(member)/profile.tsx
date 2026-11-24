@@ -57,6 +57,12 @@ function Row({ icon, title, subtitle, open, onPress, testID, children }: any) {
   );
 }
 
+function workoutDate(iso?: string) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? null : d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+}
+
 function Figure({ label, value, unit }: any) {
   return (
     <View style={{ flex: 1, alignItems: "center" }}>
@@ -88,6 +94,7 @@ export default function Profile() {
   // leads to an upload error, so the controls stay hidden.
   const [photosOn, setPhotosOn] = useState(false);
   const [progress, setProgress] = useState<any>(null);
+  const [recent, setRecent] = useState<any[] | null>(null);
   useFocusEffect(useCallback(() => {
     api.get("/media/status").then((m) => setPhotosOn(!!m.configured)).catch(() => setPhotosOn(false));
   }, []));
@@ -153,6 +160,10 @@ export default function Profile() {
     api.get("/member/progress")
       .then((d) => { if (live) setProgress(d?.summary || null); })
       .catch(() => {});
+    // The member's own saved sessions, so their progress lives on their profile.
+    api.get("/member/history?limit=5")
+      .then((d) => { if (live) setRecent(d?.history || []); })
+      .catch(() => { if (live) setRecent([]); });
     return () => { live = false; };
   }, []));
 
@@ -240,18 +251,47 @@ export default function Profile() {
               </View>
             ) : null}
 
-            {/* Every saved session, set by set - it lived only under Health,
-                so members could not find their own workouts from here. */}
-            <Button title="My saved workouts" icon="list" variant="secondary" small
-              onPress={() => router.push("/(member)/history")} testID="profile-history-open"
-              style={{ marginTop: space.md }} />
           </Card>
-        ) : progress ? (
-          <Card testID="profile-progress-empty">
-            <AppText variant="label">My saved workouts</AppText>
-            <AppText variant="small" style={{ marginTop: 4 }}>
-              Every session you save from a program shows up here, set by set, so you can look back at it any time.
-            </AppText>
+        ) : null}
+
+        {/* The member's saved workouts, on their own profile: the latest five
+            here, each opening that session as logged, and the full history
+            with per-lift progress one tap away. */}
+        {recent ? (
+          <Card testID="profile-workouts">
+            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: space.sm }}>
+              <AppText variant="label" style={{ flex: 1 }}>My workouts</AppText>
+              {recent.length ? (
+                <Pressable onPress={() => router.push("/(member)/history")} testID="profile-history-open" hitSlop={8}>
+                  <AppText variant="small" style={{ color: colors.brand, fontFamily: font.displaySemi }}>See all ›</AppText>
+                </Pressable>
+              ) : null}
+            </View>
+            {recent.length ? recent.map((w: any, i: number) => (
+              <Pressable key={`${w.session_id}-${w.week}-${i}`} testID={`profile-workout-${i}`}
+                onPress={() => router.push(`/session/${w.session_id}?week=${w.week || 1}`)}
+                style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9,
+                         borderTopWidth: i ? 1 : 0, borderTopColor: colors.border }}>
+                <View style={{ flex: 1 }}>
+                  <AppText variant="body" style={{ color: colors.onSurface }} numberOfLines={1}>{w.title}</AppText>
+                  <AppText variant="small" style={{ color: colors.faint, marginTop: 2 }}>
+                    {[workoutDate(w.date), w.week ? `Week ${w.week}` : null,
+                      w.sets ? `${w.sets} sets` : null,
+                      w.volume ? `${w.volume.toLocaleString()} kg lifted` : null].filter(Boolean).join(" · ")}
+                  </AppText>
+                </View>
+                <Feather name="chevron-right" size={17} color={colors.faint} />
+              </Pressable>
+            )) : (
+              <AppText variant="small">
+                Every session you save from a program appears here, set by set, so you can look back and track your progress.
+              </AppText>
+            )}
+            {recent.length ? (
+              <Button title="All workouts & lift progress" icon="trending-up" variant="secondary" small
+                onPress={() => router.push("/(member)/history")} testID="profile-history-all"
+                style={{ marginTop: space.sm }} />
+            ) : null}
           </Card>
         ) : null}
 

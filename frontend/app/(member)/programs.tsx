@@ -10,9 +10,6 @@ import { CLASS_LOGOS } from "@/src/class-logos";
 const MYZONE_RED = "#E11D2A";
 const WHATSAPP_GREEN = "#25D366";
 const MYZONE_LOGO = require("@/assets/images/myzone.png");
-// Strava's own orange, as their API agreement requires.
-const STRAVA_ORANGE = "#FC4C02";
-const STRAVA_LOGO = require("@/assets/images/strava-mark.png");
 
 /** One program row. Collapsed by default; expands in place rather than navigating. */
 function ProgramRow({ c, open, onToggle, router }: any) {
@@ -152,14 +149,12 @@ export default function Programs() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
   const [mz, setMz] = useState<any>(null);
-  const [st, setSt] = useState<any>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try { setData(await api.get("/member/classes")); } catch {}
     try { setMz(await api.get("/member/myzone/status")); } catch { setMz(null); }
-    try { setSt(await api.get("/member/strava/status")); } catch { setSt(null); }
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -205,12 +200,6 @@ export default function Programs() {
           connected={false} cta="OPEN"
           sub="Chat with a coach, replies via WhatsApp"
           onPress={() => router.push("/(member)/whatsapp")}
-        />
-        <ConnectRow
-          testID="connect-strava" name="Strava" colour={STRAVA_ORANGE} logo={STRAVA_LOGO}
-          connected={!!st?.connected}
-          sub={st?.connected ? `Connected as ${st.athlete_name || "Strava"}` : "Let your runs fill themselves in"}
-          onPress={() => router.push("/(member)/strava")}
         />
         <ConnectRow
           testID="connect-myzone" name="MyZone" colour={MYZONE_RED} logo={MYZONE_LOGO}
