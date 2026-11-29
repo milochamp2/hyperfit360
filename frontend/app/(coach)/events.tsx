@@ -3,7 +3,8 @@ import { View, ScrollView, RefreshControl, Pressable, Modal, TextInput, Platform
 import { useFocusEffect } from "expo-router";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import { api } from "@/src/api";
-import { AppText, Header, Card, Button, Loading, EmptyState } from "@/src/ui";
+import { AppText, Header, Card, Button, Loading, EmptyState, ChipRow } from "@/src/ui";
+import { UpdateCard } from "@/src/community-feed";
 import { colors, space, radius, font } from "@/src/theme";
 import { pickAndUpload } from "@/src/upload";
 
@@ -45,10 +46,20 @@ export default function CoachEvents() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [photosOn, setPhotosOn] = useState(true);
+  const [tab, setTab] = useState<"updates" | "events">("updates");
+  const [feed, setFeed] = useState<any>(null);
+  const [stamp, setStamp] = useState(0);
+  // The update composer: separate from the event form, which has its own fields.
+  const [post, setPost] = useState({ body: "", photo_url: "" });
+  const [postEditing, setPostEditing] = useState<string | null>(null);
+  const [postOpen, setPostOpen] = useState(false);
 
   const load = useCallback(async () => {
     try { setData(await api.get("/community/events?include_past=true")); }
     catch { setData({ events: [], past: [] }); }
+    try { setFeed(await api.get("/community/posts")); }
+    catch { setFeed({ posts: [] }); }
+    setStamp((n) => n + 1);
     // Say photos are unavailable up front rather than after someone has gone
     // and chosen one from their library.
     try { setPhotosOn(!!(await api.get("/media/status")).configured); }
@@ -57,6 +68,35 @@ export default function CoachEvents() {
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const startNew = () => { setForm(BLANK); setEditing(null); setError(null); setOpen(true); };
+  const startPost = () => { setPost({ body: "", photo_url: "" }); setPostEditing(null); setError(null); setPostOpen(true); };
+  const editPost = (p: any) => {
+    setPost({ body: p.body || "", photo_url: p.photo_url || "" });
+    setPostEditing(p.id); setError(null); setPostOpen(true);
+  };
+
+  const savePost = async () => {
+    if ((!post.body.trim() && !post.photo_url) || saving) return;
+    setSaving(true); setError(null);
+    try {
+      if (postEditing) await api.patch(`/community/posts/${postEditing}`, post);
+      else await api.post("/community/posts", { body: post.body, photo_url: post.photo_url || null });
+      setPostOpen(false); setPostEditing(null);
+      await load();
+    } catch (e: any) {
+      setError(e?.message || "That update could not be posted.");
+    } finally { setSaving(false); }
+  };
+
+  const attachPostPhoto = async () => {
+    if (uploading) return;
+    setUploading(true); setError(null);
+    try {
+      const url = await pickAndUpload("event");
+      if (url) setPost((f) => ({ ...f, photo_url: url }));
+    } catch (e: any) {
+      setError(e?.message || "That photo could not be added.");
+    } finally { setUploading(false); }
+  };
   const startEdit = (ev: any) => {
     setForm({
       title: ev.title || "", date: ev.date || "", time_label: ev.time_label || "",
@@ -107,7 +147,7 @@ export default function CoachEvents() {
       },
     ]);
 
-  if (!data) return <Loading testID="events-loading" />;
+  if (!data || !feed) return <Loading testID="events-loading" />;
 
   const upcoming = (data.events || []).filter((e: any) => !(data.past || []).some((p: any) => p.id === e.id));
   const past = data.past || [];
@@ -135,20 +175,38 @@ export default function CoachEvents() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="coach-events">
       <Header
-        title="Events"
-        subtitle="Shown on every member's dashboard"
+        title="Community"
+        subtitle={tab === "updates" ? "Members can react and comment, not post" : "Shown on every member's dashboard"}
         right={
-          <Pressable onPress={startNew} testID="event-new" hitSlop={10}>
+          <Pressable onPress={tab === "updates" ? startPost : startNew}
+            testID={tab === "updates" ? "update-new" : "event-new"} hitSlop={10}>
             <Ionicons name="add-circle" size={26} color={colors.brand} />
           </Pressable>
         }
       />
+      <View style={{ paddingTop: space.sm }}>
+        <ChipRow testIDPrefix="coach-community-tab" value={tab} onChange={setTab}
+          items={[{ value: "updates", label: "Updates" }, { value: "events", label: "Events" }]} />
+      </View>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.brand}
           onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
       >
-        {upcoming.length === 0 ? (
+        {tab === "updates" ? (
+          <>
+            <Button title="Post an update" icon="edit-3" onPress={startPost} testID="update-compose" />
+            {feed.posts.length === 0 ? (
+              <EmptyState testID="updates-empty" icon="message-circle" title="No updates yet"
+                subtitle="Post news, wins, reminders or photos. Every member sees it in their Community tab." />
+            ) : feed.posts.map((p: any) => (
+              <UpdateCard key={`${p.id}:${stamp}`} post={p} staff onEdit={editPost} onChanged={load} />
+            ))}
+          </>
+        ) : null}
+
+        {tab !== "events" ? null : upcoming.length === 0 ? (
           <EmptyState testID="events-empty" icon="calendar" title="No upcoming events"
             subtitle="Post one and it appears on every member's home screen straight away." />
         ) : (
@@ -202,7 +260,7 @@ export default function CoachEvents() {
           </>
         )}
 
-        {past.length ? (
+        {tab === "events" && past.length ? (
           <>
             <AppText variant="label" style={{ marginTop: space.md }}>Been and gone</AppText>
             {past.slice(0, 10).map((ev: any) => (
@@ -289,6 +347,68 @@ export default function CoachEvents() {
                 onPress={save} loading={saving} disabled={!form.title.trim()}
                 testID="event-save" style={{ marginTop: space.lg }} />
               <Pressable onPress={() => setOpen(false)} style={{ paddingVertical: 14, alignItems: "center" }}>
+                <AppText variant="body" style={{ color: colors.faint }}>Cancel</AppText>
+              </Pressable>
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={postOpen} transparent animationType="slide" onRequestClose={() => setPostOpen(false)}>
+        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" }} onPress={() => setPostOpen(false)}>
+          <Pressable style={{ backgroundColor: colors.panel, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.lg, paddingBottom: Platform.OS === "ios" ? 40 : space.lg, borderTopWidth: 1, borderColor: colors.border }}>
+            <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 520 }}>
+              <AppText variant="h3">{postEditing ? "Edit update" : "New update"}</AppText>
+              <AppText variant="small" style={{ color: colors.faint, marginTop: 4 }}>
+                Every member sees this in Community. They can react and comment.
+              </AppText>
+
+              <TextInput
+                testID="update-body"
+                value={post.body}
+                onChangeText={(t) => setPost((f) => ({ ...f, body: t }))}
+                placeholder="Club news, a member shout-out, a reminder…"
+                placeholderTextColor={colors.faint}
+                multiline
+                maxLength={2000}
+                style={{
+                  marginTop: space.md, backgroundColor: colors.panel2, borderWidth: 1, borderColor: colors.border,
+                  borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 10, color: colors.onSurface,
+                  fontFamily: font.body, fontSize: 15, minHeight: 120, textAlignVertical: "top",
+                }}
+              />
+
+              <View style={{ marginTop: space.md }}>
+                {post.photo_url ? (
+                  <View>
+                    <Image testID="update-photo-preview" source={{ uri: post.photo_url }} resizeMode="cover"
+                      style={{ width: "100%", height: 170, borderRadius: radius.md, backgroundColor: colors.panel2 }} />
+                    <Pressable testID="update-photo-clear" onPress={() => setPost((f) => ({ ...f, photo_url: "" }))}
+                      style={{ alignItems: "center", paddingVertical: 9, marginTop: 8, borderRadius: radius.md, borderWidth: 1, borderColor: colors.error }}>
+                      <AppText style={{ fontFamily: font.displaySemi, fontSize: 13, color: colors.error }}>Remove photo</AppText>
+                    </Pressable>
+                  </View>
+                ) : photosOn ? (
+                  <Pressable testID="update-photo-add" onPress={attachPostPhoto} disabled={uploading}
+                    style={{ flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", paddingVertical: 12, borderRadius: radius.md, borderWidth: 1, borderStyle: "dashed", borderColor: colors.border, backgroundColor: colors.panel2, opacity: uploading ? 0.5 : 1 }}>
+                    <Ionicons name={uploading ? "hourglass-outline" : "image-outline"} size={18} color={colors.faint} />
+                    <AppText variant="small" style={{ color: colors.faint }}>{uploading ? "Uploading…" : "Add a photo (optional)"}</AppText>
+                  </Pressable>
+                ) : (
+                  <AppText variant="small" style={{ color: colors.warning }}>
+                    Photo uploads are not switched on for this server yet, so this update will be text only.
+                  </AppText>
+                )}
+              </View>
+
+              {error ? (
+                <AppText variant="small" style={{ color: colors.error, marginTop: space.md }}>{error}</AppText>
+              ) : null}
+
+              <Button title={postEditing ? "Save changes" : "Post update"} icon="send"
+                onPress={savePost} loading={saving} disabled={!post.body.trim() && !post.photo_url}
+                testID="update-save" style={{ marginTop: space.lg }} />
+              <Pressable onPress={() => setPostOpen(false)} style={{ paddingVertical: 14, alignItems: "center" }}>
                 <AppText variant="body" style={{ color: colors.faint }}>Cancel</AppText>
               </Pressable>
             </ScrollView>

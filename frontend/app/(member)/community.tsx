@@ -3,7 +3,8 @@ import { View, ScrollView, RefreshControl, Image, Pressable, Linking } from "rea
 import { useFocusEffect } from "expo-router";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import { api } from "@/src/api";
-import { AppText, Header, Card, Loading, EmptyState } from "@/src/ui";
+import { AppText, Header, Card, Loading, EmptyState, ChipRow } from "@/src/ui";
+import { UpdateCard } from "@/src/community-feed";
 import { colors, space, radius, font } from "@/src/theme";
 
 /** Members see the day spelled out; coaches type the ISO date so it sorts. */
@@ -28,23 +29,30 @@ function whenLabel(iso?: string) {
 }
 
 /**
- * What's on at the club: the events coaches post, for members to read.
+ * The club's noticeboard: updates and events the coaches and admins post.
  *
- * Read-only by design. Members do not post here - this is the club's
- * noticeboard, not a feed.
+ * Members never post here. On updates they can react (one each) and comment;
+ * events are read-only.
  */
 export default function Community() {
   const [data, setData] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [showPast, setShowPast] = useState(false);
+  const [tab, setTab] = useState<"updates" | "events">("updates");
+  const [feed, setFeed] = useState<any>(null);
+  // Bumped on every load so each card picks up fresh counts and comments.
+  const [stamp, setStamp] = useState(0);
 
   const load = useCallback(async () => {
-    try { setData(await api.get("/community/events?include_past=true")); }
-    catch { setData({ events: [], past: [] }); }
+    const [ev, posts] = await Promise.all([
+      api.get("/community/events?include_past=true").catch(() => ({ events: [], past: [] })),
+      api.get("/community/posts").catch(() => ({ posts: [] })),
+    ]);
+    setData(ev); setFeed(posts); setStamp((n) => n + 1);
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  if (!data) return <Loading testID="community-loading" />;
+  if (!data || !feed) return <Loading testID="community-loading" />;
 
   // include_past=true returns both lists; past ones sit behind a toggle so the
   // page opens on what is actually coming up.
@@ -54,14 +62,39 @@ export default function Community() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }} testID="community-screen">
       <Header title="Community" subtitle="What's on at HYPERFIT360" />
+      <View style={{ paddingTop: space.sm }}>
+        <ChipRow
+          testIDPrefix="community-tab"
+          value={tab}
+          onChange={setTab}
+          items={[
+            { value: "updates", label: "Updates" },
+            { value: "events", label: upcoming.length ? `Events (${upcoming.length})` : "Events" },
+          ]}
+        />
+      </View>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: 40 }}
         refreshControl={
           <RefreshControl refreshing={refreshing} tintColor={colors.brand}
             onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />
         }
       >
-        {upcoming.length === 0 ? (
+        {tab === "updates" ? (
+          feed.posts.length === 0 ? (
+            <EmptyState
+              icon="message-circle"
+              title="No updates yet"
+              subtitle="News from your coaches shows up here. You can react and comment on each one."
+              testID="community-updates-empty"
+            />
+          ) : (
+            feed.posts.map((p: any) => (
+              <UpdateCard key={`${p.id}:${stamp}`} post={p} staff={feed.is_staff} onChanged={load} />
+            ))
+          )
+        ) : upcoming.length === 0 ? (
           <EmptyState
             icon="calendar"
             title="No upcoming events"
@@ -75,7 +108,7 @@ export default function Community() {
           </>
         )}
 
-        {past.length ? (
+        {tab === "events" && past.length ? (
           <>
             <Pressable onPress={() => setShowPast((v) => !v)} testID="community-past-toggle"
               style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: space.md }}>

@@ -3918,6 +3918,210 @@ async def community_delete_event(eid: str, u: dict = Depends(current_user)):
     return {"ok": True, "id": eid}
 
 
+# ---- Community updates (staff post; members comment and react) ----
+# The club's own feed. Only coaches and admins post - the club wants a
+# noticeboard members can respond to, not another social network to moderate -
+# so a member can comment and react but never start a post.
+POST_REACTIONS = ("👍", "❤️", "🔥", "💪", "👏")
+POST_MAX = 2000
+COMMENT_MAX = 500
+COMMENTS_SHOWN = 50
+
+
+class CommunityPostIn(BaseModel):
+    body: str | None = None
+    photo_url: str | None = None
+
+
+class PostCommentIn(BaseModel):
+    body: str
+
+
+class PostReactIn(BaseModel):
+    emoji: str
+
+
+def _public_name(user: dict | None) -> str:
+    """Staff by full name; members as "Katie H." - other members read these."""
+    if not user:
+        return "Member"
+    name = (user.get("name") or "").strip()
+    if not name:
+        return "Member"
+    if user.get("role") in STAFF_ROLES:
+        return name
+    parts = name.split()
+    return parts[0] if len(parts) == 1 else f"{parts[0]} {parts[-1][0].upper()}."
+
+
+async def _live_post(pid: str) -> dict:
+    post = await db.community_posts.find_one({"id": pid, "deleted": {"$ne": True}}, NO_ID)
+    if not post:
+        raise HTTPException(404, "That update is no longer there")
+    return post
+
+
+def _reaction_counts(rows: list) -> dict:
+    counts = {e: 0 for e in POST_REACTIONS}
+    for r in rows:
+        counts[r["emoji"]] = counts.get(r["emoji"], 0) + 1
+    return counts
+
+
+@api.get("/community/posts")
+async def community_posts(limit: int = 30, u: dict = Depends(current_user)):
+    limit = max(1, min(limit, 50))
+    posts = await db.community_posts.find({"deleted": {"$ne": True}}, NO_ID) \
+        .sort("created_at", -1).to_list(limit)
+    ids = [p["id"] for p in posts]
+
+    reactions = await db.community_reactions.find({"post_id": {"$in": ids}}, NO_ID).to_list(20000)
+    comments = await db.community_comments.find(
+        {"post_id": {"$in": ids}, "deleted": {"$ne": True}}, NO_ID).sort("created_at", 1).to_list(5000)
+
+    people_ids = list({c["author_id"] for c in comments} | {p["author_id"] for p in posts})
+    people = {x["id"]: x for x in await db.users.find(
+        {"id": {"$in": people_ids}}, {"_id": 0, "id": 1, "name": 1, "role": 1, "avatar": 1}
+    ).to_list(len(people_ids) or 1)}
+
+    staff = u.get("role") in STAFF_ROLES
+    out = []
+    for p in posts:
+        mine_rows = [r for r in reactions if r["post_id"] == p["id"]]
+        mine = next((r["emoji"] for r in mine_rows if r["member_id"] == u["id"]), None)
+        thread = [c for c in comments if c["post_id"] == p["id"]]
+        author = people.get(p["author_id"])
+        out.append({
+            **p,
+            "author_name": _public_name(author) if author else p.get("author_name") or "HYPERFIT360",
+            "author_avatar": (author or {}).get("avatar"),
+            "reactions": _reaction_counts(mine_rows), "my_reaction": mine,
+            "comment_count": len(thread),
+            "comments": [{
+                "id": c["id"], "body": c["body"], "created_at": c["created_at"],
+                "author_id": c["author_id"],
+                "author_name": _public_name(people.get(c["author_id"])),
+                "author_avatar": (people.get(c["author_id"]) or {}).get("avatar"),
+                "author_is_staff": (people.get(c["author_id"]) or {}).get("role") in STAFF_ROLES,
+                "can_delete": staff or c["author_id"] == u["id"],
+            } for c in thread[-COMMENTS_SHOWN:]],
+        })
+    return {"posts": out, "reactions": list(POST_REACTIONS), "is_staff": staff}
+
+
+@api.post("/community/posts")
+async def community_add_post(body: CommunityPostIn, u: dict = Depends(current_user)):
+    if u.get("role") not in STAFF_ROLES:
+        raise HTTPException(403, "Only coaches and admins can post updates")
+    import uuid
+    text = (body.body or "").strip()
+    photo_url = None
+    if body.photo_url:
+        if not media.valid_url(body.photo_url):
+            raise HTTPException(400, "That image link is not one of ours")
+        photo_url = body.photo_url
+    if not text and not photo_url:
+        raise HTTPException(400, "Write something or add a photo")
+    if len(text) > POST_MAX:
+        raise HTTPException(400, f"Keep updates under {POST_MAX} characters")
+
+    doc = {"id": "post_" + uuid.uuid4().hex[:12], "body": text,
+           "photo_url": photo_url,
+           "photo_thumb": media.thumb(photo_url) if photo_url else None,
+           "author_id": u["id"], "author_name": u.get("name") or "Coach",
+           "author_role": u.get("role"), "created_at": now_iso()}
+    await db.community_posts.insert_one(dict(doc))
+    await audit(u["id"], u["role"], "update_posted", doc["id"], {"chars": len(text)})
+    return {"post": doc}
+
+
+@api.patch("/community/posts/{pid}")
+async def community_edit_post(pid: str, body: CommunityPostIn,
+                              u: dict = Depends(require_roles("coach", "admin"))):
+    post = await _live_post(pid)
+    changes = {}
+    if body.body is not None:
+        text = body.body.strip()
+        if len(text) > POST_MAX:
+            raise HTTPException(400, f"Keep updates under {POST_MAX} characters")
+        changes["body"] = text
+    if body.photo_url is not None:          # "" removes the photo
+        url = body.photo_url.strip()
+        if url and not media.valid_url(url):
+            raise HTTPException(400, "That image link is not one of ours")
+        changes["photo_url"] = url or None
+        changes["photo_thumb"] = media.thumb(url) if url else None
+    final_body = changes.get("body", post.get("body"))
+    final_photo = changes["photo_url"] if "photo_url" in changes else post.get("photo_url")
+    if not final_body and not final_photo:
+        raise HTTPException(400, "An update needs some words or a photo")
+    if changes:
+        changes["edited_at"] = now_iso()
+        await db.community_posts.update_one({"id": pid}, {"$set": changes})
+    return {"ok": True, "post": await db.community_posts.find_one({"id": pid}, NO_ID)}
+
+
+@api.delete("/community/posts/{pid}")
+async def community_delete_post(pid: str, u: dict = Depends(current_user)):
+    if u.get("role") not in STAFF_ROLES:
+        raise HTTPException(403, "Only coaches and admins can remove updates")
+    await db.community_posts.update_one({"id": pid}, {"$set": {"deleted": True}})
+    await audit(u["id"], u["role"], "update_removed", pid, {})
+    return {"ok": True, "id": pid}
+
+
+@api.post("/community/posts/{pid}/react")
+async def community_react(pid: str, body: PostReactIn, u: dict = Depends(current_user)):
+    """One reaction per person per post. Tapping the one you already chose
+    takes it back; tapping another swaps it."""
+    if body.emoji not in POST_REACTIONS:
+        raise HTTPException(400, "That reaction isn't one of the options")
+    await _live_post(pid)
+    key = {"post_id": pid, "member_id": u["id"]}
+    current = await db.community_reactions.find_one(key)
+    if current and current.get("emoji") == body.emoji:
+        await db.community_reactions.delete_one(key)
+        mine = None
+    else:
+        await db.community_reactions.update_one(
+            key, {"$set": {"emoji": body.emoji, "at": now_iso()}}, upsert=True)
+        mine = body.emoji
+    rows = await db.community_reactions.find({"post_id": pid}, NO_ID).to_list(20000)
+    return {"ok": True, "my_reaction": mine, "reactions": _reaction_counts(rows)}
+
+
+@api.post("/community/posts/{pid}/comments")
+async def community_comment(pid: str, body: PostCommentIn, u: dict = Depends(current_user)):
+    import uuid
+    text = (body.body or "").strip()
+    if not text:
+        raise HTTPException(400, "Write a comment first")
+    if len(text) > COMMENT_MAX:
+        raise HTTPException(400, f"Keep comments under {COMMENT_MAX} characters")
+    await _live_post(pid)
+    if await rate_limited(f"post-comment:{u['id']}", 20, 10):
+        raise HTTPException(429, "That's a lot of comments - give it a few minutes")
+    doc = {"id": "cmt_" + uuid.uuid4().hex[:12], "post_id": pid, "body": text,
+           "author_id": u["id"], "created_at": now_iso()}
+    await db.community_comments.insert_one(dict(doc))
+    return {"comment": {**doc, "author_name": _public_name(u), "author_avatar": u.get("avatar"),
+                        "author_is_staff": u.get("role") in STAFF_ROLES, "can_delete": True}}
+
+
+@api.delete("/community/posts/{pid}/comments/{cid}")
+async def community_delete_comment(pid: str, cid: str, u: dict = Depends(current_user)):
+    c = await db.community_comments.find_one({"id": cid, "post_id": pid, "deleted": {"$ne": True}})
+    if not c:
+        raise HTTPException(404, "That comment is no longer there")
+    staff = u.get("role") in STAFF_ROLES
+    if c["author_id"] != u["id"] and not staff:
+        raise HTTPException(403, "You can only remove your own comments")
+    await db.community_comments.update_one({"id": cid}, {"$set": {"deleted": True}})
+    if staff and c["author_id"] != u["id"]:
+        await audit(u["id"], u["role"], "comment_removed", cid, {"post_id": pid})
+    return {"ok": True, "id": cid}
+
+
 # ============================ OAuth landing page ============================
 # Shared by every provider that redirects a member's browser back to us.
 
@@ -4751,6 +4955,9 @@ async def _startup():
     await db.oauth_attempts.create_index("at", expireAfterSeconds=30 * 24 * 3600)
     await db.rate_limits.create_index("at", expireAfterSeconds=24 * 3600)
     await db.rate_limits.create_index([("key", 1), ("at", -1)])
+    await db.community_posts.create_index([("created_at", -1)])
+    await db.community_comments.create_index([("post_id", 1), ("created_at", 1)])
+    await db.community_reactions.create_index([("post_id", 1), ("member_id", 1)], unique=True)
     await db.coach_messages.create_index([("member_id", 1), ("created_at", -1)])
     # A send interrupted by a restart would otherwise sit at "Sending..." forever.
     await db.coach_messages.update_many({"status": "sending"}, {"$set": {"status": "queued"}})
