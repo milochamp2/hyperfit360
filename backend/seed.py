@@ -9,7 +9,7 @@ from content import (
     YOUTH_PROGRAM_ID, YOUTH_SESSIONS, YOUTH_SCHEDULE,
     HYROX_STATIONS, class_types, CLASS_SESSION_DEFS, SESSION_LOGOS,
     TWELVE_WEEK_ID, TWELVE_WEEK_SCHEDULE, TWELVE_WEEK_SESSIONS, LOWER_BODY_SESSION, UPPER_BODY_SESSION,
-    HYBRID_SESSIONS, STRENGTH_P1_SESSIONS, STRENGTH_P2_SESSIONS, STRENGTH_P4_SESSIONS,
+    HYBRID_SESSIONS, STRENGTH_P1_SESSIONS, STRENGTH_P2_SESSIONS, STRENGTH_P4_SESSIONS, STRENGTH_P5_SESSIONS,
 )
 from machines import MACHINES, MACHINE_EXERCISE_DOCS
 from movements import MOVEMENT_DOCS
@@ -406,8 +406,8 @@ async def ensure_classes():
                 "cues": p.get("notes", "See coaching notes."), "video": None, "alternatives": []}},
                 upsert=True)
 
-    # ---- Strength Lab · Programs #1, #2 and #4: the club's other blocks, alongside #3 ----
-    for sess in STRENGTH_P1_SESSIONS + STRENGTH_P2_SESSIONS + STRENGTH_P4_SESSIONS:
+    # ---- Strength Lab · Programs #1, #2, #4 and #5: the club's other blocks, alongside #3 ----
+    for sess in STRENGTH_P1_SESSIONS + STRENGTH_P2_SESSIONS + STRENGTH_P4_SESSIONS + STRENGTH_P5_SESSIONS:
         await db.sessions.replace_one({"id": sess["id"]}, dict(sess), upsert=True)
         cat = "lower" if "lower" in sess["id"] else "upper"
         for p in sess["pods"]:

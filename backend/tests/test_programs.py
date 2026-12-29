@@ -228,7 +228,7 @@ class TestProgramsTab:
 
     def test_the_blocks_off_the_wall_keep_their_sheets(self):
         """Swapping the wall must be one line, with the other sheets intact."""
-        assert set(content.STRENGTH_BLOCKS) == {"p1", "p2", "p3", "p4"}
+        assert set(content.STRENGTH_BLOCKS) == {"p1", "p2", "p3", "p4", "p5"}
         assert content.STRENGTH_BLOCKS["p1"] == ["sess_upper_p1", "sess_lower_p1"]
         assert content.STRENGTH_BLOCKS["p2"] == ["sess_upper_p2", "sess_lower_p2"]
 

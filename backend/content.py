@@ -398,7 +398,7 @@ def welcome_copy() -> dict:
 def active_strength_weeks(default: int = 8, today=None) -> int:
     """How many weeks the block currently on the wall runs for.
 
-    Each block is its own length - #1 five weeks, #2 six, #3 and #4 eight - and
+    Each block is its own length - #1 five weeks, #2 six, #3 and #4 eight, #5 six - and
     the progress bar has to follow whichever one is up rather than a number
     typed in somewhere else.
     """
@@ -414,6 +414,7 @@ STRENGTH_BLOCKS = {
     "p2": ["sess_upper_p2", "sess_lower_p2"],
     "p3": ["sess_upper", "sess_lower"],
     "p4": ["sess_upper_p4", "sess_lower_p4"],
+    "p5": ["sess_upper_p5", "sess_lower_p5"],
 }
 HYBRID_BLOCKS = {
     # Hybrid X stays defined but off the card - see the comment on _CLASS_TYPES.
@@ -429,6 +430,8 @@ CLUB_ROTATION = [
     {"from": "2026-09-14", "strength": "p3", "hybrid": "h1"},
     # Started in the gym the week of 2 November, a week before #3's eighth.
     {"from": "2026-11-02", "strength": "p4", "hybrid": "h2"},
+    # Program #5, six weeks, straight after #4's eighth week. Hybrid stays on 02.
+    {"from": "2026-12-28", "strength": "p5", "hybrid": "h2"},
 ]
 
 
@@ -1071,9 +1074,122 @@ UPPER_P4_SESSION = {
 
 STRENGTH_P4_SESSIONS = (LOWER_P4_SESSION, UPPER_P4_SESSION)
 
+
+# ---------------------------------------------------------------------------
+# Strength Lab Program #5: the six-week coaching guides (Lower Tuesday, Upper
+# Thursday). Six pods and a 4-minute core finisher of eight 30-second moves.
+# The guides defer to the class video for sets, reps and timings, so the sheet
+# carries the club's standard 3 x 10 - supersets 10 of each, single-side moves
+# 10 each side - and says to follow the screen.
+# ---------------------------------------------------------------------------
+_P5_TIMING = ["Coaches set up all six pods", "6 working pods", "Core finisher · 4 min"]
+_P5_FOCUS = ["Follow the class screen for sets, reps and timings",
+             "Supersets: both moves each round", "Single-side moves: both sides",
+             "Technique before load"]
+_P5_BLOCK = {"label": "Program #5", "weeks": 6, "sets": 3}
+_P5_INSTRUCTIONS = ["Record your completed reps and weights at each pod.",
+                    "Progress the weight only while your form stays controlled.",
+                    "Stop any movement that causes pain and ask your coach for an alternative."]
+_P5_CORE_PROTOCOL = "8 × 30 sec"
+_P5_CORE_CUE = "Brace, breathe and maintain control; reduce range or load if form deteriorates."
+
+
+def _p5_core(exercise_id: str, moves: list) -> dict:
+    return {"pod": 7, "exercise_id": exercise_id, "exercise_name": "Core Finisher", "label": "Finisher",
+            "track": "done", "finisher": True, "protocol": _P5_CORE_PROTOCOL,
+            "items": [{"name": m, "detail": "30 sec", "cue": _P5_CORE_CUE} for m in moves]}
+
+
+LOWER_P5_SESSION = {
+    "id": "sess_lower_p5", "program_id": "prog_8wk", "day": "tuesday", "title": "Lower Body",
+    "focus": "Program #5 · Lower-Body Strength",
+    "block": _P5_BLOCK, "timing": _P5_TIMING, "focus_points": _P5_FOCUS,
+    "instructions": _P5_INSTRUCTIONS,
+    "pods": [
+        {"pod": 1, "exercise_id": "ex_p5_trapbar_deadlift", "exercise_name": "Trap-Bar Deadlift",
+         "track": "sets", "sets": 3, "reps": "10",
+         "notes": "Equipment: trap bar, plates, collars.\n"
+                  "Brace before lifting.\nPush through your feet.\nReset each rep."},
+        {"pod": 2, "exercise_id": "ex_p5_hip_thrust", "exercise_name": "Hip Thrust",
+         "track": "sets", "sets": 3, "reps": "10",
+         "notes": "Equipment: stable bench, barbell, pad, plates.\n"
+                  "Chin tucked; ribs down.\nSqueeze your glutes without arching your back."},
+        {"pod": 3, "exercise_id": "ex_p5_goblet_legext",
+         "exercise_name": "Heel-Elevated Goblet Squat + Weighted Ab Leg Extension (Superset)",
+         "track": "sets", "sets": 3, "reps": "10 each",
+         "machines": ["Heel-Elevated Goblet Squat", "Weighted Ab Leg Extension"],
+         "notes": "Equipment: heel wedges, dumbbell, mat and a suitable light weight.\n"
+                  "Squat: knees track your toes; control the depth.\n"
+                  "Extensions: keep your lower back supported."},
+        {"pod": 4, "exercise_id": "ex_p5_sl_rdl", "exercise_name": "Single-Leg Dumbbell RDL",
+         "track": "sets", "sets": 3, "reps": "10 each leg",
+         "notes": "Equipment: dumbbells, clear floor space.\n"
+                  "Soft knee; hinge at the hip.\nKeep your pelvis level."},
+        {"pod": 5, "exercise_id": "ex_p5_bulgarian", "exercise_name": "Bulgarian Split Squat",
+         "track": "sets", "sets": 3, "reps": "10 each leg",
+         "notes": "Equipment: stable bench and dumbbells.\n"
+                  "Front foot stable; lower under control.\nDrive through your front leg."},
+        {"pod": 6, "exercise_id": "ex_p5_sl_calf", "exercise_name": "Single-Leg Calf Raise",
+         "track": "sets", "sets": 3, "reps": "10 each leg",
+         "notes": "Equipment: stable step or flat floor, support, optional dumbbell.\n"
+                  "Rise fully; lower slowly.\nAvoid bouncing."},
+        _p5_core("ex_p5_core_lower", ["Dead Bugs", "Reverse Crunches", "Straight-Leg Raises",
+                                      "Flutter Kicks", "Heel Taps", "Alternating V-Ups",
+                                      "Scissor Kicks", "Hollow Hold"]),
+    ],
+}
+
+UPPER_P5_SESSION = {
+    "id": "sess_upper_p5", "program_id": "prog_8wk", "day": "thursday", "title": "Upper Body",
+    "focus": "Program #5 · Upper-Body Strength",
+    "block": _P5_BLOCK, "timing": _P5_TIMING, "focus_points": _P5_FOCUS,
+    "instructions": _P5_INSTRUCTIONS,
+    "pods": [
+        {"pod": 1, "exercise_id": "ex_p5_bench", "exercise_name": "Barbell Bench Press",
+         "track": "sets", "sets": 3, "reps": "10",
+         "notes": "Equipment: flat bench, barbell, rack, collars.\n"
+                  "Feet planted; shoulder blades back.\nLower under control.\n"
+                  "Use a spotter or safeties."},
+        {"pod": 2, "exercise_id": "ex_p5_row_crunch",
+         "exercise_name": "Seated Cable Row + Kneeling Cable Ab Crunch (Superset)",
+         "track": "sets", "sets": 3, "reps": "10 each",
+         "machines": ["Seated Cable Row", "Kneeling Cable Ab Crunch"],
+         "notes": "Equipment: low cable row and high pulley with rope.\n"
+                  "Row: chest tall, elbows back.\n"
+                  "Crunch: ribs toward pelvis; avoid pulling with your arms."},
+        {"pod": 3, "exercise_id": "ex_p5_arnold", "exercise_name": "Arnold Press",
+         "track": "sets", "sets": 3, "reps": "10",
+         "notes": "Equipment: dumbbells, seated bench.\n"
+                  "Brace your core; rotate smoothly.\nPress without arching your back."},
+        {"pod": 4, "exercise_id": "ex_p5_fly_skull",
+         "exercise_name": "Flat Bench Chest Fly + DB Skull Crushers (Superset)",
+         "track": "sets", "sets": 3, "reps": "10 each",
+         "machines": ["Flat Bench Chest Fly", "DB Skull Crushers"],
+         "notes": "Equipment: flat bench and two suitable dumbbell loads.\n"
+                  "Fly: soft elbows, comfortable depth.\n"
+                  "Crushers: upper arms steady; bend at the elbows."},
+        {"pod": 5, "exercise_id": "ex_p5_curl_ext",
+         "exercise_name": "Alternating Isometric Bicep Curl + Cable Tricep Extension (Superset)",
+         "track": "sets", "sets": 3, "reps": "10 each",
+         "machines": ["Alternating Isometric Bicep Curl", "Cable Tricep Extension"],
+         "notes": "Equipment: dumbbells and high cable with rope.\n"
+                  "Curls: hold the opposite arm steady; no swinging.\n"
+                  "Extensions: elbows pinned, full controlled range."},
+        {"pod": 6, "exercise_id": "ex_p5_kb_row", "exercise_name": "Alternating Bent-Over Kettlebell Row",
+         "track": "sets", "sets": 3, "reps": "10 each arm",
+         "notes": "Equipment: pair of kettlebells.\n"
+                  "Hinge and brace; keep your hips square.\nPull your elbow toward your hip."},
+        _p5_core("ex_p5_core_upper", ["Weighted Sit-Ups", "Russian Twists", "Plank Shoulder Taps",
+                                      "Bicycle Crunches", "Dumbbell Toe Touches", "Plank Up-Downs",
+                                      "Cross-Body Mountain Climbers", "High Plank"]),
+    ],
+}
+
+STRENGTH_P5_SESSIONS = (LOWER_P5_SESSION, UPPER_P5_SESSION)
+
 # Every Upper/Lower sheet the club has, whichever one is currently on the wall.
 _ALL_STRENGTH_SESSIONS = (LOWER_BODY_SESSION, UPPER_BODY_SESSION) + \
-    STRENGTH_P1_SESSIONS + STRENGTH_P2_SESSIONS + STRENGTH_P4_SESSIONS
+    STRENGTH_P1_SESSIONS + STRENGTH_P2_SESSIONS + STRENGTH_P4_SESSIONS + STRENGTH_P5_SESSIONS
 
 
 # ---- Hybrid Program 02 --------------------------------------------------------
