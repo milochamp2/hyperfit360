@@ -22,10 +22,11 @@ def _names(session):
 
 class TestTheGuides:
     def test_lower_pods_in_order(self):
+        """The trainer guide dated 29 December 2026 reordered Lower."""
         assert _names(content.LOWER_P5_SESSION) == [
-            "Trap-Bar Deadlift", "Hip Thrust",
-            "Heel-Elevated Goblet Squat + Weighted Ab Leg Extension (Superset)",
-            "Single-Leg Dumbbell RDL", "Bulgarian Split Squat", "Single-Leg Calf Raise", "Core Finisher"]
+            "Barbell Hip Thrust", "Heel-Elevated Goblet Squat + Weighted Ab Leg Extension (Superset)",
+            "Bulgarian Split Squat (Rear Foot Elevated)", "Split-Stance Single-Leg RDL",
+            "Trap-Bar Deadlift", "Single-Leg Calf Raise", "Core Finisher"]
 
     def test_upper_pods_in_order(self):
         assert _names(content.UPPER_P5_SESSION) == [
@@ -54,6 +55,24 @@ class TestTheGuides:
         for eid in ("ex_p5_sl_rdl", "ex_p5_bulgarian", "ex_p5_sl_calf"):
             assert pods[eid]["reps"] == "10 each leg"
         assert pods["ex_p5_kb_row"]["reps"] == "10 each arm"
+
+    def test_single_side_moves_log_left_and_right(self):
+        """The guides ask for left and right results on unilateral moves."""
+        sided = {p["exercise_id"] for s in content.STRENGTH_P5_SESSIONS for p in s["pods"] if p.get("sides")}
+        assert sided == {"ex_p5_bulgarian", "ex_p5_sl_rdl", "ex_p5_sl_calf", "ex_p5_kb_row"}
+        for s in content.STRENGTH_P5_SESSIONS:
+            for p in s["pods"]:
+                if p.get("sides"):
+                    assert p["machines"] == ["Left", "Right"]
+
+    def test_lower_says_there_is_no_leg_extension_machine(self):
+        pod = next(p for p in content.LOWER_P5_SESSION["pods"] if p["exercise_id"] == "ex_p5_goblet_legext")
+        assert "No leg extension machine" in pod["notes"]
+
+    def test_lower_core_moves_have_their_own_cues(self):
+        items = content.LOWER_P5_SESSION["pods"][-1]["items"]
+        assert items[0]["cue"].startswith("Brace; opposite arm and leg extend")
+        assert len({i["cue"] for i in items}) == 8
 
     @pytest.mark.parametrize("session,moves", [
         (content.LOWER_P5_SESSION, ["Dead Bugs", "Reverse Crunches", "Straight-Leg Raises", "Flutter Kicks",
@@ -103,6 +122,12 @@ class TestTheMondayItGoesUp:
 
 
 class TestMembersSeeIt:
+    def test_left_right_pods_are_not_counted_as_two_machines(self, api, member_auth):
+        d = requests.get(f"{api}/member/classes", headers=member_auth["headers"], timeout=TIMEOUT).json()
+        sheets = {x["session_id"]: x for c in d["classes"] for x in (c.get("sessions") or [])}
+        assert sheets["sess_lower_p5"]["machine_pods"] == 1, "only the Pod 2 superset"
+        assert sheets["sess_upper_p5"]["machine_pods"] == 3
+
     def test_the_sheets_are_served(self, api, member_auth):
         for sid in ("sess_lower_p5", "sess_upper_p5"):
             r = requests.get(f"{api}/member/session/{sid}?week=1", headers=member_auth["headers"], timeout=TIMEOUT)

@@ -377,7 +377,7 @@ export default function SessionLog() {
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <AppText variant="label">{label}</AppText>
                     {track === "sets" && machines.length > 1 ? (
-                      <View style={styles.machineBadge}><AppText style={{ color: colors.brand, fontFamily: font.displaySemi, fontSize: 9 }}>2 MACHINES</AppText></View>
+                      <View style={styles.machineBadge}><AppText style={{ color: colors.brand, fontFamily: font.displaySemi, fontSize: 9 }}>{pod.sides ? "LEFT + RIGHT" : "2 MACHINES"}</AppText></View>
                     ) : null}
                     {pod.equipment ? (
                       <View style={styles.machineBadge}><AppText style={{ color: colors.brand, fontFamily: font.displaySemi, fontSize: 9 }}>{String(pod.equipment).toUpperCase()}</AppText></View>
@@ -498,8 +498,8 @@ export default function SessionLog() {
                     <View key={mi}>
                       {m ? (
                         <View style={styles.machineHeader}>
-                          <Feather name="cpu" size={13} color={colors.brand} />
-                          <AppText style={{ fontFamily: font.displaySemi, fontSize: 12, color: colors.brand }}>{m}</AppText>
+                          <Feather name={pod.sides ? "repeat" : "cpu"} size={13} color={colors.brand} />
+                          <AppText style={{ fontFamily: font.displaySemi, fontSize: 12, color: colors.brand }}>{pod.sides ? `${m} side` : m}</AppText>
                         </View>
                       ) : null}
                       {m && machines.length > 1 ? (

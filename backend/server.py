@@ -3540,7 +3540,9 @@ async def _class_sessions(member_id: str, cls: dict) -> list[dict]:
         # are in the same week together, whoever turned up last week.
         if sid in club_week_sessions():
             next_week = active_strength_week()
-        machines = sum(1 for p in s["pods"] if len(p.get("machines") or []) > 1)
+        # Left/right logging uses the same two-part split but is one exercise,
+        # so it is not a two-machine pod.
+        machines = sum(1 for p in s["pods"] if len(p.get("machines") or []) > 1 and not p.get("sides"))
         # A finisher is not a working pod, so "6 pods" matches the session sheet.
         working = sum(1 for p in s["pods"] if not p.get("finisher"))
         block = s.get("block") or {}

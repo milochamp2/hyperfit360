@@ -1080,9 +1080,13 @@ STRENGTH_P4_SESSIONS = (LOWER_P4_SESSION, UPPER_P4_SESSION)
 # Thursday). Six pods and a 4-minute core finisher of eight 30-second moves.
 # The guides defer to the class video for sets, reps and timings, so the sheet
 # carries the club's standard 3 x 10 - supersets 10 of each, single-side moves
-# 10 each side - and says to follow the screen.
+# 10 each side - and says to follow the screen. Single-side moves log the left
+# and right sides separately ("sides"), as the trainer guides ask.
+# Lower follows the trainer guide dated 29 December 2026.
 # ---------------------------------------------------------------------------
-_P5_TIMING = ["Coaches set up all six pods", "6 working pods", "Core finisher · 4 min"]
+_P5_TIMING = ["Coaches set up all six pods", "6 working pods", "Core demo · 90 sec",
+              "Core finisher · 4 min"]
+_SIDES = {"sides": True, "machines": ["Left", "Right"]}
 _P5_FOCUS = ["Follow the class screen for sets, reps and timings",
              "Supersets: both moves each round", "Single-side moves: both sides",
              "Technique before load"]
@@ -1095,9 +1099,11 @@ _P5_CORE_CUE = "Brace, breathe and maintain control; reduce range or load if for
 
 
 def _p5_core(exercise_id: str, moves: list) -> dict:
+    """`moves` are names, or (name, cue) where the guide gives a cue per move."""
+    items = [{"name": m, "detail": "30 sec", "cue": _P5_CORE_CUE} if isinstance(m, str)
+             else {"name": m[0], "detail": "30 sec", "cue": m[1]} for m in moves]
     return {"pod": 7, "exercise_id": exercise_id, "exercise_name": "Core Finisher", "label": "Finisher",
-            "track": "done", "finisher": True, "protocol": _P5_CORE_PROTOCOL,
-            "items": [{"name": m, "detail": "30 sec", "cue": _P5_CORE_CUE} for m in moves]}
+            "track": "done", "finisher": True, "protocol": _P5_CORE_PROTOCOL, "items": items}
 
 
 LOWER_P5_SESSION = {
@@ -1106,36 +1112,46 @@ LOWER_P5_SESSION = {
     "block": _P5_BLOCK, "timing": _P5_TIMING, "focus_points": _P5_FOCUS,
     "instructions": _P5_INSTRUCTIONS,
     "pods": [
-        {"pod": 1, "exercise_id": "ex_p5_trapbar_deadlift", "exercise_name": "Trap-Bar Deadlift",
+        # Exercise ids are unchanged from the first version of this sheet, so a
+        # set logged before the guide was revised still counts as that exercise.
+        {"pod": 1, "exercise_id": "ex_p5_hip_thrust", "exercise_name": "Barbell Hip Thrust",
          "track": "sets", "sets": 3, "reps": "10",
-         "notes": "Equipment: trap bar, plates, collars.\n"
-                  "Brace before lifting.\nPush through your feet.\nReset each rep."},
-        {"pod": 2, "exercise_id": "ex_p5_hip_thrust", "exercise_name": "Hip Thrust",
-         "track": "sets", "sets": 3, "reps": "10",
-         "notes": "Equipment: stable bench, barbell, pad, plates.\n"
-                  "Chin tucked; ribs down.\nSqueeze your glutes without arching your back."},
-        {"pod": 3, "exercise_id": "ex_p5_goblet_legext",
+         "notes": "Equipment: hip thrust station; stable bench, barbell, pad, plates.\n"
+                  "Drive through your heels; ribs down.\nSqueeze your glutes; lower slowly."},
+        {"pod": 2, "exercise_id": "ex_p5_goblet_legext",
          "exercise_name": "Heel-Elevated Goblet Squat + Weighted Ab Leg Extension (Superset)",
          "track": "sets", "sets": 3, "reps": "10 each",
          "machines": ["Heel-Elevated Goblet Squat", "Weighted Ab Leg Extension"],
-         "notes": "Equipment: heel wedges, dumbbell, mat and a suitable light weight.\n"
-                  "Squat: knees track your toes; control the depth.\n"
-                  "Extensions: keep your lower back supported."},
-        {"pod": 4, "exercise_id": "ex_p5_sl_rdl", "exercise_name": "Single-Leg Dumbbell RDL",
-         "track": "sets", "sets": 3, "reps": "10 each leg",
-         "notes": "Equipment: dumbbells, clear floor space.\n"
-                  "Soft knee; hinge at the hip.\nKeep your pelvis level."},
-        {"pod": 5, "exercise_id": "ex_p5_bulgarian", "exercise_name": "Bulgarian Split Squat",
-         "track": "sets", "sets": 3, "reps": "10 each leg",
-         "notes": "Equipment: stable bench and dumbbells.\n"
-                  "Front foot stable; lower under control.\nDrive through your front leg."},
+         "notes": "Equipment: heel wedges, dumbbells, mats. No leg extension machine.\n"
+                  "Squat: chest up; knees track your toes.\n"
+                  "Extensions: brace and keep your lower back supported; use a manageable load."},
+        {"pod": 3, "exercise_id": "ex_p5_bulgarian", "exercise_name": "Bulgarian Split Squat (Rear Foot Elevated)",
+         "track": "sets", "sets": 3, "reps": "10 each leg", **_SIDES,
+         "notes": "Equipment: benches + dumbbells.\n"
+                  "Rear foot on the bench; front foot planted.\n"
+                  "Lower slowly; drive through your front leg."},
+        {"pod": 4, "exercise_id": "ex_p5_sl_rdl", "exercise_name": "Split-Stance Single-Leg RDL",
+         "track": "sets", "sets": 3, "reps": "10 each leg", **_SIDES,
+         "notes": "Equipment: dumbbells; on the track.\n"
+                  "Stagger your stance; hinge at the hips.\nNeutral spine; pelvis level."},
+        {"pod": 5, "exercise_id": "ex_p5_trapbar_deadlift", "exercise_name": "Trap-Bar Deadlift",
+         "track": "sets", "sets": 3, "reps": "10",
+         "notes": "Equipment: trap bar, plates, collars; edge of the track.\n"
+                  "Brace; drive through both feet.\nReset each rep; lower with control."},
         {"pod": 6, "exercise_id": "ex_p5_sl_calf", "exercise_name": "Single-Leg Calf Raise",
-         "track": "sets", "sets": 3, "reps": "10 each leg",
-         "notes": "Equipment: stable step or flat floor, support, optional dumbbell.\n"
-                  "Rise fully; lower slowly.\nAvoid bouncing."},
-        _p5_core("ex_p5_core_lower", ["Dead Bugs", "Reverse Crunches", "Straight-Leg Raises",
-                                      "Flutter Kicks", "Heel Taps", "Alternating V-Ups",
-                                      "Scissor Kicks", "Hollow Hold"]),
+         "track": "sets", "sets": 3, "reps": "10 each leg", **_SIDES,
+         "notes": "Equipment: on the track; stable support; optional dumbbell.\n"
+                  "Full range; pause at the top.\nLower slowly; no bouncing."},
+        _p5_core("ex_p5_core_lower", [
+            ("Dead Bugs", "Brace; opposite arm and leg extend; back supported."),
+            ("Reverse Crunches", "Curl the pelvis gently; avoid swinging."),
+            ("Straight-Leg Raises", "Lower only as far as trunk control allows."),
+            ("Flutter Kicks", "Small controlled kicks; ribs down."),
+            ("Heel Taps", "Reach side to side with control."),
+            ("Alternating V-Ups", "Reach opposite hand to foot; avoid momentum."),
+            ("Scissor Kicks", "Alternate legs; keep your lower back supported."),
+            ("Hollow Hold", "Brace and breathe; bend your knees to make it easier."),
+        ]),
     ],
 }
 
@@ -1176,7 +1192,7 @@ UPPER_P5_SESSION = {
                   "Curls: hold the opposite arm steady; no swinging.\n"
                   "Extensions: elbows pinned, full controlled range."},
         {"pod": 6, "exercise_id": "ex_p5_kb_row", "exercise_name": "Alternating Bent-Over Kettlebell Row",
-         "track": "sets", "sets": 3, "reps": "10 each arm",
+         "track": "sets", "sets": 3, "reps": "10 each arm", **_SIDES,
          "notes": "Equipment: pair of kettlebells.\n"
                   "Hinge and brace; keep your hips square.\nPull your elbow toward your hip."},
         _p5_core("ex_p5_core_upper", ["Weighted Sit-Ups", "Russian Twists", "Plank Shoulder Taps",
